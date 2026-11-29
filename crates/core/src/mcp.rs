@@ -65,6 +65,9 @@ pub enum UpstreamError {
     TooLarge,
     /// A JSON-RPC error or malformed answer from the upstream.
     Protocol,
+    /// The upstream rejected the token and it was refreshed, but the call was
+    /// not repeated because it might have taken effect.
+    AuthExpired,
 }
 
 impl UpstreamError {
@@ -75,6 +78,7 @@ impl UpstreamError {
             Self::NeedsReauth => "needs_reauth",
             Self::TooLarge => "too_large",
             Self::Protocol => "protocol",
+            Self::AuthExpired => "auth_expired",
         }
     }
 
@@ -88,6 +92,9 @@ impl UpstreamError {
             }
             Self::TooLarge => "The upstream result was too large and was dropped.",
             Self::Protocol => "The upstream service returned an error.",
+            Self::AuthExpired => {
+                "The upstream session had expired and was renewed. The call was not made; try it again."
+            }
         }
     }
 }
