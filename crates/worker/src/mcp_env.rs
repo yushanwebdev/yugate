@@ -53,8 +53,7 @@ impl McpEnv for WorkerEnv {
     async fn authenticate(&self, bearer: &str) -> AuthOutcome {
         let url = self.cfg.urls.mcp();
         let out =
-            mcp::authenticate_bearer(&self.cfg.keys, &self.grants, &self.clock, &url, bearer)
-                .await;
+            mcp::authenticate_bearer(&self.cfg.keys, &self.grants, &self.clock, &url, bearer).await;
         let AuthOutcome::Ok(p) = out else { return out };
         // A grant whose profile version was deleted or deactivated fails closed.
         let row = self
@@ -108,10 +107,14 @@ impl McpEnv for WorkerEnv {
             let (Some(name), Some(hash)) = (r["tool_name"].as_str(), r["hash"].as_str()) else {
                 continue;
             };
-            let Ok(definition) = serde_json::from_str::<Value>(r["definition"].as_str().unwrap_or("")) else {
+            let Ok(definition) =
+                serde_json::from_str::<Value>(r["definition"].as_str().unwrap_or(""))
+            else {
                 continue;
             };
-            let Ok(constraints) = serde_json::from_str::<Vec<Constraint>>(r["constraints"].as_str().unwrap_or("[]")) else {
+            let Ok(constraints) =
+                serde_json::from_str::<Vec<Constraint>>(r["constraints"].as_str().unwrap_or("[]"))
+            else {
                 continue;
             };
             let tool = AllowedTool {
@@ -129,9 +132,15 @@ impl McpEnv for WorkerEnv {
             out.push(BindingView {
                 alias,
                 connection_id: cid.to_owned(),
-                trust: if r["trust"].as_str() == Some("trusted") { Trust::Trusted } else { Trust::Untrusted },
-                result_policy: serde_json::from_str::<ResultPolicy>(r["result_policy"].as_str().unwrap_or("{}"))
-                    .unwrap_or_default(),
+                trust: if r["trust"].as_str() == Some("trusted") {
+                    Trust::Trusted
+                } else {
+                    Trust::Untrusted
+                },
+                result_policy: serde_json::from_str::<ResultPolicy>(
+                    r["result_policy"].as_str().unwrap_or("{}"),
+                )
+                .unwrap_or_default(),
                 ttl_ms: r["ttl_ms"].as_u64().unwrap_or(60_000),
                 tools: vec![tool],
             });
@@ -141,7 +150,9 @@ impl McpEnv for WorkerEnv {
     }
 
     async fn rate_limit(&self, p: &Principal) -> bool {
-        let Some(id) = FamilyId::parse(&p.grant) else { return false };
+        let Some(id) = FamilyId::parse(&p.grant) else {
+            return false;
+        };
         let store = self.grants.for_family(&id);
         ratelimit::hit(&store, &self.clock, "mcp", RATE_LIMIT, 60)
             .await

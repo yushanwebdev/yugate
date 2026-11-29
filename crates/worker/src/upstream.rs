@@ -68,7 +68,10 @@ async fn call_inner(url: &str, tool: &str, arguments: &Value) -> Result<Value, U
         text.lines()
             .filter_map(|l| l.strip_prefix("data:"))
             .filter_map(|d| serde_json::from_str::<Value>(d.trim()).ok())
-            .find(|v| v.get("id") == Some(&json!(1)) && (v.get("result").is_some() || v.get("error").is_some()))
+            .find(|v| {
+                v.get("id") == Some(&json!(1))
+                    && (v.get("result").is_some() || v.get("error").is_some())
+            })
             .ok_or(UpstreamError::Protocol)?
     } else {
         serde_json::from_str(&text).map_err(|_| UpstreamError::Protocol)?
