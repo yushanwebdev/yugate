@@ -1,0 +1,21 @@
+name = "yugate"
+main = "build/index.js"
+compatibility_date = "2026-11-01"
+# C26: same-zone fetches go through Cloudflare's front door, not straight to origin.
+# Spike 3 records what else this changes.
+compatibility_flags = ["global_fetch_strictly_public"]
+# C21: the workers.dev route is disabled; only the custom hostnames serve.
+workers_dev = false
+preview_urls = false
+
+[build]
+command = "cargo install -q worker-build && worker-build --release --panic-unwind"
+
+[vars]
+# Replace with your hostnames before deploying. Issuer and resource URLs are
+# derived from these, never from the Host header.
+GATEWAY_HOST = "gw.example.com"
+ADMIN_HOST = "admin.gw.example.com"
+
+# Routes, D1 and Durable Object bindings are added by the milestones that use
+# them. Nothing in this skeleton stores state.

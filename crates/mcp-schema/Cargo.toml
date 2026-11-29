@@ -1,0 +1,15 @@
+[package]
+name = "yugate-mcp-schema"
+description = "MCP 2026-07-28 wire types, generated from the pinned schema.json"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+regress.workspace = true
+
+[lints]
+workspace = true

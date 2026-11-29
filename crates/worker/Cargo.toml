@@ -1,0 +1,21 @@
+[package]
+name = "yugate-worker"
+description = "Cloudflare Workers adapter for the yugate core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+yugate-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+worker.workspace = true
+
+[lints]
+workspace = true

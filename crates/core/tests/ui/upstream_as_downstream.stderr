@@ -1,0 +1,13 @@
+error[E0308]: mismatched types
+ --> tests/ui/upstream_as_downstream.rs:7:11
+  |
+7 |     issue(u);
+  |     ----- ^ expected `DownstreamToken`, found `UpstreamToken`
+  |     |
+  |     arguments to this function are incorrect
+  |
+note: function defined here
+ --> tests/ui/upstream_as_downstream.rs:3:4
+  |
+3 | fn issue(_t: DownstreamToken) {}
+  |    ^^^^^ -------------------

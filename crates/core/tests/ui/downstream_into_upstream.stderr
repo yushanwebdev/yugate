@@ -1,0 +1,7 @@
+error[E0277]: the trait bound `UpstreamToken: From<DownstreamToken>` is not satisfied
+ --> tests/ui/downstream_into_upstream.rs:7:30
+  |
+7 |     let u: UpstreamToken = d.into();
+  |                              ^^^^ the trait `From<DownstreamToken>` is not implemented for `UpstreamToken`
+  |
+  = note: required for `DownstreamToken` to implement `Into<UpstreamToken>`

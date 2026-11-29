@@ -1,0 +1,5 @@
+error[E0616]: field `0` of struct `UpstreamToken` is private
+ --> tests/ui/upstream_value_not_readable.rs:6:28
+  |
+6 |     let _raw: &String = &u.0;
+  |                            ^ private field

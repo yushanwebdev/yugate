@@ -1,0 +1,33 @@
+name: schema-drift
+
+# Weekly check that the pinned MCP schema still matches upstream. The pinned
+# build never changes on its own; this job only tells you when to bump it.
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  diff:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch upstream schema
+        run: |
+          curl -fsSL -o /tmp/upstream.json \
+            https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/main/schema/2026-07-28/schema.json
+          echo "UPSTREAM_SHA=$(sha256sum /tmp/upstream.json | cut -d' ' -f1)" >> "$GITHUB_ENV"
+          echo "PINNED_SHA=$(tr -d '[:space:]' < schema/2026-07-28/schema.sha256)" >> "$GITHUB_ENV"
+      - name: Open an issue on drift
+        if: env.UPSTREAM_SHA != env.PINNED_SHA
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          diff -u schema/2026-07-28/schema.json /tmp/upstream.json | head -200 > /tmp/diff.txt || true
+          gh issue create \
+            --title "MCP 2026-07-28 schema changed upstream (${UPSTREAM_SHA:0:12})" \
+            --body "$(printf 'Pinned: %s\nUpstream: %s\n\n```diff\n%s\n```\n' "$PINNED_SHA" "$UPSTREAM_SHA" "$(cat /tmp/diff.txt)")"
