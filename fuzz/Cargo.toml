@@ -10,6 +10,7 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 url = "2"
+serde_json = "1"
 aes-gcm = "0.10"
 yugate-core = { path = "../crates/core" }
 
@@ -54,5 +55,11 @@ doc = false
 [[bin]]
 name = "redact"
 path = "fuzz_targets/redact.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "mcp_input"
+path = "fuzz_targets/mcp_input.rs"
 test = false
 doc = false

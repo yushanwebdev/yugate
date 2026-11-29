@@ -29,3 +29,15 @@ What exists after M2: discovery documents, `/authorize` with consent, `/token`, 
 - **Rate limits.** Only `/register` is limited (30 an hour, one global bucket). Limits on `/token`, `/authorize` and `/revoke` come with M6 hardening; codes and tokens carry 256 bits, so this is flood protection, not a guessing defence.
 - **Storage growth.** Consent requests, codes and DCR clients in `kv` have no expiry column yet. The nightly purge arrives with the admin milestone; until then rows accumulate slowly.
 - **Consent cookie.** One slot: starting a second `/authorize` in another tab invalidates the first tab's consent page (it shows the safe 403 page; reload the original link).
+
+## The MCP endpoint (M3)
+
+`/mcp` serves each grant the tools of its profile version. Until the admin app (M5) and upstream connections (M4) exist, connections and tool policy are seeded with SQL (`wrangler d1 execute DB --remote --command "..."`). The tables are in `migrations/0002_mcp.sql`:
+
+1. `connections` — one row per upstream: `alias` (the prefix in `alias__tool`, `[a-z][a-z0-9-]{0,15}`, never changed), `url`, `trust` (`trusted` or `untrusted`; untrusted caps the list freshness hint at one hour), `ttl_ms`, `result_policy` (JSON; the default is text only with links defanged).
+2. `tool_snapshots` — the reduced definition (`name`, `title`, `description`, `inputSchema`, `outputSchema`) and its canonical hash (SHA-256 of the key-sorted compact JSON). A snapshot is served only if `approved = 1` **and** its stored text still hashes to `hash`.
+3. `bindings` and `binding_tools` — which connections and which approved snapshot of which tool a profile version exposes, with optional argument constraints, for example `[{"pointer":"/account","rule":"one_of","values":["work"]}]` (rules: `one_of`, `absent`, `max_len`, `max`, `min`).
+
+A grant whose profile version is missing or `active = 0` is refused at `/mcp`. Every forwarded call writes an `intent` row to `audit` before the upstream call and a `result` row after it; denied calls write one `result` row. Rows hold sizes and digests, never content. Nothing updates or deletes them (a test checks the source).
+
+What a client sees: exposed names are `alias__tool`; results are reduced by the connection's `result_policy` (images, audio, resource links and embedded resources are dropped unless allowed; annotations and `_meta` are always dropped); an upstream failure or error body is replaced by fixed text. Streaming progress (SSE) and upstream credentials arrive with M4. Conformance scenarios that call tools by fixed names (`test_simple_text`, ...) cannot pass by design, because exposed names are prefixed.
