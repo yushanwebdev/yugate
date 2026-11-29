@@ -1,0 +1,31 @@
+# Spike 3: Workers limits, concurrency and SSE through workers-rs.
+name = "yugate-spike3"
+main = "build/index.js"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["enable_request_signal", "request_signal_passthrough"]
+workers_dev = false
+
+[build]
+command = "worker-build --release --panic-unwind"
+
+[vars]
+# The fake upstream must be on an external host for the real run (same-zone
+# Worker-to-Worker fetch is routed differently). Locally it is a Node process.
+UPSTREAM = "http://127.0.0.1:8790"
+
+[[durable_objects.bindings]]
+name = "GRANT"
+class_name = "Grant"
+
+[[durable_objects.bindings]]
+name = "CONN"
+class_name = "Conn"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Grant", "Conn"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "yugate-spike3"
+database_id = "00000000-0000-0000-0000-000000000000" # local only
