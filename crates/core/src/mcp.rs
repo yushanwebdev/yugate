@@ -461,6 +461,34 @@ async fn modern<E: McpEnv>(env: &E, ctx: &Ctx<'_>, p: &Principal, meta_version: 
 }
 
 async fn legacy<E: McpEnv>(env: &E, ctx: &Ctx<'_>, p: &Principal) -> Response {
+    // `MCP-Protocol-Version` and `Mcp-Method` are checked when a legacy client sends them
+    // (C28, T13). `Mcp-Name` and `Mcp-Param-*` are not compared on this path: they exist
+    // only in the modern era, and policy always reads the body, never the headers.
+    // `initialize` is exempt from the version check: the version is not agreed until it answers.
+    if ctx.rpc.method != "initialize"
+        && let Some(hv) = ctx.req.header("mcp-protocol-version")
+        && !LEGACY.contains(&hv)
+    {
+        return if hv == MODERN {
+            mismatch(
+                ctx,
+                "MCP-Protocol-Version 2026-07-28 requires _meta in the request",
+            )
+        } else {
+            rpc_error(
+                Some(Era::Legacy),
+                ctx.rpc.id.as_ref(),
+                jsonrpc::UNSUPPORTED_VERSION,
+                "Unsupported protocol version",
+                Some(json!({"requested": hv, "supported": LEGACY})),
+            )
+        };
+    }
+    if let Some(hm) = ctx.req.header("mcp-method")
+        && hm != ctx.rpc.method
+    {
+        return mismatch(ctx, "Mcp-Method does not match the request body");
+    }
     match ctx.rpc.method.as_str() {
         "initialize" => {
             let requested = ctx

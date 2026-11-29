@@ -31,6 +31,10 @@ OWNER_EMAIL = "you@example.com"
 # `ENVIRONMENT=test` (and the test-only vars ACCESS_CERTS_URL, TEST_CIMD_ORIGIN, TEST_UPSTREAM_ORIGIN)
 # are set only by tests/integration through .dev.vars; never deploy them.
 
+# Daily housekeeping: purge expired rows and re-check upstream pins (C39).
+[triggers]
+crons = ["17 4 * * *"]
+
 [[d1_databases]]
 binding = "DB"
 database_name = "yugate"

@@ -31,7 +31,10 @@ mod webcrypto;
 #[cfg(target_arch = "wasm32")]
 mod entry {
     use futures::StreamExt;
-    use worker::{Context, Env, Request, Response, ResponseBody, Result, event};
+    use worker::{
+        Context, Env, Request, Response, ResponseBody, Result, ScheduleContext, ScheduledEvent,
+        event,
+    };
     use yugate_core::{
         as_server,
         routes::{HostKind, Method, Resolution, RouteId, resolve},
@@ -52,6 +55,74 @@ mod entry {
 
     fn bare(status: u16) -> Result<Response> {
         Ok(Response::empty()?.with_status(status))
+    }
+
+    /// The daily run: purge expired rows, check upstream pins (C39), and move
+    /// sealed credentials to the active key (C30).
+    #[event(scheduled)]
+    pub async fn scheduled(_event: ScheduledEvent, env: Env, _ctx: ScheduleContext) {
+        use yugate_core::purge::{BATCH, plan};
+        let now = yugate_core::clock::Clock::now(&crate::webcrypto::SysClock);
+        match env.d1("DB") {
+            Ok(db) => {
+                for p in plan(now) {
+                    let mut deleted = 0u64;
+                    // Batches, capped, so one run is bounded even after a flood.
+                    for _ in 0..50 {
+                        let stmt = db
+                            .prepare(p.sql)
+                            .bind(&[worker::wasm_bindgen::JsValue::from_f64(p.cutoff_ms as f64)]);
+                        let res = match stmt {
+                            Ok(s) => s.run().await,
+                            Err(e) => Err(e),
+                        };
+                        match res {
+                            Ok(r) => {
+                                let n = r.meta().ok().flatten().and_then(|m| m.changes).unwrap_or(0)
+                                    as u64;
+                                deleted += n;
+                                if n < BATCH {
+                                    break;
+                                }
+                            }
+                            Err(e) => {
+                                worker::console_error!("purge: {} failed: {e}", p.what);
+                                break;
+                            }
+                        }
+                    }
+                    worker::console_log!("purge: {} deleted {deleted}", p.what);
+                }
+            }
+            Err(e) => worker::console_error!("purge: no database: {e}"),
+        }
+        match WorkerEnv::load(&env, false).await {
+            Ok(wenv) => {
+                match yugate_core::admin::check_pins(&wenv).await {
+                    Ok(r) => worker::console_log!(
+                        "pin check: {} checked, {} suspended, {} pending, {} unreachable",
+                        r.checked,
+                        r.suspended.len(),
+                        r.pending.len(),
+                        r.unreachable.len()
+                    ),
+                    Err(()) => worker::console_error!("pin check: store unavailable"),
+                }
+                match yugate_core::admin::reseal_all(&wenv).await {
+                    Ok(r) => worker::console_log!(
+                        "reseal: {} checked, {} on the active key, {} pending {:?}, {} unreadable {:?}",
+                        r.checked,
+                        r.migrated,
+                        r.pending.len(),
+                        r.pending,
+                        r.unreadable.len(),
+                        r.unreadable
+                    ),
+                    Err(()) => worker::console_error!("reseal: store unavailable"),
+                }
+            }
+            Err(e) => worker::console_error!("scheduled: configuration error: {e}"),
+        }
     }
 
     #[event(fetch)]

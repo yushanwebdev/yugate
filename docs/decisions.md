@@ -102,18 +102,27 @@ The implementation seals with the RustCrypto `aes-gcm` crate compiled into the W
 testable without a runtime, and Web Crypto is async-only; the cost is software AES in Wasm on credentials of a few hundred
 bytes, a handful of operations per call. One secret holds old and new keys, which is what rotation needs.
 Rotation (C30): add `k2`, make it active, deploy. Tokens are re-sealed under the active key at each refresh. The client
-registration is sealed once and is **not yet** re-sealed, so an old key cannot be dropped until that lands (M6, with a
-rotation drill and a two-key test).
+registration is re-sealed with the tokens by a daily sweep (`admin::reseal_all`, M6) that logs what is still under an old
+key, so an old key can be dropped once a run reports nothing pending. `upstream_creds` has the rotation drill and a two-key test.
 
 ## DD8. M4 known gaps, deliberately deferred
-- Pin drift (`upstream_pin::drifted`) is not checked at runtime. The pin is immutable and the token goes only to the pinned
-  origin (checked on every call); re-pinning means re-creating the connection.
+- *(Resolved in M6: a daily cron suspends a drifted connection. Re-pinning still means re-creating it.)* Pin drift was not
+  checked at runtime. The pin is immutable and the token goes only to the pinned origin (checked on every call).
 - Re-authorizing or deleting a connection does not revoke the old upstream refresh token (T24).
 - A crash between a refresh POST and its sealed write leaves a rotated-away refresh token; the next attempt gets
   `invalid_grant` and the connection needs authorization again. Waiters give up after 6 s, so calls on that connection fail
   for up to the 30 s lease.
-- `invalid_client` and similar token-endpoint refusals surface as "unavailable", not "needs authorization".
+- *(Resolved in M6: `invalid_client` now needs authorization, like `invalid_grant`.)* Other token-endpoint refusals still
+  surface as "unavailable".
 - A 401 forces one token refresh even when the call is not repeated; an upstream that answers 401 to everything costs one
   token-endpoint POST per call, bounded by the per-grant rate limit.
 - A `flag_reauth` that lands just after a re-authorization stored fresh tokens can mark the connection `unauthorized`; the
   owner authorizes again.
+
+## DD9. M6 hardening decisions
+- **Rate limits are per address, and that is modest isolation.** claude.ai connects from shared egress addresses, so another user of the same connector can use up the per-address `/register` and `/token` budget for that address, and a distributed flood can fill the global `/register` ceiling for an hour. Accepted for a personal gateway: the cost is a delayed "add connector" or a retry, never access. IPv6 is keyed on the /64. `/token`, `/revoke` and `/authorize` have no global ceiling on purpose (a hot shared counter would make legitimate bursts contend), so the bound on a spread flood is D1 write cost per distinct address, cleaned daily.
+- **Pin drift needs two sightings.** One bad answer (a CDN error page, a fallback discovery URL serving a different document) must not take a working connection out of service, because recovery today means delete and re-add. A re-pin action that keeps bindings is the right fix and is not built; C39's "until you re-approve" is therefore "until you re-create it".
+- **`invalid_client` is treated like `invalid_grant`** (needs authorization). Some servers also use it for a bad secret or a skewed client assertion; that is a configuration problem the owner sees as "needs authorization" and fixes by re-authorizing (DCR) or re-creating (static).
+- **Deactivating a profile version ends its grants for good.** The next refresh revokes the grant (`ProfileDeleted`), so re-activating the version does not revive it and clients consent again. Deactivation is a kill switch. `/mcp` refuses an inactive version immediately, before any refresh happens.
+- **Purge scope.** Codes and consent requests live for a day after use, which is also how long replay detection on a used code lasts; after that a replayed (long expired) code gets a plain `invalid_grant`.
+- **Legacy `/mcp` checks `MCP-Protocol-Version` and `Mcp-Method`** when present. `Mcp-Name` and `Mcp-Param-*` are modern-era headers and are checked only there; policy reads the body in both eras.

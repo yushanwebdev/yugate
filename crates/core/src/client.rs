@@ -210,6 +210,9 @@ pub struct DcrClient {
     pub redirect_uris: Vec<String>,
     pub client_name: String,
     pub approved: bool,
+    /// When it registered, in ms; 0 on rows from before this field (never purged).
+    #[serde(default)]
+    pub created_at: u64,
 }
 
 pub const DCR_PREFIX: &str = "dcr-";

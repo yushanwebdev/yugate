@@ -106,8 +106,61 @@ impl<S: CasStore, A: Aead, R: Rng> CredStore<'_, S, A, R> {
         Err(CredError::Unavailable)
     }
 
+    /// The registered client. A record sealed under a retired key is re-sealed
+    /// under the active one on the way (best effort, compare-and-swap), so using a
+    /// connection after a key rotation (C30) is what migrates it. Tokens migrate
+    /// the same way, at their next refresh.
     pub async fn client(&self) -> Result<Option<ClientReg>, CredError> {
-        Ok(self.read(CLIENT, PURPOSE_CLIENT).await?.map(|(_, c)| c))
+        let Some((version, reg)) = self.read::<ClientReg>(CLIENT, PURPOSE_CLIENT).await? else {
+            return Ok(None);
+        };
+        if let Ok(Some(row)) = self.store.get(CLIENT).await
+            && row.version == version
+            && std::str::from_utf8(&row.value)
+                .is_ok_and(|t| crate::envelope::needs_rotation(t, self.sealer.active_key))
+        {
+            let _ = self
+                .write(CLIENT, PURPOSE_CLIENT, Some(version), &reg)
+                .await;
+        }
+        Ok(Some(reg))
+    }
+
+    /// Re-seal everything stored under a retired key so the old key can be dropped
+    /// (C30). Returns whether anything is still sealed under another key afterwards.
+    /// A record that cannot be opened at all (its key is gone) is an error, not a
+    /// silent skip.
+    pub async fn migrate(&self) -> Result<bool, CredError> {
+        self.client().await?;
+        if let Some((version, tokens)) = self.read::<TokenSet>(TOKENS, PURPOSE_TOKENS).await?
+            && let Ok(Some(row)) = self.store.get(TOKENS).await
+            && row.version == version
+            && std::str::from_utf8(&row.value)
+                .is_ok_and(|t| crate::envelope::needs_rotation(t, self.sealer.active_key))
+        {
+            let _ = self
+                .write(TOKENS, PURPOSE_TOKENS, Some(version), &tokens)
+                .await;
+        }
+        self.needs_rotation().await
+    }
+
+    /// Whether any stored record is sealed under a key other than the active one.
+    pub async fn needs_rotation(&self) -> Result<bool, CredError> {
+        for key in [TOKENS, CLIENT] {
+            if let Some(row) = self
+                .store
+                .get(key)
+                .await
+                .map_err(|_| CredError::Unavailable)?
+                && let Ok(t) = std::str::from_utf8(&row.value)
+                && !t.is_empty()
+                && crate::envelope::needs_rotation(t, self.sealer.active_key)
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     pub async fn put_client(&self, c: &ClientReg) -> Result<(), CredError> {
@@ -136,7 +189,8 @@ pub trait Refresher {
     async fn post_form(&self, req: &FormRequest) -> Result<(u16, Vec<u8>), ()>;
     async fn sleep_ms(&self, ms: u64);
     /// The refresh token was refused: record that the owner must authorize again.
-    async fn flag_reauth(&self);
+    /// `client_rejected`: the registration itself was refused (`invalid_client`).
+    async fn flag_reauth(&self, client_rejected: bool);
 }
 
 /// The upstream bearer for one request, refreshed single-flight.
@@ -203,8 +257,10 @@ impl<'a, S: CasStore, A: Aead, R: Rng, C: Clock, F: Refresher> TokenManager<'a, 
                     CasOutcome::Conflict => Err(CredError::Unavailable),
                 }
             }
-            Err(TokenError::InvalidGrant) => {
-                self.refresher.flag_reauth().await;
+            Err(e @ (TokenError::InvalidGrant | TokenError::InvalidClient)) => {
+                self.refresher
+                    .flag_reauth(e == TokenError::InvalidClient)
+                    .await;
                 Err(CredError::NeedsReauth)
             }
             Err(_) => Err(CredError::Unavailable),
@@ -335,6 +391,7 @@ mod tests {
         responses: RefCell<Vec<(u16, String)>>,
         posts: Cell<u32>,
         reauth: Cell<bool>,
+        client_rejected: Cell<bool>,
         sleeps: Cell<u32>,
         /// Runs on the first sleep, like the other refresher finishing.
         on_sleep: RefCell<Option<Box<dyn Fn()>>>,
@@ -351,8 +408,9 @@ mod tests {
                 f();
             }
         }
-        async fn flag_reauth(&self) {
+        async fn flag_reauth(&self, client_rejected: bool) {
             self.reauth.set(true);
+            self.client_rejected.set(client_rejected);
         }
     }
 
@@ -422,6 +480,122 @@ mod tests {
         block_on_ready(cs.put_tokens(&first)).unwrap();
         block_on_ready(cs.put_client(&reg())).unwrap();
         (s, rng, clock, Fake::default(), pin())
+    }
+
+    fn store_with<'a>(
+        s: &'a MemStore,
+        rng: &'a TestRng,
+        id: &'a str,
+        active: &'a str,
+    ) -> CredStore<'a, MemStore, Keys, TestRng> {
+        CredStore {
+            store: s,
+            sealer: Sealer {
+                aead: &Keys,
+                rng,
+                active_key: active,
+            },
+            connection_id: id,
+        }
+    }
+
+    #[test]
+    fn migrate_moves_everything_without_waiting_for_a_refresh() {
+        let (s, rng, _clock, _f, _pin) = setup(tokens("a1", NOW + 3_600_000));
+        let under_k2 = store_with(&s, &rng, "c-1", "k2");
+        assert!(block_on_ready(under_k2.needs_rotation()).unwrap());
+        // Nothing refreshed, nothing used: the sweep alone re-seals both records.
+        assert!(!block_on_ready(under_k2.migrate()).unwrap());
+        for key in ["client", "tokens"] {
+            let row =
+                String::from_utf8(block_on_ready(s.get(key)).unwrap().unwrap().value).unwrap();
+            assert!(row.starts_with("enc:v1:k2:"), "{key}: {row}");
+        }
+        // A record whose key is gone is reported, not skipped.
+        let stale = MemStore::default();
+        block_on_ready(store_with(&stale, &rng, "c-2", "k1").put_client(&reg())).unwrap();
+        let only_k2 = CredStore {
+            store: &stale,
+            sealer: Sealer {
+                aead: &OnlyK2,
+                rng: &rng,
+                active_key: "k2",
+            },
+            connection_id: "c-2",
+        };
+        assert!(block_on_ready(only_k2.migrate()).is_err());
+    }
+
+    #[test]
+    fn rotation_drill_old_records_open_use_migrates_them_and_a_removed_key_fails_cleanly() {
+        // Written under k1 (the setup helper seals with k1).
+        let (s, rng, _clock, _f, _pin) = setup(tokens("a1", NOW + 3_600_000));
+        let under_k2 = store_with(&s, &rng, "c-1", "k2");
+        assert!(block_on_ready(under_k2.needs_rotation()).unwrap());
+        // With k2 active, the old record still opens, and reading the client re-seals it.
+        assert_eq!(
+            block_on_ready(under_k2.client())
+                .unwrap()
+                .unwrap()
+                .client_id,
+            "cid"
+        );
+        let client_row =
+            String::from_utf8(block_on_ready(s.get("client")).unwrap().unwrap().value).unwrap();
+        assert!(client_row.starts_with("enc:v1:k2:"), "{client_row}");
+        // The tokens migrate when they are rewritten (a refresh, a new authorization).
+        assert!(block_on_ready(under_k2.needs_rotation()).unwrap());
+        let t = block_on_ready(under_k2.tokens()).unwrap().unwrap().1;
+        block_on_ready(under_k2.put_tokens(&t)).unwrap();
+        assert!(!block_on_ready(under_k2.needs_rotation()).unwrap());
+        // Now only k2 is configured: a record still under k1 fails closed, one under k2 opens.
+        let only_k2 = CredStore {
+            store: &s,
+            sealer: Sealer {
+                aead: &OnlyK2,
+                rng: &rng,
+                active_key: "k2",
+            },
+            connection_id: "c-1",
+        };
+        assert!(block_on_ready(only_k2.client()).unwrap().is_some());
+        assert_eq!(
+            block_on_ready(only_k2.tokens())
+                .unwrap()
+                .unwrap()
+                .1
+                .access_token,
+            "a1"
+        );
+        let stale = MemStore::default();
+        let old = store_with(&stale, &rng, "c-2", "k1");
+        block_on_ready(old.put_client(&reg())).unwrap();
+        let gone = CredStore {
+            store: &stale,
+            sealer: Sealer {
+                aead: &OnlyK2,
+                rng: &rng,
+                active_key: "k2",
+            },
+            connection_id: "c-2",
+        };
+        assert_eq!(block_on_ready(gone.client()), Err(CredError::Unavailable));
+    }
+
+    struct OnlyK2;
+    impl Aead for OnlyK2 {
+        fn seal(&self, k: &str, n: &[u8; 12], aad: &[u8], pt: &[u8]) -> Result<Vec<u8>, AeadError> {
+            if k != "k2" {
+                return Err(AeadError);
+            }
+            Keys.seal(k, n, aad, pt)
+        }
+        fn open(&self, k: &str, n: &[u8; 12], aad: &[u8], ct: &[u8]) -> Result<Vec<u8>, AeadError> {
+            if k != "k2" {
+                return Err(AeadError);
+            }
+            Keys.open(k, n, aad, ct)
+        }
     }
 
     #[test]
@@ -522,6 +696,17 @@ mod tests {
         assert_eq!(block_on_ready(m.bearer(false)), Err(CredError::NeedsReauth));
         assert!(f.reauth.get());
         assert_eq!(block_on_ready(s.get(LEASE)).unwrap().unwrap().value, b"0");
+    }
+
+    #[test]
+    fn a_refused_registration_needs_authorization_and_says_so() {
+        let (s, rng, clock, f, pin) = setup(tokens("a1", NOW));
+        f.responses
+            .borrow_mut()
+            .push((401, json!({"error":"invalid_client"}).to_string()));
+        let m = TokenManager::new(store(&s, &rng, "c-1"), Some(&pin), &clock, &f);
+        assert_eq!(block_on_ready(m.bearer(false)), Err(CredError::NeedsReauth));
+        assert!(f.reauth.get() && f.client_rejected.get());
     }
 
     #[test]

@@ -98,6 +98,11 @@ pub trait AdminEnv {
     /// The registered client with its secret, from the connection's Durable Object.
     async fn client_reg(&self, c: &Connection) -> Result<Option<ClientReg>, ()>;
     async fn save_client(&self, id: &str, reg: &ClientReg) -> Result<(), ()>;
+    /// Re-seal the connection's stored credentials under the active key. `Ok(true)`:
+    /// something is still under another key. `Err`: a record could not be opened.
+    async fn reseal(&self, _c: &Connection) -> Result<bool, ()> {
+        Ok(false)
+    }
     async fn save_tokens(&self, id: &str, t: &TokenSet) -> Result<(), ()>;
 
     async fn list_upstream(&self, c: &Connection) -> Result<Listing, UpstreamError>;
@@ -338,6 +343,140 @@ fn pin_error(e: PinError) -> &'static str {
         PinError::ScopeNotOffered => "scope_not_offered",
         PinError::Malformed => "malformed_metadata",
     }
+}
+
+/// The result of one pin check run.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct PinCheck {
+    pub checked: usize,
+    /// Aliases suspended because the upstream's endpoints changed (C39).
+    pub suspended: Vec<String>,
+    /// Aliases that looked drifted for the first time; suspended only if the
+    /// next run (at least [`DRIFT_CONFIRM_MS`] later) sees the same.
+    pub pending: Vec<String>,
+    /// Aliases whose metadata could not be fetched or was not usable; left as
+    /// they are, since a network blip or a maintenance page must not turn a
+    /// working connection off.
+    pub unreachable: Vec<String>,
+}
+
+/// The result of one key-rotation sweep.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Resealed {
+    pub checked: usize,
+    /// Aliases whose records were all under the active key by the end.
+    pub migrated: usize,
+    /// Aliases still holding a record under a retired key (try again next run).
+    pub pending: Vec<String>,
+    /// Aliases with a record that cannot be opened (the key is gone or the data is bad).
+    pub unreadable: Vec<String>,
+}
+
+/// Move every connection's sealed credentials to the active key (C30). The daily
+/// cron runs this, so "has every connection moved?" has an answer: when `pending`
+/// and `unreadable` are both empty, the old key can be dropped.
+pub async fn reseal_all<E: AdminEnv>(env: &E) -> Result<Resealed, ()> {
+    let mut out = Resealed::default();
+    for c in env.list_connections().await? {
+        if c.auth == Auth::None {
+            continue;
+        }
+        out.checked += 1;
+        match env.reseal(&c).await {
+            Ok(false) => out.migrated += 1,
+            Ok(true) => out.pending.push(c.alias.clone()),
+            Err(()) => out.unreadable.push(c.alias.clone()),
+        }
+    }
+    Ok(out)
+}
+
+/// A drift must be seen on two runs this far apart before it suspends anything.
+pub const DRIFT_CONFIRM_MS: u64 = 12 * 3_600_000;
+
+fn drift_key(id: &str) -> String {
+    format!("drift:{id}")
+}
+
+/// A usable authorization server document names its issuer and both endpoints.
+/// Anything else (an error body that happens to be JSON, a different document at
+/// a fallback URL) says nothing about drift.
+fn usable_asm(asm: &Value) -> bool {
+    ["issuer", "token_endpoint", "authorization_endpoint"]
+        .iter()
+        .all(|k| asm[*k].as_str().is_some_and(|v| !v.is_empty()))
+}
+
+/// Re-fetch each served connection's authorization server metadata and suspend
+/// any whose issuer or endpoints no longer match the pin (C39). To keep a
+/// transient bad answer from switching off a healthy connection, the drift must
+/// show on two runs at least [`DRIFT_CONFIRM_MS`] apart. A suspended connection
+/// is marked `needs_reauth`, so it cannot be resumed; the owner deletes and
+/// re-adds it, which pins the new endpoints afresh (DD8: no re-pin action yet).
+pub async fn check_pins<E: AdminEnv>(env: &E) -> Result<PinCheck, ()> {
+    let mut out = PinCheck::default();
+    for c in env.list_connections().await? {
+        let Some(pin) = c.pin.clone() else { continue };
+        if !matches!(c.status, Status::Active | Status::Unauthorized) {
+            continue;
+        }
+        out.checked += 1;
+        let asm = first_doc(env, &as_discovery_urls(&pin.issuer))
+            .await
+            .filter(usable_asm);
+        let Some(asm) = asm else {
+            out.unreachable.push(c.alias.clone());
+            continue;
+        };
+        let key = drift_key(&c.id);
+        let seen = env.kv().get(&key).await.map_err(|_| ())?;
+        let first_seen = seen
+            .as_ref()
+            .and_then(|r| serde_json::from_slice::<u64>(&r.value).ok())
+            .filter(|t| *t != 0);
+        let write = |value: u64, version: Option<u64>| {
+            let v = serde_json::to_vec(&value).expect("serializes");
+            async move { env.kv().compare_and_swap(&key, version, v).await }
+        };
+        if !upstream_pin::drifted(&pin, &asm) {
+            if first_seen.is_some() {
+                write(0, seen.as_ref().map(|r| r.version))
+                    .await
+                    .map_err(|_| ())?;
+            }
+            continue;
+        }
+        let now = env.clock().now().0;
+        let Some(first) = first_seen else {
+            write(now, seen.as_ref().map(|r| r.version))
+                .await
+                .map_err(|_| ())?;
+            out.pending.push(c.alias.clone());
+            continue;
+        };
+        if now.saturating_sub(first) < DRIFT_CONFIRM_MS {
+            out.pending.push(c.alias.clone());
+            continue;
+        }
+        // Write onto a fresh copy so an edit made while we were fetching (a relabel,
+        // a new TTL) is not undone; only status and needs_reauth change.
+        let Some(mut fresh) = env.get_connection(&c.id).await? else {
+            continue;
+        };
+        if !matches!(fresh.status, Status::Active | Status::Unauthorized)
+            || fresh.pin.as_ref() != Some(&pin)
+        {
+            continue;
+        }
+        let from = fresh.status;
+        fresh.status = Status::Suspended;
+        fresh.needs_reauth = true;
+        // Ok(false): the owner changed it meanwhile, which is as good.
+        if env.transition_connection(&fresh, from).await? {
+            out.suspended.push(fresh.alias);
+        }
+    }
+    Ok(out)
 }
 
 async fn create<E: AdminEnv>(env: &E, req: &Request<'_>) -> Response {
@@ -582,8 +721,10 @@ async fn authorize<E: AdminEnv>(env: &E, conn: &mut Connection, who: &Identity) 
             Err(()) => return err(503, "unavailable"),
         },
         Auth::Dcr => match env.client_reg(conn).await {
-            Ok(Some(r)) => r,
-            Ok(None) => match register(env, conn, &pin, &redirect_uri).await {
+            // After `invalid_client` the stored registration is the thing the upstream
+            // rejected, so authorize with a fresh one.
+            Ok(Some(r)) if !conn.client_rejected => r,
+            Ok(_) => match register(env, conn, &pin, &redirect_uri).await {
                 Ok(r) => r,
                 Err(resp) => return resp,
             },
@@ -772,6 +913,7 @@ async fn callback_get<E: AdminEnv>(
     let from = conn.status;
     conn.status = Status::Active;
     conn.needs_reauth = false;
+    conn.client_rejected = false;
     match env.transition_connection(&conn, from).await {
         Ok(true) => {}
         Ok(false) => return fail("changed"),
@@ -1221,6 +1363,27 @@ mod tests {
     }
 
     #[test]
+    fn authorizing_again_reuses_the_registration_unless_the_upstream_refused_it() {
+        let env = notion();
+        let id = create_and_confirm(&env);
+        start_flow(&env, &id, "owner-s1");
+        assert_eq!(env.st.borrow().registrations, 1);
+        // A dead refresh token (needs_reauth): the same client is used again.
+        env.st.borrow_mut().conns.get_mut(&id).unwrap().needs_reauth = true;
+        start_flow(&env, &id, "owner-s1");
+        assert_eq!(env.st.borrow().registrations, 1);
+        // The upstream refused the registration itself: register a fresh one.
+        env.st
+            .borrow_mut()
+            .conns
+            .get_mut(&id)
+            .unwrap()
+            .client_rejected = true;
+        start_flow(&env, &id, "owner-s1");
+        assert_eq!(env.st.borrow().registrations, 2);
+    }
+
+    #[test]
     fn a_connection_goes_from_created_to_serving() {
         let env = notion();
         let id = create_and_confirm(&env);
@@ -1280,6 +1443,69 @@ mod tests {
         );
         assert_eq!(r.status, 200);
         assert_eq!(env.st.borrow().conns[&id].status, Status::Active);
+    }
+
+    #[test]
+    fn pin_check_needs_two_sightings_and_ignores_unusable_documents() {
+        let env = notion();
+        let id = create_and_confirm(&env);
+        let key = "https://mcp.notion.com/.well-known/oauth-authorization-server";
+        let run_check = |env: &Fake| block_on_ready(check_pins(env)).unwrap();
+        let status = |env: &Fake| env.st.borrow().conns[&id].status;
+
+        let r = run_check(&env);
+        assert_eq!(
+            (r.checked, r.suspended.len(), r.unreachable.len()),
+            (1, 0, 0)
+        );
+
+        // Unreachable, or a 200 JSON body that is not metadata: nothing changes.
+        let saved = env.st.borrow_mut().docs.remove(key).unwrap();
+        assert_eq!(run_check(&env).unreachable.len(), 1);
+        env.st
+            .borrow_mut()
+            .docs
+            .insert(key.into(), json!({"error": "temporarily_unavailable"}));
+        assert_eq!(run_check(&env).unreachable.len(), 1);
+        assert_ne!(status(&env), Status::Suspended);
+
+        // The token endpoint moves: the first sighting only notes it.
+        let mut moved = saved.clone();
+        moved["token_endpoint"] = json!("https://evil.example.net/token");
+        env.st.borrow_mut().docs.insert(key.into(), moved);
+        let r = run_check(&env);
+        assert_eq!((r.pending.len(), r.suspended.len()), (1, 0));
+        assert_ne!(status(&env), Status::Suspended);
+        // Too soon for a second look to count.
+        env.clock.advance_secs(3600);
+        assert_eq!(run_check(&env).pending.len(), 1);
+        assert_ne!(status(&env), Status::Suspended);
+
+        // A good answer in between clears the sighting.
+        env.st.borrow_mut().docs.insert(key.into(), saved.clone());
+        env.clock.advance_secs(48 * 3600);
+        let r = run_check(&env);
+        assert_eq!((r.pending.len(), r.suspended.len()), (0, 0));
+        let mut moved = saved;
+        moved["issuer"] = json!("https://mcp.notion.com/other");
+        env.st.borrow_mut().docs.insert(key.into(), moved);
+        assert_eq!(run_check(&env).pending.len(), 1, "counting starts over");
+
+        // Seen again a day later: suspended, and it cannot simply be resumed.
+        env.clock.advance_secs(24 * 3600);
+        // Meanwhile the owner relabels it; the suspension must not undo that.
+        env.st.borrow_mut().conns.get_mut(&id).unwrap().ttl_ms = 99_000;
+        assert_eq!(run_check(&env).suspended.len(), 1);
+        let c = env.st.borrow().conns[&id].clone();
+        assert_eq!(c.status, Status::Suspended);
+        assert!(c.needs_reauth);
+        assert_eq!(c.ttl_ms, 99_000);
+        let res = run(
+            &env,
+            &post(&format!("/api/admin/connections/{id}/resume"), json!({})),
+        );
+        assert_eq!(res.status, 409);
+        assert_eq!(run_check(&env).checked, 0, "already suspended");
     }
 
     #[test]

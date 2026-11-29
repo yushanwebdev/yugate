@@ -101,6 +101,10 @@ pub struct Connection {
     pub era: Option<EraTag>,
     /// The refresh token was rejected; the owner must authorize again.
     pub needs_reauth: bool,
+    /// The upstream refused our client registration (`invalid_client`), so the next
+    /// authorization registers a fresh one instead of reusing it.
+    #[serde(default)]
+    pub client_rejected: bool,
     /// Set when the issuer is unfamiliar for this resource: confirming needs the
     /// owner to type the issuer's host (T20).
     #[serde(default)]
@@ -141,6 +145,7 @@ impl Connection {
             client_method: None,
             era: None,
             needs_reauth: false,
+            client_rejected: false,
             typed_confirmation: None,
             private_source: false,
         })
