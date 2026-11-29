@@ -14,20 +14,26 @@
 
 pub mod authorize;
 pub mod b64;
+pub mod access_jwt;
 pub mod clock;
+pub mod client;
 pub mod code;
 pub mod consent;
 pub mod envelope;
 pub mod family;
+pub mod grant_ops;
 pub mod grant_token;
+pub mod metadata;
 pub mod naming;
 pub mod origin;
+pub mod pages;
 pub mod pkce;
 pub mod redact;
 pub mod redirect;
 pub mod rng;
 pub mod routes;
 pub mod scope;
+pub mod token_endpoint;
 pub mod store;
 pub mod token;
 pub mod url_policy;
