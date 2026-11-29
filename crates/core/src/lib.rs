@@ -13,6 +13,7 @@
 //! D1, Durable Objects, Web Crypto or outbound fetch.
 
 pub mod access_jwt;
+pub mod admin;
 pub mod as_server;
 pub mod audit;
 pub mod authorize;
@@ -20,6 +21,7 @@ pub mod b64;
 pub mod client;
 pub mod clock;
 pub mod code;
+pub mod connection;
 pub mod consent;
 pub mod envelope;
 pub mod family;
