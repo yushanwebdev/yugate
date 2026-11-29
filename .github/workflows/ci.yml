@@ -76,7 +76,7 @@ jobs:
       - name: Run every target briefly (corpus seeds are replayed first)
         working-directory: fuzz
         run: |
-          for t in pkce redirect url_policy token authorize envelope redact mcp_input; do
+          for t in pkce redirect url_policy token authorize envelope redact mcp_input upstream_input; do
             echo "::group::$t"
             cargo +nightly fuzz run "$t" -- -max_total_time=20
             echo "::endgroup::"
