@@ -423,10 +423,11 @@ mod tests {
     use std::cell::{Cell, RefCell};
 
     type Handler = Box<dyn Fn(&[(String, String)], &Value) -> Result<HttpResp, SendError>>;
+    type Logged = (Vec<(String, String)>, Value);
 
     struct Fake {
         handler: Handler,
-        log: RefCell<Vec<(Vec<(String, String)>, Value)>>,
+        log: RefCell<Vec<Logged>>,
     }
 
     impl Transport for Fake {
