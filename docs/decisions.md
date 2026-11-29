@@ -94,3 +94,26 @@ metadata documents 64 KB, CIMD documents 5 KB (C26).
 Scanners found the unlisted Spike 1 host within hours. The gateway assumes its hostnames are public: `/`
 returns a bare 404, unknown paths return the same 404, and every route's auth class is pinned by the route
 inventory test (C21).
+
+## DD7. Upstream credentials are sealed with RustCrypto AES-GCM, keys in one secret
+The design (lines 66 and 140) put AES-GCM behind Web Crypto and the keys in `KEK_V3`, `KEK_V4` and `ACTIVE_KEK` bindings.
+The implementation seals with the RustCrypto `aes-gcm` crate compiled into the Worker and reads one `UPSTREAM_KEYS` secret,
+`{"active":"k1","keys":{"k1":"<32 bytes>"}}`. Reasons: the core's `Aead` trait is synchronous and keeps the format code
+testable without a runtime, and Web Crypto is async-only; the cost is software AES in Wasm on credentials of a few hundred
+bytes, a handful of operations per call. One secret holds old and new keys, which is what rotation needs.
+Rotation (C30): add `k2`, make it active, deploy. Tokens are re-sealed under the active key at each refresh. The client
+registration is sealed once and is **not yet** re-sealed, so an old key cannot be dropped until that lands (M6, with a
+rotation drill and a two-key test).
+
+## DD8. M4 known gaps, deliberately deferred
+- Pin drift (`upstream_pin::drifted`) is not checked at runtime. The pin is immutable and the token goes only to the pinned
+  origin (checked on every call); re-pinning means re-creating the connection.
+- Re-authorizing or deleting a connection does not revoke the old upstream refresh token (T24).
+- A crash between a refresh POST and its sealed write leaves a rotated-away refresh token; the next attempt gets
+  `invalid_grant` and the connection needs authorization again. Waiters give up after 6 s, so calls on that connection fail
+  for up to the 30 s lease.
+- `invalid_client` and similar token-endpoint refusals surface as "unavailable", not "needs authorization".
+- A 401 forces one token refresh even when the call is not repeated; an upstream that answers 401 to everything costs one
+  token-endpoint POST per call, bounded by the per-grant rate limit.
+- A `flag_reauth` that lands just after a re-authorization stored fresh tokens can mark the connection `unauthorized`; the
+  owner authorizes again.

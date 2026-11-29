@@ -31,15 +31,38 @@ pub enum AuthMethod {
 }
 
 /// How the gateway is registered with the upstream.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ClientReg {
     pub client_id: String,
     pub secret: Option<String>,
     pub method: AuthMethod,
 }
 
+impl std::fmt::Debug for ClientReg {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ClientReg")
+            .field("client_id", &self.client_id)
+            .field("secret", &self.secret.as_ref().map(|_| "[redacted]"))
+            .field("method", &self.method)
+            .finish()
+    }
+}
+
+impl std::fmt::Debug for PendingFlow {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PendingFlow")
+            .field("connection_id", &self.connection_id)
+            .field("state", &"[redacted]")
+            .field("verifier", &"[redacted]")
+            .field("identity", &self.identity)
+            .field("started_at", &self.started_at)
+            .field("issuer", &self.issuer)
+            .finish_non_exhaustive()
+    }
+}
+
 /// A started, not yet completed authorization (one at a time, C42).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PendingFlow {
     pub connection_id: String,
     pub state: String,
@@ -183,11 +206,21 @@ pub fn check_callback(
 }
 
 /// A form POST to the token endpoint.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct FormRequest {
     pub url: String,
     pub headers: Vec<(String, String)>,
     pub body: String,
+}
+
+impl std::fmt::Debug for FormRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FormRequest")
+            .field("url", &self.url)
+            .field("headers", &"[redacted]")
+            .field("body", &"[redacted]")
+            .finish()
+    }
 }
 
 fn form(fields: &[(&str, &str)]) -> String {
@@ -666,5 +699,40 @@ mod tests {
             .unwrap()
         );
         assert!(!dbg.contains("SECRETVALUE") && !dbg.contains("R2"));
+    }
+
+    #[test]
+    fn debug_output_never_carries_secrets() {
+        let reg = ClientReg {
+            client_id: "cid".into(),
+            secret: Some("SUPERSECRET".into()),
+            method: AuthMethod::Basic,
+        };
+        let flow = PendingFlow {
+            connection_id: "c-1".into(),
+            state: "STATEVALUE".into(),
+            verifier: "VERIFIERVALUE".into(),
+            identity: "me".into(),
+            session: "SESSIONFP".into(),
+            started_at: UnixMillis(1),
+            redirect_uri: "https://a/b".into(),
+            issuer: "https://i".into(),
+        };
+        let form = FormRequest {
+            url: "https://t/token".into(),
+            headers: vec![("Authorization".into(), "Basic SECRETB64".into())],
+            body: "grant_type=refresh_token&refresh_token=REFRESHTOKEN".into(),
+        };
+        let out = format!("{reg:?} {flow:?} {form:?}");
+        for s in [
+            "SUPERSECRET",
+            "STATEVALUE",
+            "VERIFIERVALUE",
+            "SESSIONFP",
+            "SECRETB64",
+            "REFRESHTOKEN",
+        ] {
+            assert!(!out.contains(s), "{s} leaked: {out}");
+        }
     }
 }

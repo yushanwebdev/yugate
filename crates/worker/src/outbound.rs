@@ -85,6 +85,7 @@ async fn send_inner(
         .any(|(k, v)| k == "content-type" && v.starts_with("text/event-stream"));
     let mut stream = resp.stream().map_err(|_| Failure::Network)?;
     let mut out = Vec::new();
+    let mut watch = yugate_core::upstream_mcp::SseWatch::default();
     while let Some(chunk) = stream.next().await {
         let chunk = chunk.map_err(|_| Failure::Network)?;
         if out.len() + chunk.len() > cap {
@@ -92,7 +93,7 @@ async fn send_inner(
         }
         out.extend_from_slice(&chunk);
         // A server may keep an event stream open after answering: stop at the response.
-        if sse && chunk.contains(&b'\n') && yugate_core::upstream_mcp::sse_response_ready(&out) {
+        if sse && watch.push(&chunk) {
             break;
         }
     }

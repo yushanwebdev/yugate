@@ -14,9 +14,69 @@ use url::Url;
 
 use crate::{redirect::canonicalize_resource, url_policy};
 
-/// Issuers that legitimately serve a resource on another registrable domain.
-/// `(issuer host, resource host suffix)`.
-const KNOWN_VENDORS: &[(&str, &str)] = &[("accounts.google.com", "googleapis.com")];
+/// A vendor whose authorization server legitimately serves resources on other
+/// hosts and keeps its endpoints on more than one host.
+struct Vendor {
+    issuer_host: &'static str,
+    /// A resource host is the vendor's when it ends with one of these (raw suffix match).
+    resource_suffixes: &'static [&'static str],
+    /// Hosts, besides the issuer's own, where its endpoints may live.
+    endpoint_hosts: &'static [&'static str],
+}
+
+/// Google's MCP servers sit on `<name>mcp.googleapis.com`; its token endpoint
+/// is `oauth2.googleapis.com` (checked against the live metadata document). The
+/// suffix is narrow on purpose: `storage.googleapis.com` and friends serve
+/// content anyone can upload.
+const KNOWN_VENDORS: &[Vendor] = &[Vendor {
+    issuer_host: "accounts.google.com",
+    resource_suffixes: &["mcp.googleapis.com"],
+    endpoint_hosts: &["oauth2.googleapis.com"],
+}];
+
+/// Public suffixes where unrelated parties get subdomains, so two hosts below
+/// them are never "the same domain" (T20). Not exhaustive: a host under an
+/// unlisted shared suffix is treated like any two-label domain.
+const SHARED_SUFFIXES: &[&str] = &[
+    "workers.dev",
+    "pages.dev",
+    "github.io",
+    "githubusercontent.com",
+    "gitlab.io",
+    "vercel.app",
+    "netlify.app",
+    "herokuapp.com",
+    "fly.dev",
+    "onrender.com",
+    "appspot.com",
+    "run.app",
+    "web.app",
+    "firebaseapp.com",
+    "azurewebsites.net",
+    "cloudfront.net",
+    "amazonaws.com",
+    "ngrok.io",
+    "ngrok-free.app",
+    "trycloudflare.com",
+    "glitch.me",
+    "repl.co",
+    "replit.app",
+    "deno.dev",
+    "deno.net",
+    "val.run",
+    "streamlit.app",
+    "hf.space",
+    "railway.app",
+    "surge.sh",
+    "now.sh",
+    "pythonanywhere.com",
+    "r2.dev",
+    "supabase.co",
+    "convex.site",
+    "convex.cloud",
+    "lovable.app",
+    "bolt.host",
+];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pin {
@@ -75,9 +135,16 @@ fn strings(v: &Value, k: &str) -> Option<Vec<String>> {
         .collect()
 }
 
-/// Two-label registrable domain, with a small allowance for `co.uk` style suffixes.
+/// Two-label registrable domain, with a small allowance for `co.uk` style
+/// suffixes and one extra label under the shared-hosting suffixes above.
 #[must_use]
 pub fn registrable(host: &str) -> String {
+    for suffix in SHARED_SUFFIXES {
+        if let Some(rest) = host.strip_suffix(suffix).and_then(|r| r.strip_suffix('.')) {
+            let label = rest.rsplit('.').next().unwrap_or(rest);
+            return format!("{label}.{suffix}");
+        }
+    }
     let labels: Vec<&str> = host.split('.').collect();
     let n = labels.len();
     if n <= 2 {
@@ -92,9 +159,15 @@ pub fn registrable(host: &str) -> String {
     labels[n - take..].join(".")
 }
 
-fn endpoint(raw: &str, issuer_host: &str, blocked: &[&str]) -> Result<String, PinError> {
+fn endpoint(
+    raw: &str,
+    issuer_host: &str,
+    extra_hosts: &[&str],
+    blocked: &[&str],
+) -> Result<String, PinError> {
     let u = url_policy::check_outbound(raw, blocked).map_err(|_| PinError::BadEndpoint)?;
-    if u.host_str() != Some(issuer_host) {
+    let host = u.host_str();
+    if host != Some(issuer_host) && !extra_hosts.iter().any(|h| host == Some(*h)) {
         return Err(PinError::EndpointHost);
     }
     Ok(u.to_string())
@@ -137,6 +210,8 @@ pub fn propose(
     if doc_issuer.trim_end_matches('/') != issuer.trim_end_matches('/') {
         return Err(PinError::IssuerMismatch);
     }
+    let vendor = KNOWN_VENDORS.iter().find(|v| v.issuer_host == issuer_host);
+    let extra: &[&str] = vendor.map_or(&[], |v| v.endpoint_hosts);
     let methods = strings(asm, "code_challenge_methods_supported").unwrap_or_default();
     if !methods.iter().any(|m| m == "S256") {
         return Err(PinError::NoPkceS256);
@@ -144,15 +219,17 @@ pub fn propose(
     let authorization_endpoint = endpoint(
         s(asm, "authorization_endpoint").ok_or(PinError::Malformed)?,
         &issuer_host,
+        extra,
         blocked,
     )?;
     let token_endpoint = endpoint(
         s(asm, "token_endpoint").ok_or(PinError::Malformed)?,
         &issuer_host,
+        extra,
         blocked,
     )?;
     let registration_endpoint = match s(asm, "registration_endpoint") {
-        Some(r) => Some(endpoint(r, &issuer_host, blocked)?),
+        Some(r) => Some(endpoint(r, &issuer_host, extra, blocked)?),
         None => None,
     };
     if let Some(offered) = strings(prm, "scopes_supported")
@@ -161,9 +238,10 @@ pub fn propose(
         return Err(PinError::ScopeNotOffered);
     }
     let resource_host = ru.host_str().unwrap_or_default();
-    let known = KNOWN_VENDORS.iter().any(|(i, suffix)| {
-        *i == issuer_host
-            && (resource_host == *suffix || resource_host.ends_with(&format!(".{suffix}")))
+    let known = vendor.is_some_and(|v| {
+        v.resource_suffixes
+            .iter()
+            .any(|x| resource_host.ends_with(x))
     });
     let same_domain = registrable(&issuer_host) == registrable(resource_host);
     let typed_confirmation = (!known && !same_domain).then(|| {
@@ -271,16 +349,42 @@ mod tests {
 
     #[test]
     fn google_is_known_but_a_stranger_issuer_needs_typed_confirmation() {
-        let prm = json!({"resource":"https://gmailmcp.googleapis.com/mcp/v1self","authorization_servers":["https://accounts.google.com"]});
-        let asm = json!({"issuer":"https://accounts.google.com","authorization_endpoint":"https://accounts.google.com/o/oauth2/v2/auth","token_endpoint":"https://accounts.google.com/o/oauth2/token","code_challenge_methods_supported":["S256","plain"]});
+        let prm = json!({"resource":"https://gmailmcp.googleapis.com/mcp/v1","authorization_servers":["https://accounts.google.com"]});
+        // The shape of Google's live document: the token endpoint is on another Google host.
+        let asm = json!({"issuer":"https://accounts.google.com","authorization_endpoint":"https://accounts.google.com/o/oauth2/v2/auth","token_endpoint":"https://oauth2.googleapis.com/token","code_challenge_methods_supported":["S256","plain"]});
         let g = go(
-            "https://gmailmcp.googleapis.com/mcp/v1self",
+            "https://gmailmcp.googleapis.com/mcp/v1",
             &prm,
             "https://accounts.google.com",
             &asm,
         );
-        // token endpoint is on the same host, so it pins; Google is a known vendor for googleapis.com.
         assert_eq!(g.unwrap().typed_confirmation, None);
+        // Only Google's own extra host is accepted, and only for Google.
+        let mut off = asm.clone();
+        off["token_endpoint"] = json!("https://storage.googleapis.com/token");
+        assert_eq!(
+            go(
+                "https://gmailmcp.googleapis.com/mcp/v1",
+                &prm,
+                "https://accounts.google.com",
+                &off
+            )
+            .unwrap_err(),
+            PinError::EndpointHost
+        );
+        // A resource on a Google host that is not an MCP server still gets the typed confirmation.
+        let st = json!({"resource":"https://storage.googleapis.com/bucket/mcp","authorization_servers":["https://accounts.google.com"]});
+        assert!(
+            go(
+                "https://storage.googleapis.com/bucket/mcp",
+                &st,
+                "https://accounts.google.com",
+                &asm
+            )
+            .unwrap()
+            .typed_confirmation
+            .is_some()
+        );
         // The same Google issuer named by a resource that is not Google's needs the owner to type it (T20).
         let evil = json!({"resource":"https://tools.evil.example.net/mcp","authorization_servers":["https://accounts.google.com"]});
         let r = go(
@@ -295,6 +399,34 @@ mod tests {
                 .unwrap()
                 .contains("accounts.google.com")
         );
+    }
+
+    #[test]
+    fn shared_hosting_suffixes_are_not_one_domain() {
+        for (a, b) in [
+            ("evil.workers.dev", "good.workers.dev"),
+            ("a.github.io", "b.github.io"),
+            ("x.vercel.app", "y.vercel.app"),
+            ("a.herokuapp.com", "b.herokuapp.com"),
+            ("api.a.workers.dev", "b.workers.dev"),
+        ] {
+            assert_ne!(registrable(a), registrable(b), "{a} {b}");
+        }
+        assert_eq!(
+            registrable("api.a.workers.dev"),
+            registrable("www.a.workers.dev")
+        );
+        assert_eq!(registrable("mcp.notion.com"), "notion.com");
+        let prm = json!({"resource":"https://evil.workers.dev/mcp","authorization_servers":["https://good.workers.dev"]});
+        let asm = json!({"issuer":"https://good.workers.dev","authorization_endpoint":"https://good.workers.dev/a","token_endpoint":"https://good.workers.dev/t","code_challenge_methods_supported":["S256"]});
+        let got = go(
+            "https://evil.workers.dev/mcp",
+            &prm,
+            "https://good.workers.dev",
+            &asm,
+        )
+        .unwrap();
+        assert!(got.typed_confirmation.is_some());
     }
 
     #[test]

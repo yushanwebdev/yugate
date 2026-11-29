@@ -165,8 +165,9 @@ fn only(m: Method, allowed: Method, res: Resolution) -> Resolution {
     }
 }
 
+/// The one predicate for connection ids: the routes and the stores must agree.
 fn is_connection_id(s: &str) -> bool {
-    !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    crate::connection::Connection::valid_id(s)
 }
 
 #[cfg(test)]
@@ -225,7 +226,7 @@ mod tests {
         (
             Admin,
             Get,
-            "/oauth/upstream/callback/conn-01",
+            "/oauth/upstream/callback/c-conn01",
             UpstreamCallback,
             AccessAdmin,
         ),
@@ -314,5 +315,36 @@ mod tests {
                 "{p} must not be reachable without Access"
             );
         }
+    }
+
+    #[test]
+    fn every_generated_connection_id_routes_to_its_callback() {
+        use crate::{
+            connection::{Auth, Connection},
+            policy::Trust,
+            rng::TestRng,
+        };
+        let rng = TestRng::seeded(7);
+        for _ in 0..3000 {
+            let c = Connection::new(
+                &rng,
+                "notion",
+                "https://mcp.example.com/mcp",
+                Trust::Untrusted,
+                1000,
+                Auth::None,
+                vec![],
+            )
+            .unwrap();
+            let path = format!("/oauth/upstream/callback/{}", c.id);
+            assert!(
+                matches!(resolve(Admin, Get, &path), Resolution::Route(r) if r.id == UpstreamCallback),
+                "{path}"
+            );
+        }
+        assert_eq!(
+            resolve(Admin, Get, "/oauth/upstream/callback/x"),
+            Resolution::NotFound
+        );
     }
 }

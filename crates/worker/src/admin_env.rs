@@ -38,9 +38,15 @@ fn trust_str(t: Trust) -> &'static str {
 /// columns (rows seeded by hand have no document). The `status` column wins.
 pub fn connection_from_row(r: &Value) -> Option<Connection> {
     let status = Status::parse(r["status"].as_str()?)?;
-    let from_doc = r["doc"]
-        .as_str()
-        .and_then(|d| serde_json::from_str::<Connection>(d).ok());
+    // `'{}'` is the default for rows seeded by hand (M3): they carry no credentials.
+    // A document that is anything else and does not parse is corrupt, and the row is
+    // skipped rather than quietly becoming a credential-less active connection.
+    let doc = r["doc"].as_str().unwrap_or("{}");
+    let from_doc = if doc.trim() == "{}" {
+        None
+    } else {
+        Some(serde_json::from_str::<Connection>(doc).ok()?)
+    };
     let mut c = match from_doc {
         Some(c) => c,
         None => Connection {
@@ -205,6 +211,36 @@ impl AdminEnv for WorkerEnv {
             .map_err(|_| ())
     }
 
+    async fn transition_connection(&self, c: &Connection, from: Status) -> Result<bool, ()> {
+        let doc = serde_json::to_string(c).map_err(|_| ())?;
+        let r = self
+            .kv
+            .db
+            .prepare(
+                "UPDATE connections SET url = ?, trust = ?, ttl_ms = ?, status = ?, doc = ? \
+                 WHERE id = ? AND status = ?",
+            )
+            .bind(&[
+                c.url.as_str().into(),
+                trust_str(c.trust).into(),
+                int(c.ttl_ms),
+                c.status.as_str().into(),
+                doc.as_str().into(),
+                c.id.as_str().into(),
+                from.as_str().into(),
+            ])
+            .map_err(|_| ())?
+            .run()
+            .await
+            .map_err(|_| ())?;
+        let changed = r
+            .meta()
+            .map_err(|_| ())?
+            .and_then(|m| m.changes)
+            .unwrap_or(0);
+        Ok(changed > 0)
+    }
+
     async fn delete_connection(&self, id: &str) -> Result<(), ()> {
         let db = &self.kv.db;
         let mut stmts = Vec::new();
@@ -256,9 +292,7 @@ impl AdminEnv for WorkerEnv {
     }
 
     async fn list_upstream(&self, c: &Connection) -> Result<Listing, UpstreamError> {
-        let listing = with_client!(self, c, |client| client
-            .list_tools(c.era.map(Into::into))
-            .await)?;
+        let listing = with_client!(self, c, |client| client.list_tools(None).await)?;
         self.remember_era(c, listing.era).await;
         Ok(listing)
     }

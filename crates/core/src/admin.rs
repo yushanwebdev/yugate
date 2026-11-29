@@ -78,6 +78,11 @@ pub trait AdminEnv {
     async fn list_connections(&self) -> Result<Vec<Connection>, ()>;
     async fn get_connection(&self, id: &str) -> Result<Option<Connection>, ()>;
     async fn put_connection(&self, c: &Connection) -> Result<(), ()>;
+    /// Write `c` only if the stored row is still in status `from`. `Ok(false)`:
+    /// the connection was deleted or changed meanwhile, so nothing was written.
+    /// Every read-modify-write on an existing connection goes through this, so a
+    /// slow callback cannot resurrect a deleted connection or undo a suspend.
+    async fn transition_connection(&self, c: &Connection, from: Status) -> Result<bool, ()>;
     /// Remove the connection, its bindings, snapshots and credentials.
     async fn delete_connection(&self, id: &str) -> Result<(), ()>;
 
@@ -107,6 +112,8 @@ fn err(status: u16, code: &str) -> Response {
 }
 
 const FLOW_KEY: &str = "upstream_flow";
+const MAX_TOOLS_PER_SYNC: usize = 500;
+const MAX_SNAPSHOTS_PER_CONNECTION: usize = 1000;
 
 fn view(c: &Connection) -> Value {
     json!({
@@ -400,6 +407,7 @@ async fn action_on<E: AdminEnv>(
         "authorize" => authorize(env, &mut conn, who).await,
         "sync" => sync(env, &conn).await,
         "suspend" | "resume" => {
+            let from = conn.status;
             conn.status = match (action, conn.status) {
                 ("suspend", Status::Active) => Status::Suspended,
                 ("resume", Status::Suspended) if conn.pin.is_none() || !conn.needs_reauth => {
@@ -411,15 +419,16 @@ async fn action_on<E: AdminEnv>(
                 }
                 _ => return err(409, "bad_state"),
             };
-            put(env, &conn).await
+            put_from(env, &conn, from).await
         }
         _ => err(404, "not_found"),
     }
 }
 
-async fn put<E: AdminEnv>(env: &E, c: &Connection) -> Response {
-    match env.put_connection(c).await {
-        Ok(()) => j(200, &json!({"connection": view(c)})),
+async fn put_from<E: AdminEnv>(env: &E, c: &Connection, from: Status) -> Response {
+    match env.transition_connection(c, from).await {
+        Ok(true) => j(200, &json!({"connection": view(c)})),
+        Ok(false) => err(409, "changed"),
         Err(()) => err(503, "unavailable"),
     }
 }
@@ -451,13 +460,14 @@ async fn confirm<E: AdminEnv>(env: &E, req: &Request<'_>, conn: &mut Connection)
             return err(403, "typed_confirmation_mismatch");
         }
     }
+    let from = conn.status;
     conn.typed_confirmation = None;
     conn.status = if conn.auth == Auth::None {
         Status::Active
     } else {
         Status::Unauthorized
     };
-    put(env, conn).await
+    put_from(env, conn, from).await
 }
 
 fn callback_uri(env: &impl AdminEnv, id: &str) -> String {
@@ -664,12 +674,21 @@ async fn callback_get<E: AdminEnv>(
     let Ok(tokens) = upstream_oauth::parse_token_response(&body, env.clock().now(), None) else {
         return fail("exchange_failed");
     };
-    if env.save_tokens(id, &tokens).await.is_err() {
-        return fail("storage");
-    }
+    // Move the row first, and only if it is still as we read it: a connection
+    // deleted or suspended while the exchange ran stays deleted or suspended and
+    // no tokens are written for it.
+    let from = conn.status;
     conn.status = Status::Active;
     conn.needs_reauth = false;
-    if env.put_connection(&conn).await.is_err() {
+    match env.transition_connection(&conn, from).await {
+        Ok(true) => {}
+        Ok(false) => return fail("changed"),
+        Err(()) => return fail("storage"),
+    }
+    if env.save_tokens(id, &tokens).await.is_err() {
+        // Put the old state back (best effort) so nothing claims to be authorized without tokens.
+        conn.status = from;
+        let _ = env.transition_connection(&conn, Status::Active).await;
         return fail("storage");
     }
     redirect(env, &format!("connected={id}"))
@@ -702,17 +721,19 @@ async fn sync<E: AdminEnv>(env: &E, conn: &Connection) -> Response {
     let (mut new, mut changed, mut unchanged, mut rejected) = (vec![], vec![], vec![], vec![]);
     let mut to_add: Vec<(String, Value)> = vec![];
     let mut seen = std::collections::HashSet::new();
-    for raw in &listing.tools {
-        let name = raw["name"].as_str().unwrap_or_default().to_owned();
+    let truncated = listing.tools.len() > MAX_TOOLS_PER_SYNC;
+    for raw in listing.tools.iter().take(MAX_TOOLS_PER_SYNC) {
+        // Upstream text is hostile (T21, T22): bounded, escaped, and with fixed reasons.
+        let name = shown_name(raw["name"].as_str().unwrap_or_default());
         let def = match tooldef::validate(raw) {
             Ok(d) => d,
-            Err(e) => {
-                rejected.push(json!({"name": name, "reason": format!("{e:?}")}));
+            Err(_) => {
+                rejected.push(json!({"name": name, "reason": "invalid definition"}));
                 continue;
             }
         };
-        if let Err(e) = naming::format(&alias, &def.name) {
-            rejected.push(json!({"name": name, "reason": e.to_string()}));
+        if naming::format(&alias, &def.name).is_err() {
+            rejected.push(json!({"name": name, "reason": "invalid name"}));
             continue;
         }
         if !seen.insert(def.name.clone()) {
@@ -732,13 +753,31 @@ async fn sync<E: AdminEnv>(env: &E, conn: &Connection) -> Response {
             to_add.push((def.hash.clone(), def.definition));
         }
     }
+    if known.len() + to_add.len() > MAX_SNAPSHOTS_PER_CONNECTION {
+        // A hostile upstream that varies its definitions must not grow the table without bound.
+        return err(409, "too_many_snapshots");
+    }
     if !to_add.is_empty() && env.add_snapshots(&conn.id, &to_add).await.is_err() {
         return err(503, "unavailable");
     }
     j(
         200,
-        &json!({"new": new, "changed": changed, "unchanged": unchanged, "rejected": rejected, "ttl_ms": listing.ttl_ms}),
+        &json!({"new": new, "changed": changed, "unchanged": unchanged, "rejected": rejected,
+                "truncated": truncated, "ttl_ms": listing.ttl_ms}),
     )
+}
+
+/// An upstream-supplied name as the admin API may repeat it: escaped and short.
+fn shown_name(raw: &str) -> String {
+    let mut out = String::new();
+    for c in raw.chars().flat_map(char::escape_default) {
+        if out.len() + c.len_utf8() > 64 {
+            out.push('…');
+            break;
+        }
+        out.push(c);
+    }
+    out
 }
 
 #[cfg(test)]
@@ -767,6 +806,8 @@ mod tests {
         snaps: Vec<(String, String)>,
         registrations: u32,
         forms: Vec<FormRequest>,
+        /// Simulate the owner deleting or suspending the connection while the code exchange runs.
+        during_exchange: Option<Status>,
     }
 
     struct Fake {
@@ -810,6 +851,16 @@ mod tests {
             self.st.borrow_mut().conns.insert(c.id.clone(), c.clone());
             Ok(())
         }
+        async fn transition_connection(&self, c: &Connection, from: Status) -> Result<bool, ()> {
+            let mut st = self.st.borrow_mut();
+            match st.conns.get(&c.id) {
+                Some(cur) if cur.status == from => {
+                    st.conns.insert(c.id.clone(), c.clone());
+                    Ok(true)
+                }
+                _ => Ok(false),
+            }
+        }
         async fn delete_connection(&self, id: &str) -> Result<(), ()> {
             self.st.borrow_mut().conns.remove(id);
             Ok(())
@@ -820,6 +871,11 @@ mod tests {
         async fn post_form(&self, req: &FormRequest) -> Result<(u16, Vec<u8>), ()> {
             let mut st = self.st.borrow_mut();
             st.forms.push(req.clone());
+            match st.during_exchange {
+                Some(Status::Pending) => st.conns.clear(),
+                Some(s) => st.conns.values_mut().for_each(|c| c.status = s),
+                None => {}
+            }
             let body = json!({"access_token":"at-1","refresh_token":"rt-1","expires_in":3600,"token_type":"Bearer"});
             Ok((st.token_status, body.to_string().into_bytes()))
         }
@@ -1132,6 +1188,69 @@ mod tests {
         );
         assert_eq!(r.status, 200);
         assert_eq!(env.st.borrow().conns[&id].status, Status::Active);
+    }
+
+    #[test]
+    fn a_callback_cannot_resurrect_a_deleted_connection_or_undo_a_suspend() {
+        for during in [Status::Pending, Status::Suspended] {
+            let env = notion();
+            let id = create_and_confirm(&env);
+            let (_, state) = start_flow(&env, &id, "owner-s1");
+            env.st.borrow_mut().during_exchange = Some(during);
+            let r = cb(
+                &env,
+                &id,
+                &format!("code=abc&state={state}&iss=https%3A%2F%2Fmcp.notion.com"),
+                "owner-s1",
+            );
+            assert!(
+                r.header("location").unwrap().ends_with("?error=changed"),
+                "{:?}",
+                r.header("location")
+            );
+            assert!(
+                env.st.borrow().tokens.is_empty(),
+                "no tokens for a connection that changed"
+            );
+            match during {
+                Status::Pending => assert!(env.st.borrow().conns.is_empty()),
+                s => assert_eq!(env.st.borrow().conns[&id].status, s),
+            }
+        }
+    }
+
+    #[test]
+    fn sync_output_is_bounded_and_escaped() {
+        let env = notion();
+        let id = create_and_confirm(&env);
+        let (_, state) = start_flow(&env, &id, "owner-s1");
+        cb(
+            &env,
+            &id,
+            &format!("code=abc&state={state}&iss=https%3A%2F%2Fmcp.notion.com"),
+            "owner-s1",
+        );
+        let hostile = format!("\u{202e}<script>{}", "a".repeat(5000));
+        env.st.borrow_mut().tools =
+            vec![json!({"name": hostile, "description": "d", "inputSchema": {"type": "object"}})];
+        let r = run(
+            &env,
+            &post(&format!("/api/admin/connections/{id}/sync"), json!({})),
+        );
+        let b = body(&r);
+        let shown = b["rejected"][0]["name"].as_str().unwrap();
+        assert!(shown.len() <= 70 && !shown.contains('\u{202e}'), "{shown}");
+        assert_eq!(b["rejected"][0]["reason"], "invalid definition");
+        // Too many tools in one listing are cut off and said so.
+        env.st.borrow_mut().tools = (0..600)
+            .map(|i| json!({"name": format!("t{i}"), "description": "d", "inputSchema": {"type": "object"}}))
+            .collect();
+        let b = body(&run(
+            &env,
+            &post(&format!("/api/admin/connections/{id}/sync"), json!({})),
+        ));
+        assert_eq!(b["truncated"], true);
+        assert_eq!(b["new"].as_array().unwrap().len(), 500);
     }
 
     #[test]

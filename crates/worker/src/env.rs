@@ -97,7 +97,20 @@ impl WorkerEnv {
             .iter()
             .map(|h| h.split(':').next().unwrap_or_default().to_owned())
             .collect();
-        let admin_access = var(env, "ACCESS_AUD_ADMIN").ok().map(|aud| Access {
+        // The admin application is a separate Access application with its own
+        // audience (T7, C20): refuse to run the admin API if the two are the same,
+        // so an assertion minted for the consent page can never open it.
+        let consent_aud = var(env, "ACCESS_AUD_CONSENT").ok();
+        let admin_aud = var(env, "ACCESS_AUD_ADMIN").ok().filter(|aud| {
+            let same = consent_aud.as_deref() == Some(aud.as_str());
+            if same {
+                worker::console_error!(
+                    "ACCESS_AUD_ADMIN equals ACCESS_AUD_CONSENT: admin is disabled"
+                );
+            }
+            !same
+        });
+        let admin_access = admin_aud.map(|aud| Access {
             cfg: AccessConfig {
                 issuer: format!("https://{team}"),
                 aud,
@@ -105,9 +118,15 @@ impl WorkerEnv {
             },
             certs_url: certs_url.clone(),
         });
-        let seal_keys = secret(env, "UPSTREAM_KEYS")
-            .ok()
-            .and_then(|raw| SealKeys::parse(&raw));
+        let seal_keys = secret(env, "UPSTREAM_KEYS").ok().and_then(|raw| {
+            let keys = SealKeys::parse(&raw);
+            if keys.is_none() {
+                worker::console_error!(
+                    "UPSTREAM_KEYS is not valid: upstream credentials are unavailable"
+                );
+            }
+            keys
+        });
         Ok(Self {
             admin_access,
             admin_cfg: AdminConfig {

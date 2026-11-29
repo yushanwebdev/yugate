@@ -7,7 +7,13 @@ use yugate_core::{clock::UnixMillis, upstream_mcp, upstream_oauth, upstream_pin}
 // event streams) panics the parsers, and a pin that is accepted always has its
 // token and authorization endpoints on the resource's or issuer's own site.
 fuzz_target!(|data: &[u8]| {
-    let _ = upstream_mcp::sse_response_ready(data);
+    // Growing prefixes in uneven chunks, as a real stream arrives.
+    let mut watch = upstream_mcp::SseWatch::default();
+    for chunk in data.chunks(1 + data.len() % 13) {
+        if watch.push(chunk) {
+            break;
+        }
+    }
     let _ = upstream_oauth::parse_token_response(data, UnixMillis(1_000_000), Some("rt"));
     let Ok(Value::Object(o)) = serde_json::from_slice::<Value>(data) else { return };
     let (Some(prm), Some(asm)) = (o.get("prm"), o.get("asm")) else { return };

@@ -157,17 +157,74 @@ enum Reply {
     Garbage,
 }
 
-/// True once the complete events buffered so far hold the response to request 1.
-/// Lets the adapter stop reading a stream the server leaves open.
-#[must_use]
-pub fn sse_response_ready(body: &[u8]) -> bool {
-    let end = body.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
-    let resp = HttpResp {
-        status: 200,
-        headers: vec![("content-type".into(), "text/event-stream".into())],
-        body: body[..end].to_vec(),
+/// Incremental watcher for an event stream the server may leave open after
+/// answering. Each byte is looked at a bounded number of times, so a hostile
+/// stream of many tiny events costs linear work (not a re-parse per chunk).
+#[derive(Debug, Default)]
+pub struct SseWatch {
+    pending: Vec<u8>,
+    /// Where the boundary search resumes (a boundary can straddle two chunks).
+    from: usize,
+    events: usize,
+}
+
+impl SseWatch {
+    /// Feed the next chunk. True once a complete event holds the response to request 1.
+    pub fn push(&mut self, chunk: &[u8]) -> bool {
+        self.pending.extend_from_slice(chunk);
+        let mut start = 0;
+        let mut hit = false;
+        while let Some((end, skip)) = boundary(&self.pending, start.max(self.from)) {
+            self.events += 1;
+            if event_answers(&self.pending[start..end], 1) {
+                hit = true;
+                break;
+            }
+            start = end + skip;
+            self.from = start;
+            if self.events >= MAX_SSE_EVENTS {
+                break;
+            }
+        }
+        self.pending.drain(..start);
+        self.from = self.pending.len().saturating_sub(3);
+        hit
+    }
+}
+
+/// The first blank line at or after `from`: `(end of event, bytes to skip)`.
+fn boundary(buf: &[u8], from: usize) -> Option<(usize, usize)> {
+    let mut i = from;
+    while i < buf.len() {
+        if buf[i] == b'\n' {
+            if buf.get(i + 1) == Some(&b'\n') {
+                return Some((i, 2));
+            }
+            if buf.get(i + 1) == Some(&b'\r') && buf.get(i + 2) == Some(&b'\n') {
+                return Some((i, 3));
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Whether one event (without its trailing blank line) is the JSON-RPC answer to `id`.
+fn event_answers(event: &[u8], id: u64) -> bool {
+    let Ok(text) = std::str::from_utf8(event) else {
+        return false;
     };
-    !matches!(parse_reply(&resp, 1), Reply::Garbage)
+    let mut data = String::new();
+    for line in text.lines() {
+        if let Some(d) = line.strip_prefix("data:") {
+            data.push_str(d.strip_prefix(' ').unwrap_or(d));
+            data.push('\n');
+        }
+    }
+    serde_json::from_str::<Value>(data.trim_end()).is_ok_and(|d| {
+        d.get("id") == Some(&json!(id))
+            && (d.get("error").is_some() || matches!(d.get("result"), Some(Value::Object(_))))
+    })
 }
 
 fn parse_reply(resp: &HttpResp, id: u64) -> Reply {
@@ -232,7 +289,14 @@ fn cred_err(e: CredError) -> UpstreamError {
 fn not_modern(resp: &HttpResp, reply: &Reply) -> bool {
     match reply {
         Reply::Rpc(code) => matches!(*code, -32601 | -32022 | -32600 | -32602),
-        Reply::Garbage => matches!(resp.status, 200..=299 | 400 | 404 | 405 | 406 | 415),
+        // A 200 that is not JSON-RPC (a captive portal, a WAF page) is not "I do not
+        // speak this"; neither is an HTML error page. Only a plain refusal counts.
+        Reply::Garbage => {
+            matches!(resp.status, 400 | 404 | 405 | 406 | 415)
+                && !resp
+                    .header("content-type")
+                    .is_some_and(|c| c.to_ascii_lowercase().contains("html"))
+        }
         Reply::Result(_) => false,
     }
 }
@@ -261,7 +325,8 @@ impl<T: Transport, C: Credentials> Client<'_, T, C> {
                         return Err(UpstreamError::AuthExpired);
                     }
                 }
-                401 | 403 => return Err(UpstreamError::NeedsReauth),
+                401 => return Err(UpstreamError::NeedsReauth),
+                403 => return Err(UpstreamError::Forbidden),
                 _ => return Ok(resp),
             }
         }
@@ -431,6 +496,37 @@ impl<T: Transport, C: Credentials> Client<'_, T, C> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_stream_watcher_stops_at_the_answer_even_split_across_chunks() {
+        let ev = b"event: message\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\"}\n\ndata: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"a\":1}}\n\n";
+        for cut in 1..ev.len() {
+            let mut w = SseWatch::default();
+            let first = w.push(&ev[..cut]);
+            let second = w.push(&ev[cut..]);
+            assert!(first || second, "cut at {cut}");
+        }
+        let crlf = b"data: {\"id\":1,\"result\":{}}\r\n\r\n";
+        assert!(SseWatch::default().push(crlf));
+        // Not the answer: wrong id, no blank line yet, a result that is not an object.
+        assert!(!SseWatch::default().push(b"data: {\"id\":2,\"result\":{}}\n\n"));
+        assert!(!SseWatch::default().push(b"data: {\"id\":1,\"result\":{}}\n"));
+        assert!(!SseWatch::default().push(b"data: {\"id\":1,\"result\":3}\n\n"));
+    }
+
+    #[test]
+    fn the_stream_watcher_is_linear_on_hostile_streams() {
+        let started = std::time::Instant::now();
+        let mut w = SseWatch::default();
+        for _ in 0..20_000 {
+            assert!(!w.push(b"data: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n"));
+        }
+        let mut w = SseWatch::default();
+        for _ in 0..20_000 {
+            assert!(!w.push(b"data: {}\n\n"));
+        }
+        assert!(started.elapsed().as_secs() < 5, "{:?}", started.elapsed());
+    }
+
     use super::*;
     use crate::store::block_on_ready as run;
     use std::cell::{Cell, RefCell};
@@ -836,7 +932,7 @@ mod tests {
         .call_tool(Some(Era::Modern), tool(&json!({}), &json!({}), true)));
         assert!(r.is_ok());
         assert_eq!((seen.get(), c.refreshed.get()), (2, 1));
-        // Still 401 after the refresh, or 403: the connection needs re-authorization.
+        // Still 401 after the refresh: the connection needs re-authorization. A 403 is a refusal, not a dead token.
         let always = fake(|_, _| json_resp(401, json!({})));
         let c = Creds::new(Some("x"));
         assert_eq!(
@@ -855,7 +951,42 @@ mod tests {
                 creds: &c
             }
             .call_tool(Some(Era::Modern), tool(&json!({}), &json!({}), false))),
-            Err(UpstreamError::NeedsReauth)
+            Err(UpstreamError::Forbidden)
+        );
+    }
+
+    #[test]
+    fn a_page_that_is_not_json_rpc_does_not_pin_the_era() {
+        let portal = fake(|_, _| {
+            Ok(HttpResp {
+                status: 200,
+                headers: vec![("content-type".into(), "text/html".into())],
+                body: b"<html>sign in to the wifi</html>".to_vec(),
+            })
+        });
+        let c = Creds::new(None);
+        assert_eq!(
+            run(Client {
+                transport: &portal,
+                creds: &c
+            }
+            .detect(None)),
+            Err(UpstreamError::Protocol)
+        );
+        let waf = fake(|_, _| {
+            Ok(HttpResp {
+                status: 404,
+                headers: vec![("content-type".into(), "text/html; charset=utf-8".into())],
+                body: b"<html>not found</html>".to_vec(),
+            })
+        });
+        assert_eq!(
+            run(Client {
+                transport: &waf,
+                creds: &c
+            }
+            .detect(None)),
+            Err(UpstreamError::Protocol)
         );
     }
 

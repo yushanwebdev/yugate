@@ -75,6 +75,16 @@ macro_rules! with_client {
     ($env:expr, $conn:expr, |$client:ident| $body:expr) => {{
         let env: &$crate::env::WorkerEnv = $env;
         let conn: &::yugate_core::connection::Connection = $conn;
+        // C39 at send time: a connection that carries credentials talks only to its
+        // pinned origin, whatever the stored url says.
+        if conn.auth != ::yugate_core::connection::Auth::None
+            && !conn
+                .pin
+                .as_ref()
+                .is_some_and(|p| ::yugate_core::upstream_pin::is_pinned_origin(p, &conn.url))
+        {
+            return Err(::yugate_core::mcp::UpstreamError::Unavailable);
+        }
         let keys = env
             .seal_keys
             .as_ref()
