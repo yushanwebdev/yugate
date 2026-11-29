@@ -51,10 +51,16 @@ fn keys(raw: &str) -> Option<TokenKeys> {
 }
 
 impl WorkerEnv {
-    pub async fn load(env: &Env) -> Result<Self> {
+    /// `with_allowlist` is true only for the consent routes: nothing else
+    /// reads the client allowlist, so other requests skip the query.
+    pub async fn load(env: &Env, with_allowlist: bool) -> Result<Self> {
         let gateway = var(env, "GATEWAY_HOST")?;
         let admin = var(env, "ADMIN_HOST")?;
-        let test = var(env, "ENVIRONMENT").is_ok_and(|e| e == "test");
+        // The test hooks (ACCESS_CERTS_URL, TEST_CIMD_ORIGIN) replace the Access
+        // keys and the CIMD URL policy, so they only work on a local host, even if
+        // ENVIRONMENT=test is deployed by mistake.
+        let local = gateway.starts_with("localhost:") || gateway.starts_with("127.0.0.1:");
+        let test = local && var(env, "ENVIRONMENT").is_ok_and(|e| e == "test");
         let team = var(env, "ACCESS_TEAM_DOMAIN")?;
         let keys = keys(&secret(env, "TOKEN_KEYS")?)
             .ok_or_else(|| Error::RustError("TOKEN_KEYS is malformed".into()))?;
@@ -62,11 +68,14 @@ impl WorkerEnv {
             .filter(|k| k.len() >= 32)
             .ok_or_else(|| Error::RustError("CSRF_KEY is malformed".into()))?;
         let db = env.d1("DB")?;
-        let rows = db
-            .prepare("SELECT host FROM allowed_clients")
-            .all()
-            .await?
-            .results::<serde_json::Value>()?;
+        let rows = if with_allowlist {
+            db.prepare("SELECT host FROM allowed_clients")
+                .all()
+                .await?
+                .results::<serde_json::Value>()?
+        } else {
+            Vec::new()
+        };
         let allowlist = Allowlist::new(rows.iter().filter_map(|r| r["host"].as_str()));
         let certs_url = if test {
             var(env, "ACCESS_CERTS_URL").unwrap_or_else(|_| default_certs(&team))
@@ -145,7 +154,7 @@ impl AsEnv for WorkerEnv {
         let rows = self
             .kv
             .db
-            .prepare("SELECT name, version, description FROM profiles WHERE active = 1 ORDER BY name, version")
+            .prepare("SELECT name, version, description FROM profiles WHERE active = 1 AND version = (SELECT MAX(p2.version) FROM profiles p2 WHERE p2.name = profiles.name AND p2.active = 1) ORDER BY name")
             .all()
             .await
             .map_err(|_| ())?

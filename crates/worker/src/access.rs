@@ -2,15 +2,17 @@
 //! Claims are checked by the core; the RS256 signature by Web Crypto against
 //! the team's published keys, cached per isolate.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
-use worker::{Date, Fetch, Url};
+use futures::{FutureExt, future::Either, pin_mut};
+use worker::{Date, Delay, Fetch, Url};
 use yugate_core::access_jwt::{self, AccessConfig};
 
 use crate::webcrypto;
 
 const TTL_MS: u64 = 10 * 60 * 1000;
 const MIN_REFETCH_MS: u64 = 60 * 1000;
+const FETCH_DEADLINE_MS: u64 = 4_000;
 
 struct Certs {
     fetched_ms: u64,
@@ -19,6 +21,8 @@ struct Certs {
 
 thread_local! {
     static CERTS: RefCell<Option<Certs>> = const { RefCell::new(None) };
+    /// When a fetch was last *attempted*, so a failing certs endpoint is not hammered.
+    static LAST_ATTEMPT_MS: Cell<u64> = const { Cell::new(0) };
 }
 
 pub struct Access {
@@ -64,9 +68,18 @@ impl Access {
             return Some(k);
         }
         // Refetch when stale, or when an unknown kid appears (key rotation),
-        // but never more than once a minute: a flood of bad kids costs nothing.
-        if age.is_none_or(|a| a >= MIN_REFETCH_MS) {
-            self.refresh(now_ms).await?;
+        // but never more than once a minute, counting failed attempts too:
+        // a flood of bad kids, or a down certs endpoint, costs one fetch a minute.
+        let last = LAST_ATTEMPT_MS.with(Cell::get);
+        if age.is_none_or(|a| a >= MIN_REFETCH_MS) && now_ms.saturating_sub(last) >= MIN_REFETCH_MS
+        {
+            LAST_ATTEMPT_MS.with(|c| c.set(now_ms));
+            let work = self.refresh(now_ms).fuse();
+            let timer = Delay::from(std::time::Duration::from_millis(FETCH_DEADLINE_MS)).fuse();
+            pin_mut!(work, timer);
+            if let Either::Right(_) = futures::future::select(work, timer).await {
+                return None;
+            }
         }
         find(kid)
     }

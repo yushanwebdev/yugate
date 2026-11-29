@@ -1,5 +1,5 @@
-//! A fixed-window counter over a [`CasStore`] (controls C28, C29: /register,
-//! /token and /authorize floods). Exact under concurrency because every
+//! A fixed-window counter over a [`CasStore`] (control C35). Used for
+//! /register today; limits on /token, /authorize and /revoke are deferred to M6. Exact under concurrency because every
 //! increment is a compare-and-swap.
 
 use serde::{Deserialize, Serialize};

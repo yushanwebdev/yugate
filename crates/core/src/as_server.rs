@@ -393,10 +393,7 @@ async fn consent_post<E: AsEnv>(env: &E, req: &Request<'_>) -> Response {
     {
         return Response::page(403, pages::invalid_request());
     }
-    if !req
-        .header("content-type")
-        .is_some_and(|c| c.starts_with("application/x-www-form-urlencoded"))
-    {
+    if !is_form(req) {
         return Response::page(400, pages::invalid_request());
     }
     let Ok(form) = Form::parse(req.body) else {
@@ -489,9 +486,15 @@ async fn consent_post<E: AsEnv>(env: &E, req: &Request<'_>) -> Response {
     }
 }
 
-fn is_form(req: &Request<'_>) -> bool {
+/// The media type, ignoring parameters and case, equals `want` exactly.
+fn media_is(req: &Request<'_>, want: &str) -> bool {
     req.header("content-type")
-        .is_some_and(|c| c.starts_with("application/x-www-form-urlencoded"))
+        .and_then(|c| c.split(';').next())
+        .is_some_and(|t| t.trim().eq_ignore_ascii_case(want))
+}
+
+fn is_form(req: &Request<'_>) -> bool {
+    media_is(req, "application/x-www-form-urlencoded")
 }
 
 async fn token_post<E: AsEnv>(env: &E, req: &Request<'_>) -> Response {
@@ -518,10 +521,7 @@ async fn token_post<E: AsEnv>(env: &E, req: &Request<'_>) -> Response {
 }
 
 async fn register_post<E: AsEnv>(env: &E, req: &Request<'_>) -> Response {
-    if !req
-        .header("content-type")
-        .is_some_and(|c| c.starts_with("application/json"))
-    {
+    if !media_is(req, "application/json") {
         return oauth_error(400, "invalid_client_metadata");
     }
     match ratelimit::hit(env.kv(), env.clock(), "register", 30, 3600).await {

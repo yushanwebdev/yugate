@@ -109,9 +109,10 @@ pub fn consent(v: &ConsentView<'_>) -> String {
     for (i, p) in v.profiles.iter().enumerate() {
         let _ = write!(
             b,
-            "<p><label><input type=\"radio\" name=\"profile\" value=\"{}\" id=\"p{i}\"> {} <small>{}</small></label></p>",
+            "<p><label><input type=\"radio\" name=\"profile\" value=\"{}\" id=\"p{i}\"> {} <small>version {}. {}</small></label></p>",
             escape(&format!("{}@{}", p.name, p.version)),
             escape(p.name),
+            p.version,
             escape(p.description),
         );
     }
@@ -211,6 +212,10 @@ mod tests {
         assert!(!h.contains("checked"));
         assert_eq!(h.matches("type=\"radio\"").count(), 2);
         assert!(h.contains("value=\"work@3\""));
+        assert!(
+            h.contains("version 3."),
+            "the owner sees which version is being granted"
+        );
         assert!(h.contains("method=\"post\" action=\"/authorize/consent\""));
         assert!(h.contains("name=\"csrf\" value=\"tok\""));
         for banned in ["<script", "<img", "<iframe", "<link", "http-equiv"] {

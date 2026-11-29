@@ -667,6 +667,39 @@ fn code_cannot_be_redeemed_twice_and_reuse_kills_the_grant() {
 }
 
 #[test]
+fn media_types_are_matched_exactly() {
+    let env = Env::new();
+    let body = r#"{"redirect_uris":["http://127.0.0.1:7777/cb"],"client_name":"Local"}"#;
+    for (ct, want) in [
+        ("application/json", 201),
+        ("application/json; charset=utf-8", 201),
+        ("Application/JSON", 201),
+        ("application/jsonp", 400),
+        ("application/json-seq", 400),
+        ("text/plain", 400),
+    ] {
+        let r = call(
+            &env,
+            Method::Post,
+            "/register",
+            "",
+            &[("content-type", ct)],
+            body,
+        );
+        assert_eq!(r.status, want, "{ct}");
+    }
+    let r = call(
+        &env,
+        Method::Post,
+        "/token",
+        "",
+        &[("content-type", "application/x-www-form-urlencodedxyz")],
+        "grant_type=refresh_token",
+    );
+    assert_eq!(r.status, 400);
+}
+
+#[test]
 fn dcr_clients_register_but_cannot_consent_until_approved() {
     let env = Env::new();
     let r = call(

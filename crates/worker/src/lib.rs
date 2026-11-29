@@ -22,10 +22,11 @@ mod webcrypto;
 
 #[cfg(target_arch = "wasm32")]
 mod entry {
+    use futures::StreamExt;
     use worker::{Context, Env, Request, Response, Result, event};
     use yugate_core::{
         as_server,
-        routes::{HostKind, Method},
+        routes::{HostKind, Method, Resolution, RouteId, resolve},
     };
 
     use crate::{
@@ -56,7 +57,12 @@ mod entry {
         };
         let method = req.method().to_string();
 
-        if cfg.classify(&host) == Some(HostKind::Gateway) {
+        // Unknown paths and wrong methods never load configuration or read a body.
+        let route = match resolve(HostKind::Gateway, Method::parse(&method), url.path()) {
+            Resolution::Route(r) if cfg.classify(&host) == Some(HostKind::Gateway) => Some(r),
+            _ => None,
+        };
+        if let Some(route) = route {
             let declared: u64 = req
                 .headers()
                 .get("content-length")?
@@ -65,20 +71,29 @@ mod entry {
             if declared > MAX_BODY {
                 return bare(413);
             }
-            let body = if matches!(method.as_str(), "POST" | "PUT" | "PATCH") {
-                req.bytes().await?
-            } else {
-                Vec::new()
-            };
-            if body.len() as u64 > MAX_BODY {
-                return bare(413);
+            // Read through a cap: a chunked body with no length is cut off too.
+            let mut body = Vec::new();
+            if matches!(method.as_str(), "POST" | "PUT" | "PATCH") {
+                let mut stream = req.stream()?;
+                while let Some(chunk) = stream.next().await {
+                    let chunk = chunk?;
+                    if (body.len() + chunk.len()) as u64 > MAX_BODY {
+                        return bare(413);
+                    }
+                    body.extend_from_slice(&chunk);
+                }
             }
             let headers: Vec<(String, String)> = req
                 .headers()
                 .entries()
                 .map(|(k, v)| (k.to_ascii_lowercase(), v))
                 .collect();
-            let wenv = match WorkerEnv::load(&env).await {
+            let wenv = match WorkerEnv::load(
+                &env,
+                matches!(route.id, RouteId::Authorize | RouteId::AuthorizeConsent),
+            )
+            .await
+            {
                 Ok(e) => e,
                 Err(e) => {
                     worker::console_error!("configuration error: {e}");
