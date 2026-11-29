@@ -182,6 +182,7 @@ impl DoStore {
 
 pub struct DoGrants {
     pub ns: ObjectNamespace,
+    pub db: worker::D1Database,
 }
 
 impl DoGrants {
@@ -196,6 +197,23 @@ impl DoGrants {
 
 impl GrantStores for DoGrants {
     type Store = DoStore;
+
+    async fn created(&self, f: &yugate_core::family::Family) {
+        let q = self
+            .db
+            .prepare("INSERT OR IGNORE INTO grants (id, client_id, profile, version, created_at) VALUES (?, ?, ?, ?, ?)")
+            .bind(&[
+                f.id.as_str().into(),
+                f.client_id.as_str().into(),
+                f.profile.as_str().into(),
+                JsValue::from_f64(f64::from(f.profile_version)),
+                JsValue::from_f64(f.created_at.0 as f64),
+            ]);
+        if let Ok(q) = q {
+            let _ = q.run().await;
+        }
+    }
+
     fn for_family(&self, id: &FamilyId) -> DoStore {
         DoStore {
             ns: self.ns.clone(),

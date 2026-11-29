@@ -205,6 +205,7 @@ where
     if !grant_ops::create(&store, &fam).await.map_err(|_| ())? {
         return Err(());
     }
+    ctx.grants.created(&fam).await;
     Ok(success(crate::family::issue_pair(ctx.keys, &fam, now)))
 }
 

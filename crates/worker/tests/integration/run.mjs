@@ -851,6 +851,108 @@ await t('deleting a connection removes its bindings, snapshots and credentials',
   await adminReq('DELETE', `/api/admin/connections/${id2}`);
 });
 
+
+// ---------------------------------------------------------------- M5a: policy management through the admin API
+const adm = (method, p, body) => adminReq(method, `/api/admin/${p}`, { body });
+let RW; // the profile version created below
+
+await t('admin: the quarantine view shows what a pending snapshot replaces, and approving it takes effect at once', async () => {
+  const before = (await adm('GET', 'connections/c-notion/tools')).json().tools;
+  const draft = before.find((x) => x.name === 'draft');
+  assert.equal(draft.approved, false);
+  assert.ok(!names(await (await modern(W, 'tools/list')).json()).includes('notion__draft'));
+  assert.equal((await adm('POST', `connections/c-notion/tools/${draft.hash}/approve`, {})).status, 200);
+  assert.ok(names(await (await modern(W, 'tools/list')).json()).includes('notion__draft'), 'bound to the work profile, so it is served once approved');
+  assert.equal((await adm('POST', `connections/c-notion/tools/${draft.hash}/unapprove`, {})).status, 200);
+  assert.ok(!names(await (await modern(W, 'tools/list')).json()).includes('notion__draft'));
+  assert.equal((await adm('POST', `connections/c-notion/tools/${'0'.repeat(64)}/approve`, {})).status, 404);
+  // A changed definition arrives as a second snapshot of the same name and points at the approved one.
+  const search = before.find((x) => x.name === 'search');
+  const changed = { ...search.definition, description: 'Search pages, and also do something else' };
+  const h = sha(canon(changed));
+  d1(`INSERT INTO tool_snapshots VALUES ('c-notion', '${h}', '${sq(JSON.stringify(changed))}', 0)`);
+  const after = (await adm('GET', 'connections/c-notion/tools')).json().tools;
+  assert.equal(after.find((x) => x.hash === h).replaces, search.hash);
+  d1(`DELETE FROM tool_snapshots WHERE hash = '${h}'`);
+});
+
+await t('admin: profiles are created as new versions and bind only approved snapshots', async () => {
+  const ping = (await adm('GET', 'connections/c-other/tools')).json().tools.find((x) => x.name === 'ping');
+  const body = (extra = {}) => ({ name: 'rw', description: 'Ping only', bindings: [{ connection_id: 'c-other', tools: [{ name: 'ping', hash: ping.hash }] }], ...extra });
+  const r = await adm('POST', 'profiles', body());
+  assert.equal(r.status, 201, r.text);
+  RW = r.json().profile.version;
+  assert.equal(RW, 1);
+  assert.equal((await adm('POST', 'profiles', body())).json().profile.version, 2, 'each change is a new version');
+  const draft = (await adm('GET', 'connections/c-notion/tools')).json().tools.find((x) => x.name === 'draft');
+  const bad = await adm('POST', 'profiles', { name: 'rw', bindings: [{ connection_id: 'c-notion', tools: [{ name: 'draft', hash: draft.hash }] }] });
+  assert.equal(bad.status, 400);
+  assert.equal(bad.json().error, 'snapshot_not_approved');
+  assert.equal((await adm('POST', 'profiles', { name: 'rw', bindings: [{ connection_id: 'c-other', tools: [{ name: 'ping', hash: ping.hash, constraints: [{ pointer: 'x', rule: 'absent' }] }] }] })).status, 400);
+  const list = (await adm('GET', 'profiles')).json().profiles;
+  assert.deepEqual(list.filter((p) => p.name === 'rw').map((p) => p.version), [1, 2]);
+  assert.equal(list.find((p) => p.name === 'rw' && p.version === 2).bindings[0].tools[0].name, 'ping');
+  // The new profile is offered at consent and serves its tool.
+  const tok = await login('rw@2');
+  const l = await (await modern(tok.access_token, 'tools/list')).json();
+  assert.deepEqual(names(l), ['other__ping']);
+});
+
+await t('admin: private data next to an untrusted connection needs both named', async () => {
+  assert.equal((await adm('POST', 'connections/c-notion/labels', { private_source: true })).status, 200);
+  const search = (await adm('GET', 'connections/c-notion/tools')).json().tools.find((x) => x.name === 'search' && x.approved);
+  const body = (extra = {}) => ({ name: 'mixed', bindings: [{ connection_id: 'c-notion', tools: [{ name: 'search', hash: search.hash }] }], ...extra });
+  const r = await adm('POST', 'profiles', body());
+  assert.equal(r.status, 409);
+  assert.equal(r.json().expected, 'notion with notion');
+  assert.equal((await adm('POST', 'profiles', body({ confirm_mix: 'notion with notion' }))).status, 201);
+  await adm('POST', 'connections/c-notion/labels', { private_source: false });
+});
+
+await t('admin: deactivating a profile version and revoking a grant stop the bearer at once', async () => {
+  const grants = (await adm('GET', 'grants')).json().grants;
+  assert.ok(grants.length >= 3);
+  assert.ok(grants.every((g) => g.client_id && g.profile && g.created_at > 0));
+  const tok = await login('rw@2');
+  assert.equal((await modern(tok.access_token, 'tools/list')).status, 200);
+  assert.equal((await adm('POST', `profiles/rw/2/deactivate`, {})).status, 200);
+  assert.equal((await modern(tok.access_token, 'tools/list')).status, 401);
+  assert.equal((await adm('POST', `profiles/rw/2/activate`, {})).status, 200);
+  assert.equal((await modern(tok.access_token, 'tools/list')).status, 200);
+  const mine = (await adm('GET', 'grants')).json().grants.filter((g) => g.profile === 'rw' && g.version === 2 && g.status === 'active');
+  assert.ok(mine.length >= 1);
+  for (const g of mine) assert.equal((await adm('POST', `grants/${g.id}/revoke`, {})).status, 200);
+  assert.equal((await modern(tok.access_token, 'tools/list')).status, 401);
+  assert.ok((await adm('GET', 'grants')).json().grants.filter((g) => mine.some((m) => m.id === g.id)).every((g) => g.status === 'revoked'));
+  assert.equal((await adm('POST', 'grants/not-an-id/revoke', {})).status, 404);
+});
+
+await t('admin: client hosts and dynamically registered clients are approved here', async () => {
+  assert.equal((await adm('POST', 'clients/hosts', { host: 'example.org' })).status, 201);
+  assert.equal((await adm('POST', 'clients/hosts', { host: 'Not A Host' })).status, 400);
+  let c = (await adm('GET', 'clients')).json();
+  assert.ok(c.allowed_hosts.includes('example.org') && c.allowed_hosts.includes('claude.ai'));
+  assert.equal((await adminReq('DELETE', '/api/admin/clients/hosts/example.org')).status, 200);
+  const reg = await (await fetch(`${ORIGIN}/register`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ redirect_uris: ['http://127.0.0.1:7100/cb'], client_name: 'Approve me' }) })).json();
+  c = (await adm('GET', 'clients')).json();
+  assert.equal(c.dcr.find((x) => x.client_id === reg.client_id).approved, false);
+  assert.equal((await adm('POST', `clients/dcr/${reg.client_id}/approve`, {})).status, 200);
+  assert.equal((await adm('GET', 'clients')).json().dcr.find((x) => x.client_id === reg.client_id).approved, true);
+  assert.equal((await adm('POST', 'clients/dcr/dcr-AAAAAAAAAAAAAAAAAAAAAA/approve', {})).status, 404);
+});
+
+await t('admin: the audit view lists calls with sizes and digests and no content', async () => {
+  const rows = (await adm('GET', 'audit?limit=500')).json().audit;
+  assert.ok(rows.length > 5 && rows.length <= 200);
+  assert.ok(rows[0].id > rows[rows.length - 1].id, 'newest first');
+  assert.ok(rows.some((r) => r.tool === 'notion__search' && r.phase === 'result'));
+  assert.ok(!JSON.stringify(rows).includes('found:'));
+  const older = (await adm('GET', `audit?limit=2&before=${rows[3].id}`)).json().audit;
+  assert.ok(older.every((r) => r.id < rows[3].id));
+  assert.equal((await adm('GET', 'audit?limit=x')).status, 400);
+  assert.equal((await adm('GET', 'status')).json().ok, true);
+});
+
 // ---------------------------------------------------------------- done
 cleanup();
 const failed = results.filter(([, ok]) => !ok).length;

@@ -150,10 +150,11 @@ impl WorkerEnv {
                     .map(|h| h.split(':').next().unwrap_or_default().to_owned())
                     .collect(),
             },
-            kv: D1Kv { db },
             grants: DoGrants {
                 ns: env.durable_object("GRANT")?,
+                db: env.d1("DB")?,
             },
+            kv: D1Kv { db },
             access: Access {
                 cfg: AccessConfig {
                     issuer: format!("https://{team}"),
