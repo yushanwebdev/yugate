@@ -475,6 +475,33 @@ await t('audit is append-only: no code updates or deletes audit rows', async () 
   }
 });
 
+// A3: the official conformance suite, for the scenarios that apply to a tools-only
+// gateway. It talks to /mcp through a proxy that adds the bearer token, because the
+// suite itself cannot do OAuth. Scenarios that call tools by fixed names
+// (test_simple_text, ...) cannot pass by design: exposed names are `alias__tool` (C29),
+// and image, audio and embedded-resource results are stripped by default (C37).
+// Set CONFORMANCE_BIN to the suite's executable to run this.
+if (process.env.CONFORMANCE_BIN) {
+  const { request } = await import('node:https');
+  const proxy = createServer((req, res) => {
+    const up = request({ host: '127.0.0.1', port: 8787, path: req.url, method: req.method, rejectUnauthorized: false, servername: 'localhost',
+      headers: { ...req.headers, host: GW, authorization: `Bearer ${W}` } }, (r) => { res.writeHead(r.statusCode, r.headers); r.pipe(res); });
+    up.on('error', (e) => { console.log('proxy error', e.message); res.statusCode = 502; res.end(); });
+    req.pipe(up);
+  }).listen(8792, '127.0.0.1');
+  for (const scenario of ['server-initialize', 'ping', 'tools-list', 'dns-rebinding-protection']) {
+    await t(`A3 conformance: ${scenario}`, async () => {
+      // Asynchronous: the proxy lives in this process and must keep serving.
+      const { execFile } = await import('node:child_process');
+      const out = await new Promise((resolve, reject) => execFile(process.env.CONFORMANCE_BIN,
+        ['server', '--url', 'http://127.0.0.1:8792/mcp', '--scenario', scenario], { timeout: 60000 },
+        (err, stdout, stderr) => (err ? reject(new Error(`${scenario} failed:\n${stdout}${stderr}`)) : resolve(stdout))));
+      assert.ok(!/FAILURE/.test(out), out);
+    });
+  }
+  proxy.close();
+}
+
 // ---------------------------------------------------------------- browser
 let chromium = null;
 try { chromium = (await import('node:module')).createRequire(import.meta.url)('playwright').chromium; } catch { console.log('skip  browser tests (playwright not installed)'); }
