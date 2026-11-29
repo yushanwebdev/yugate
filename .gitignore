@@ -9,3 +9,7 @@ dist/
 spikes/**/recordings/
 spikes/**/.dev.vars
 spikes/spike2-discovery/out/
+fuzz/target/
+fuzz/artifacts/
+fuzz/corpus/*/*
+!fuzz/corpus/*/seed-*

@@ -43,6 +43,12 @@ impl DownstreamToken {
         Self(raw)
     }
 
+    /// The raw value, for the crate's own verification code only.
+    #[must_use]
+    pub(crate) fn expose(&self) -> &str {
+        &self.0
+    }
+
     #[must_use]
     pub fn hash(&self) -> TokenHash {
         TokenHash(Sha256::digest(self.0.as_bytes()).into())

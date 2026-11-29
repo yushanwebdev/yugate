@@ -43,6 +43,26 @@ jobs:
         working-directory: crates/worker
         run: ls -l build/*.wasm
 
+  fuzz:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install nightly and cargo-fuzz
+        run: |
+          rustup toolchain install nightly --profile minimal
+          cargo install cargo-fuzz --version 0.13.2 --locked
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fuzz
+      - name: Run every target briefly (corpus seeds are replayed first)
+        working-directory: fuzz
+        run: |
+          for t in pkce redirect url_policy token authorize envelope redact; do
+            echo "::group::$t"
+            cargo +nightly fuzz run "$t" -- -max_total_time=20
+            echo "::endgroup::"
+          done
+
   supply-chain:
     runs-on: ubuntu-latest
     steps:
