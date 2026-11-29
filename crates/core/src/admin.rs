@@ -1224,7 +1224,7 @@ mod tests {
         for (q, jwt) in [
             (good.clone(), "owner-s2"),
             (
-                format!("code=abc&state=wrong&iss=https%3A%2F%2Fmcp.notion.com"),
+                "code=abc&state=wrong&iss=https%3A%2F%2Fmcp.notion.com".to_string(),
                 "owner-s1",
             ),
             (
