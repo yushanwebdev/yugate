@@ -7,3 +7,4 @@ dist/
 .dev.vars
 *.local
 spikes/**/recordings/
+spikes/**/.dev.vars

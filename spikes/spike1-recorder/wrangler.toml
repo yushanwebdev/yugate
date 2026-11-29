@@ -1,0 +1,30 @@
+# Spike 1: request-recording Worker. Throwaway: delete the Worker (and with
+# it every spike token) once fixtures are extracted.
+name = "yugate-spike1"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["global_fetch_strictly_public"]
+workers_dev = false
+preview_urls = false
+
+# Put the Worker on an unlisted hostname so its root well-known paths are not
+# guessable from a public URL, e.g. rec-<random>.<your-zone>.
+# routes = [{ pattern = "rec-CHANGE-ME.example.com", custom_domain = true }]
+
+[vars]
+PUBLIC_ORIGIN = "https://rec-CHANGE-ME.example.com"
+# "true" in production: /authorize and /authorize/consent refuse requests that
+# did not pass through the Access application.
+REQUIRE_ACCESS = "true"
+
+# Secrets (wrangler secret put):
+#   SPIKE_KEY      base64 of 32 random bytes; encrypts tokens in recordings
+#   EXPORT_TOKEN   random string; required in X-Spike-Export-Token for /_spike/*
+
+[[durable_objects.bindings]]
+name = "STATE"
+class_name = "SpikeState"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["SpikeState"]
