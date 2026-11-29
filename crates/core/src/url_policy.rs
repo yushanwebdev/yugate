@@ -76,11 +76,18 @@ pub fn check_outbound(raw: &str, blocked: &[&str]) -> Result<Url, UrlPolicyError
     if INTERNAL_SUFFIXES.iter().any(|s| has_suffix(&host, s)) {
         return Err(UrlPolicyError::InternalName);
     }
-    if blocked
-        .iter()
-        .any(|b| has_suffix(&host, &b.to_ascii_lowercase()))
-    {
-        return Err(UrlPolicyError::OwnHost);
+    for b in blocked {
+        // Normalize the entry the way the URL parser normalizes hosts (case,
+        // IDN, surrounding dots). An entry that is not a valid domain fails
+        // closed: a misconfigured block list must not silently block nothing.
+        match Host::parse(b.trim_matches('.')) {
+            Ok(Host::Domain(d)) if !d.is_empty() => {
+                if has_suffix(&host, &d.to_ascii_lowercase()) {
+                    return Err(UrlPolicyError::OwnHost);
+                }
+            }
+            _ => return Err(UrlPolicyError::OwnHost),
+        }
     }
     Ok(url)
 }
@@ -91,6 +98,22 @@ mod tests {
     use proptest::prelude::*;
 
     const OWN: &[&str] = &["gw.example.org", "admin.example.org"];
+
+    #[test]
+    fn block_list_entries_are_normalized_and_bad_ones_fail_closed() {
+        let blocked = |b: &str, u: &str| check_outbound(u, &[b]) == Err(UrlPolicyError::OwnHost);
+        assert!(blocked("GW.Example.ORG", "https://api.gw.example.org/x"));
+        assert!(blocked("gw.example.org.", "https://gw.example.org/x"));
+        assert!(blocked(".gw.example.org", "https://gw.example.org/x"));
+        assert!(blocked("bücher.org", "https://xn--bcher-kva.org/x"));
+        for bad in ["", "..", "a b", "127.0.0.1", "[::1]"] {
+            assert!(
+                blocked(bad, "https://mcp.notion.com/"),
+                "{bad:?} must fail closed"
+            );
+        }
+        assert!(check_outbound("https://mcp.notion.com/", &[]).is_ok());
+    }
 
     #[test]
     fn table() {

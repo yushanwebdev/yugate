@@ -156,6 +156,11 @@ pub enum RefreshDecision {
 }
 
 /// Decide a refresh request. `claims` must come from [`TokenKeys::verify`].
+///
+/// This is a pure decision about one snapshot of the family. The caller must
+/// persist the returned state with a compare-and-swap against the version it
+/// read (`grant_ops::refresh` does, and retries on a lost race); applying a
+/// decision over a newer state would regress it.
 #[must_use]
 pub fn refresh(f: &Family, claims: &Claims, now: UnixMillis) -> RefreshDecision {
     if claims.kind != Kind::Refresh || claims.family != f.id {
@@ -171,7 +176,10 @@ pub fn refresh(f: &Family, claims: &Claims, now: UnixMillis) -> RefreshDecision 
 
     if s == f.seq && v == f.variant {
         let mut n = f.touched(now);
-        n.seq = f.seq + 1;
+        let Some(seq) = f.seq.checked_add(1) else {
+            return RefreshDecision::Reject(RejectReason::Expired);
+        };
+        n.seq = seq;
         n.variant = 0;
         n.prev_variant = f.variant;
         n.rotated_at = now;
@@ -180,8 +188,14 @@ pub fn refresh(f: &Family, claims: &Claims, now: UnixMillis) -> RefreshDecision 
 
     let in_window = !now.reached(f.rotated_at.plus_secs(WINDOW_SECS));
     if f.seq > 1 && s == f.seq - 1 && v == f.prev_variant && in_window {
+        let Some(variant) = f.variant.checked_add(1) else {
+            return RefreshDecision::Revoke(
+                f.revoked(RevokeReason::DeadVariant, now),
+                RevokeReason::DeadVariant,
+            );
+        };
         let mut n = f.touched(now);
-        n.variant = f.variant.saturating_add(1);
+        n.variant = variant;
         return RefreshDecision::Replayed(n);
     }
 
@@ -594,6 +608,161 @@ mod tests {
                     prop_assert!(f.is_revoked());
                     prop_assert!(matches!(refresh(&f, &presented, at(now)), RefreshDecision::Reject(RejectReason::Revoked)));
                 }
+            }
+        }
+    }
+
+    // ---- review additions ------------------------------------------------------------
+
+    #[test]
+    fn a_dead_variant_of_the_previous_sequence_revokes() {
+        // (2,0) -> replays (2,1), (2,2) -> rotate to (3,0). Window rule: only the
+        // variant that was current when (3,0) was issued may replay.
+        let f0 = fam(0);
+        let RefreshDecision::Rotated(f1) = refresh(&f0, &rt(&f0, 1, 0), at(10)) else {
+            panic!()
+        };
+        let RefreshDecision::Replayed(f2) = refresh(&f1, &rt(&f0, 1, 0), at(20)) else {
+            panic!()
+        };
+        let RefreshDecision::Replayed(f3) = refresh(&f2, &rt(&f0, 1, 0), at(30)) else {
+            panic!()
+        };
+        let RefreshDecision::Rotated(f4) = refresh(&f3, &rt(&f3, 2, 2), at(40)) else {
+            panic!()
+        };
+        assert_eq!((f4.seq, f4.prev_variant), (3, 2));
+        // (2,2) may still replay; (2,1) and (2,0) are dead.
+        assert!(matches!(
+            refresh(&f4, &rt(&f3, 2, 2), at(50)),
+            RefreshDecision::Replayed(_)
+        ));
+        for dead in [0u32, 1] {
+            match refresh(&f4, &rt(&f3, 2, dead), at(50)) {
+                RefreshDecision::Revoke(r, RevokeReason::RefreshReuse) => assert!(r.is_revoked()),
+                other => panic!("(2,{dead}) must revoke, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn access_tokens_stop_at_idle_and_absolute_expiry() {
+        let f = fam(0);
+        let a = |exp| Claims {
+            kind: Kind::Access,
+            kid: "k1".into(),
+            family: f.id.clone(),
+            seq: 1,
+            variant: 0,
+            exp: Some(at(exp)),
+        };
+        let far = ABSOLUTE_SECS + 10_000;
+        assert_eq!(check_access(&f, &a(far), at(IDLE_SECS - 1)), Ok(()));
+        assert_eq!(
+            check_access(&f, &a(far), at(IDLE_SECS)),
+            Err(AccessError::Expired)
+        );
+        // Use keeps the idle clock moving but never the absolute one.
+        let used = f.touched(at(IDLE_SECS - 1));
+        assert_eq!(check_access(&used, &a(far), at(IDLE_SECS + 5)), Ok(()));
+        let used = f.touched(at(ABSOLUTE_SECS - 1));
+        assert_eq!(
+            check_access(&used, &a(far), at(ABSOLUTE_SECS)),
+            Err(AccessError::Expired)
+        );
+        // Refresh obeys the same deadlines.
+        assert!(matches!(
+            refresh(&f, &rt(&f, 1, 0), at(IDLE_SECS)),
+            RefreshDecision::Reject(RejectReason::Expired)
+        ));
+    }
+
+    #[test]
+    fn variant_counter_overflow_revokes_instead_of_wrapping() {
+        let f0 = fam(0);
+        let RefreshDecision::Rotated(mut f1) = refresh(&f0, &rt(&f0, 1, 0), at(10)) else {
+            panic!()
+        };
+        f1.variant = u32::MAX;
+        assert!(matches!(
+            refresh(&f1, &rt(&f0, 1, 0), at(20)),
+            RefreshDecision::Revoke(..)
+        ));
+    }
+
+    /// An independent statement of DD1 rules 1 to 4, used as the oracle.
+    struct Model {
+        seq: u64,
+        variant: u32,
+        prev_variant: u32,
+        rotated_at: u64,
+        created_at: u64,
+        last_used: u64,
+        revoked: bool,
+    }
+
+    #[derive(Debug, PartialEq)]
+    enum Kindo {
+        Rotated,
+        Replayed,
+        Revoke,
+        Reject,
+    }
+
+    impl Model {
+        fn decide(&mut self, s: u64, v: u32, now: u64) -> Kindo {
+            if self.revoked {
+                return Kindo::Reject;
+            }
+            if now >= self.created_at + ABSOLUTE_SECS || now >= self.last_used + IDLE_SECS {
+                return Kindo::Reject;
+            }
+            if (s, v) == (self.seq, self.variant) {
+                self.prev_variant = self.variant;
+                self.seq += 1;
+                self.variant = 0;
+                self.rotated_at = now;
+                self.last_used = self.last_used.max(now);
+                return Kindo::Rotated;
+            }
+            if self.seq > 1
+                && s == self.seq - 1
+                && v == self.prev_variant
+                && now < self.rotated_at + WINDOW_SECS
+            {
+                self.variant += 1;
+                self.last_used = self.last_used.max(now);
+                return Kindo::Replayed;
+            }
+            self.revoked = true;
+            Kindo::Revoke
+        }
+    }
+
+    proptest! {
+        /// The implementation agrees with the model on every decision, over
+        /// waits long enough to reach idle and absolute expiry, and over
+        /// presented tokens drawn from near the current state.
+        #[test]
+        fn matches_the_reference_model(
+            ops in proptest::collection::vec((0u64..4, 0u32..4, prop_oneof![0u64..120, 3000u64..4000, 86_400u64..2_000_000]), 1..60)
+        ) {
+            let mut f = fam(0);
+            let mut m = Model { seq: 1, variant: 0, prev_variant: 0, rotated_at: 0, created_at: 0, last_used: 0, revoked: false };
+            let mut now = 0u64;
+            for (ds, v, wait) in ops {
+                now += wait;
+                // Present something at or just behind the current sequence.
+                let s = m.seq.saturating_sub(ds).max(1);
+                let want = m.decide(s, v, now);
+                let got = match refresh(&f, &rt(&f, s, v), at(now)) {
+                    RefreshDecision::Rotated(n) => { f = n; Kindo::Rotated }
+                    RefreshDecision::Replayed(n) => { f = n; Kindo::Replayed }
+                    RefreshDecision::Revoke(n, _) => { f = n; Kindo::Revoke }
+                    RefreshDecision::Reject(_) => Kindo::Reject,
+                };
+                prop_assert_eq!(got, want, "s={} v={} now={}", s, v, now);
+                prop_assert_eq!((f.seq, f.variant), (m.seq, m.variant));
             }
         }
     }

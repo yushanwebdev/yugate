@@ -112,6 +112,19 @@ mod tests {
         assert!(validate_challenge("").is_err());
     }
 
+    #[test]
+    fn verify_enforces_the_verifier_grammar_itself() {
+        // A too-short verifier whose own hash is the presented challenge must not pass.
+        let short = "a".repeat(42);
+        assert!(!verify(&short, &challenge_for(&short)));
+        let long = "a".repeat(129);
+        assert!(!verify(&long, &challenge_for(&long)));
+        let bad_char = format!("{}+", "a".repeat(43));
+        assert!(!verify(&bad_char, &challenge_for(&bad_char)));
+        let ok = "a".repeat(43);
+        assert!(verify(&ok, &challenge_for(&ok)));
+    }
+
     proptest! {
         #[test]
         fn round_trip(v in "[A-Za-z0-9._~-]{43,128}") {

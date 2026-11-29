@@ -338,4 +338,27 @@ mod tests {
             assert_eq!(parse_decision(s), None);
         }
     }
+
+    #[test]
+    fn losing_a_take_race_is_already_used() {
+        use crate::store::RaceOnce;
+        let (store, clock, rng) = (MemStore::default(), ManualClock::at(0), TestRng::seeded(3));
+        let id = run(create(&store, &clock, &rng, &validated())).unwrap();
+        let id2 = id.clone();
+        let racing = RaceOnce {
+            inner: &store,
+            hook: std::cell::RefCell::new(Some(Box::new(move |s| {
+                run(take(s, &ManualClock::at(0), &id2)).unwrap();
+            }))),
+        };
+        assert_eq!(
+            run(take(&racing, &clock, &id)).unwrap_err(),
+            ConsentError::AlreadyUsed
+        );
+        // And exactly one of the two got the request.
+        assert_eq!(
+            run(take(&store, &clock, &id)).unwrap_err(),
+            ConsentError::AlreadyUsed
+        );
+    }
 }

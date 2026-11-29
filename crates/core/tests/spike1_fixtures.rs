@@ -45,7 +45,17 @@ fn the_authorize_request_claude_sends_is_accepted() {
         .filter(|(k, _)| k == "resource")
         .map(|(_, v)| v.as_str())
         .collect();
-    let mcp_url = resources[0];
+    // The gateway URL comes from the Host header the request was sent to, not
+    // from the request's own `resource`, so the resource check is not circular.
+    let headers: Value = serde_json::from_str(row["req_headers"].as_str().unwrap()).unwrap();
+    let host = headers["host"].as_str().expect("host header recorded");
+    let mcp_url = format!("https://{host}/mcp");
+    assert_eq!(
+        resources,
+        [mcp_url.as_str()],
+        "claude.ai sent the gateway's /mcp URL as resource"
+    );
+    let mcp_url = mcp_url.as_str();
 
     let raw = RawAuthorize {
         response_type: get("response_type"),

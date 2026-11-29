@@ -231,6 +231,26 @@ mod tests {
     }
 
     #[test]
+    fn the_key_id_is_bound_by_the_aad_alone() {
+        // Two key ids that hold the SAME key bytes: only the AAD can tell a
+        // relabelled envelope from a genuine one.
+        let aead = TestAead::new(&[("v3", 9), ("v4", 9)]);
+        let rng = TestRng::seeded(2);
+        let s = Sealer {
+            aead: &aead,
+            rng: &rng,
+            active_key: "v3",
+        };
+        let e = s.seal("rec1", "conn1", "refresh_token", b"secret").unwrap();
+        let relabelled = e.replacen("enc:v1:v3:", "enc:v1:v4:", 1);
+        assert_eq!(
+            s.open("rec1", "conn1", "refresh_token", &relabelled),
+            Err(EnvelopeError::Open)
+        );
+        assert!(s.open("rec1", "conn1", "refresh_token", &e).is_ok());
+    }
+
+    #[test]
     fn rotation_flow() {
         let aead = TestAead::new(&[("v3", 3), ("v4", 4)]);
         let rng = TestRng::seeded(2);

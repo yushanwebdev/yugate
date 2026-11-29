@@ -41,26 +41,60 @@ pub fn is_sensitive_param(name: &str) -> bool {
         .any(|p| p.eq_ignore_ascii_case(name))
 }
 
+/// Headers whose value is a URL that may carry secrets in its query or fragment
+/// (the consent approval redirect carries `code`).
+const URL_HEADERS: &[&str] = &["location", "referer", "content-location", "link", "origin"];
+
 #[must_use]
-pub fn header_value<'a>(name: &str, value: &'a str) -> &'a str {
+pub fn header_value<'a>(name: &str, value: &'a str) -> std::borrow::Cow<'a, str> {
     if is_sensitive_header(name) {
-        REDACTED
+        REDACTED.into()
+    } else if URL_HEADERS.iter().any(|h| h.eq_ignore_ascii_case(name)) {
+        url(value).into()
     } else {
-        value
+        value.into()
     }
 }
 
-/// Redact the values of sensitive parameters in a query string or a
-/// form-encoded body. Parameter order and names are preserved.
+fn pair(p: &str) -> String {
+    let (lead, body) = match p.strip_prefix('?') {
+        Some(b) => ("?", b),
+        None => ("", p),
+    };
+    match body.split_once('=') {
+        Some((k, _)) if is_sensitive_param(&percent_decode(k)) => {
+            format!("{lead}{k}={REDACTED}")
+        }
+        _ => p.to_owned(),
+    }
+}
+
+/// Redact the values of sensitive parameters in a query string, a fragment or
+/// a form-encoded body. Parameters may be separated by `&` or `;`; a `#` also
+/// starts a new part, so `?a=b#code=S` is covered. Order and names are kept.
 #[must_use]
 pub fn form_or_query(s: &str) -> String {
-    s.split('&')
-        .map(|pair| match pair.split_once('=') {
-            Some((k, _)) if is_sensitive_param(&percent_decode(k)) => format!("{k}={REDACTED}"),
-            _ => pair.to_owned(),
-        })
-        .collect::<Vec<_>>()
-        .join("&")
+    let mut out = String::with_capacity(s.len());
+    let mut start = 0;
+    for (i, c) in s.char_indices() {
+        if matches!(c, '&' | ';' | '#') {
+            out.push_str(&pair(&s[start..i]));
+            out.push(c);
+            start = i + c.len_utf8();
+        }
+    }
+    out.push_str(&pair(&s[start..]));
+    out
+}
+
+/// Redact a whole URL: everything from the first `?` or `#` on is treated as
+/// parameters.
+#[must_use]
+pub fn url(s: &str) -> String {
+    match s.find(['?', '#']) {
+        None => s.to_owned(),
+        Some(i) => format!("{}{}", &s[..i], form_or_query(&s[i..])),
+    }
 }
 
 fn percent_decode(s: &str) -> String {
@@ -81,6 +115,28 @@ mod tests {
         assert_eq!(header_value("CF-Access-JWT-Assertion", "eyJ"), REDACTED);
         assert_eq!(header_value("Cookie", "__Host-s=1"), REDACTED);
         assert_eq!(header_value("User-Agent", "x"), "x");
+    }
+
+    #[test]
+    fn url_valued_secrets_are_redacted() {
+        assert_eq!(form_or_query("?code=S&state=x"), "?code=[redacted]&state=x");
+        assert_eq!(form_or_query("a=1;code=S;b=2"), "a=1;code=[redacted];b=2");
+        assert_eq!(form_or_query("?a=b#code=S"), "?a=b#code=[redacted]");
+        assert_eq!(
+            url(
+                "https://claude.ai/api/mcp/auth_callback?code=SECRET&state=st&iss=https%3A%2F%2Fgw"
+            ),
+            "https://claude.ai/api/mcp/auth_callback?code=[redacted]&state=st&iss=https%3A%2F%2Fgw"
+        );
+        assert_eq!(
+            url("https://x.example/cb#access_token=T&token_type=Bearer"),
+            "https://x.example/cb#access_token=[redacted]&token_type=Bearer"
+        );
+        assert_eq!(url("https://x.example/plain"), "https://x.example/plain");
+        for h in ["Location", "referer", "Content-Location"] {
+            let v = header_value(h, "https://c.example/cb?code=SECRET&state=s");
+            assert!(!v.contains("SECRET"), "{h}: {v}");
+        }
     }
 
     #[test]

@@ -84,6 +84,34 @@ pub fn block_on_ready<F: std::future::Future>(fut: F) -> F::Output {
     }
 }
 
+/// Test double: runs a hook (a competing writer) between a caller's read and
+/// its first compare-and-swap, to exercise lost-race paths deterministically.
+#[doc(hidden)]
+pub struct RaceOnce<'a> {
+    pub inner: &'a MemStore,
+    pub hook: RefCell<Option<Box<dyn FnOnce(&MemStore) + 'a>>>,
+}
+
+impl CasStore for RaceOnce<'_> {
+    type Error = std::convert::Infallible;
+
+    async fn get(&self, key: &str) -> Result<Option<Versioned>, Self::Error> {
+        self.inner.get(key).await
+    }
+
+    async fn compare_and_swap(
+        &self,
+        key: &str,
+        expected: Option<u64>,
+        value: Vec<u8>,
+    ) -> Result<CasOutcome, Self::Error> {
+        if let Some(h) = self.hook.borrow_mut().take() {
+            h(self.inner);
+        }
+        self.inner.compare_and_swap(key, expected, value).await
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

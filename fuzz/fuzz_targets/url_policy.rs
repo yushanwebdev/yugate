@@ -7,7 +7,7 @@ use yugate_core::url_policy;
 fuzz_target!(|data: &str| {
     if let Ok(u) = url_policy::check_outbound(data, &["gw.example.org"]) {
         assert_eq!(u.scheme(), "https");
-        assert!(matches!(u.host(), Some(url::Host::Domain(d)) if d.contains('.') && !d.ends_with("gw.example.org")));
+        assert!(matches!(u.host(), Some(url::Host::Domain(d)) if d.contains('.') && d != "gw.example.org" && !d.ends_with(".gw.example.org")));
         assert!(u.port().is_none());
     }
 });

@@ -71,7 +71,12 @@ pub fn redirect_matches(registered: &str, presented: &str) -> bool {
         return false;
     };
     // Port exception: loopback literal over HTTP only, everything else identical.
-    r.scheme() == "http"
+    // Both strings must already be in the parser's normal form, so no
+    // alternative spelling (control characters, `127.1`, `2130706433`, dot
+    // segments, upper-case scheme) can ride on the exception.
+    registered == r.as_str()
+        && presented == p.as_str()
+        && r.scheme() == "http"
         && p.scheme() == "http"
         && is_loopback_literal(&rh)
         && rh == ph
@@ -228,6 +233,38 @@ mod tests {
             check_resource(&["not a url"], mcp),
             Err(ResourceError::Unparseable)
         );
+    }
+
+    #[test]
+    fn no_alternate_spelling_rides_the_port_exception() {
+        let reg = "http://127.0.0.1:5000/cb";
+        assert!(redirect_matches(reg, "http://127.0.0.1:6000/cb"));
+        for bad in [
+            "http://127.0.0.1:6000/c\nb",
+            "http://127.0.0.1:6000/c\tb",
+            " http://127.0.0.1:6000/cb",
+            "http://127.0.0.1:6000/cb ",
+            "HTTP://127.0.0.1:6000/cb",
+            "http://127.1:6000/cb",
+            "http://2130706433:6000/cb",
+            "http://0x7f.0.0.1:6000/cb",
+            "http://127.0.0.1:6000/a/../cb",
+            "http://127.0.0.1:6000/./cb",
+            "http:\\\\127.0.0.1:6000/cb",
+            "http://127.0.0.1:6000/cb#f",
+            "http://localhost:6000/cb",
+        ] {
+            assert!(!redirect_matches(reg, bad), "{bad:?}");
+        }
+        // A noncanonical registered spelling does not get the exception either.
+        assert!(!redirect_matches(
+            "HTTP://127.0.0.1:5000/cb",
+            "http://127.0.0.1:6000/cb"
+        ));
+        assert!(redirect_matches(
+            "http://[::1]:5000/cb",
+            "http://[::1]:7000/cb"
+        ));
     }
 
     proptest! {

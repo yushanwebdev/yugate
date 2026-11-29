@@ -10,6 +10,7 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 url = "2"
+aes-gcm = "0.10"
 yugate-core = { path = "../crates/core" }
 
 [workspace]

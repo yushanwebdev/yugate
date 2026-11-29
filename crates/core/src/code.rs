@@ -254,4 +254,26 @@ mod tests {
         let b = run(issue(&store, &rng, rec(now))).unwrap();
         assert_ne!(a, b);
     }
+
+    #[test]
+    fn losing_a_redemption_race_reports_the_winners_family() {
+        use crate::store::RaceOnce;
+        let (store, clock, _rng, fam, code) = setup();
+        let winner = FamilyId::generate(&TestRng::seeded(77));
+        let w = winner.clone();
+        let code2 = code.clone();
+        let racing = RaceOnce {
+            inner: &store,
+            hook: std::cell::RefCell::new(Some(Box::new(move |s| {
+                // The competing request redeems after our read, before our write.
+                run(redeem(s, &ManualClock::at(1_000_000), red(&code2), &w)).unwrap();
+            }))),
+        };
+        assert_eq!(
+            run(redeem(&racing, &clock, red(&code), &fam)),
+            Err(CodeError::Reused {
+                family: Some(winner)
+            })
+        );
+    }
 }
