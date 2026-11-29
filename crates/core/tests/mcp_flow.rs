@@ -767,3 +767,30 @@ fn list_pages_when_it_would_exceed_the_byte_cap() {
         }
     }
 }
+
+/// A2: modern responses deserialize into the types generated from the pinned
+/// 2026-07-28 schema, so a shape drift is caught at compile or test time.
+#[test]
+fn modern_responses_match_the_generated_schema_types() {
+    use yugate_core::schema::{
+        CallToolResultResponse, DiscoverResultResponse, ListToolsResultResponse,
+    };
+    let env = Env::new();
+    let (_, _, v) = call(mreq(1, "server/discover", json!({})))
+        .modern("server/discover")
+        .send(&env);
+    assert_eq!(v["result"]["resultType"], "complete");
+    let _: DiscoverResultResponse = serde_json::from_value(v).expect("discover result");
+    let (_, _, v) = call(mreq(2, "tools/list", json!({})))
+        .modern("tools/list")
+        .send(&env);
+    assert_eq!(v["result"]["tools"].as_array().unwrap().len(), 3);
+    let _: ListToolsResultResponse = serde_json::from_value(v).expect("list result");
+    let (_, _, v) = mcall("notion__search", json!({"q": "x"})).send(&env);
+    assert_eq!(v["result"]["content"][0]["text"], "found it");
+    let _: CallToolResultResponse = serde_json::from_value(v).expect("call result");
+    // An error result is also a valid CallToolResult.
+    *env.upstream.borrow_mut() = Err(UpstreamError::Timeout);
+    let (_, _, v) = mcall("notion__search", json!({})).send(&env);
+    let _: CallToolResultResponse = serde_json::from_value(v).expect("tool error result");
+}
