@@ -84,12 +84,14 @@ pub fn block_on_ready<F: std::future::Future>(fut: F) -> F::Output {
     }
 }
 
+type Hook<'a> = Box<dyn FnOnce(&MemStore) + 'a>;
+
 /// Test double: runs a hook (a competing writer) between a caller's read and
 /// its first compare-and-swap, to exercise lost-race paths deterministically.
 #[doc(hidden)]
 pub struct RaceOnce<'a> {
     pub inner: &'a MemStore,
-    pub hook: RefCell<Option<Box<dyn FnOnce(&MemStore) + 'a>>>,
+    pub hook: RefCell<Option<Hook<'a>>>,
 }
 
 impl CasStore for RaceOnce<'_> {
