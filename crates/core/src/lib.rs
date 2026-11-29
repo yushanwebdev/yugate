@@ -14,6 +14,7 @@
 
 pub mod access_jwt;
 pub mod as_server;
+pub mod audit;
 pub mod authorize;
 pub mod b64;
 pub mod client;
@@ -24,20 +25,25 @@ pub mod envelope;
 pub mod family;
 pub mod grant_ops;
 pub mod grant_token;
+pub mod jsonrpc;
+pub mod mcp;
 pub mod metadata;
 pub mod naming;
 pub mod origin;
 pub mod pages;
 pub mod pkce;
+pub mod policy;
 pub mod ratelimit;
 pub mod redact;
 pub mod redirect;
+pub mod result_policy;
 pub mod rng;
 pub mod routes;
 pub mod scope;
 pub mod store;
 pub mod token;
 pub mod token_endpoint;
+pub mod tooldef;
 pub mod url_policy;
 
 pub use yugate_mcp_schema as schema;

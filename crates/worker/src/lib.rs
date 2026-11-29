@@ -16,7 +16,11 @@ mod env;
 #[cfg(target_arch = "wasm32")]
 mod grant_do;
 #[cfg(target_arch = "wasm32")]
+mod mcp_env;
+#[cfg(target_arch = "wasm32")]
 mod outbound;
+#[cfg(target_arch = "wasm32")]
+mod upstream;
 #[cfg(target_arch = "wasm32")]
 mod webcrypto;
 
@@ -35,8 +39,10 @@ mod entry {
     };
 
     /// A request body larger than this is refused before it is read: every
-    /// body the gateway accepts at the authorization endpoints is tiny.
+    /// body the gateway accepts at the authorization and admin endpoints is tiny.
     const MAX_BODY: u64 = 16 * 1024;
+    /// `/mcp` takes JSON-RPC requests up to the core's limit.
+    const MAX_MCP_BODY: u64 = yugate_core::jsonrpc::MAX_BODY_BYTES as u64;
 
     fn bare(status: u16) -> Result<Response> {
         Ok(Response::empty()?.with_status(status))
@@ -63,12 +69,17 @@ mod entry {
             _ => None,
         };
         if let Some(route) = route {
+            let max_body = if route.id == RouteId::McpPost {
+                MAX_MCP_BODY
+            } else {
+                MAX_BODY
+            };
             let declared: u64 = req
                 .headers()
                 .get("content-length")?
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(0);
-            if declared > MAX_BODY {
+            if declared > max_body {
                 return bare(413);
             }
             // Read through a cap: a chunked body with no length is cut off too.
@@ -77,7 +88,7 @@ mod entry {
                 let mut stream = req.stream()?;
                 while let Some(chunk) = stream.next().await {
                     let chunk = chunk?;
-                    if (body.len() + chunk.len()) as u64 > MAX_BODY {
+                    if (body.len() + chunk.len()) as u64 > max_body {
                         return bare(413);
                     }
                     body.extend_from_slice(&chunk);
@@ -107,7 +118,12 @@ mod entry {
                 headers: &headers,
                 body: &body,
             };
-            if let Some(r) = as_server::handle(&wenv, &creq).await {
+            let handled = if route.id == RouteId::McpPost || route.id == RouteId::McpGetOrDelete {
+                Some(yugate_core::mcp::handle(&wenv, &creq).await)
+            } else {
+                as_server::handle(&wenv, &creq).await
+            };
+            if let Some(r) = handled {
                 // `from_body`, not `from_bytes`: the latter adds its own
                 // `Content-Type: application/octet-stream`, which would be joined
                 // with the one the core sets.

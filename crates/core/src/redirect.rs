@@ -269,7 +269,7 @@ mod tests {
 
     proptest! {
         #[test]
-        fn loopback_port_only(p1 in 1u16.., p2 in 1u16.., path in "/[a-z]{0,8}") {
+        fn loopback_port_only(p1 in (1u16..).prop_filter("80 is the default http port, spelled out it is not canonical", |p| *p != 80), p2 in (1u16..).prop_filter("same", |p| *p != 80), path in "/[a-z]{0,8}") {
             let r = format!("http://127.0.0.1:{p1}{path}");
             let p = format!("http://127.0.0.1:{p2}{path}");
             prop_assert!(redirect_matches(&r, &p));

@@ -685,6 +685,7 @@ version = "0.0.0"
 dependencies = [
  "aes-gcm",
  "libfuzzer-sys",
+ "serde_json",
  "url",
  "yugate-core",
 ]

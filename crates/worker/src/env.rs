@@ -20,12 +20,14 @@ use crate::{
 };
 
 pub struct WorkerEnv {
-    cfg: AsConfig,
-    kv: D1Kv,
-    grants: DoGrants,
+    pub(crate) cfg: AsConfig,
+    pub(crate) kv: D1Kv,
+    pub(crate) grants: DoGrants,
     access: Access,
-    clock: SysClock,
-    rng: WebRng,
+    pub(crate) clock: SysClock,
+    pub(crate) rng: WebRng,
+    /// Upstream endpoint per connection id, filled by the last `bindings` read.
+    pub(crate) upstream_urls: std::cell::RefCell<std::collections::HashMap<String, String>>,
     /// Test-only: where client metadata documents are fetched from instead of
     /// the client's own host. Honoured only when `ENVIRONMENT` is `test`.
     test_cimd_origin: Option<String>,
@@ -107,6 +109,7 @@ impl WorkerEnv {
             },
             clock: SysClock,
             rng: WebRng,
+            upstream_urls: std::cell::RefCell::default(),
             test_cimd_origin: test.then(|| var(env, "TEST_CIMD_ORIGIN").ok()).flatten(),
         })
     }

@@ -50,12 +50,15 @@ jobs:
         run: |
           npm install -g wrangler@4 playwright@1
           npx playwright install --with-deps chromium
-      - name: Integration suite (workerd, D1, Durable Objects, browser consent tests)
+      - name: Install the MCP conformance suite (A3)
+        run: npm install --prefix "$RUNNER_TEMP/conformance" @modelcontextprotocol/conformance@0.1.16
+      - name: Integration suite (workerd, D1, Durable Objects, browser consent tests, MCP conformance)
         working-directory: crates/worker
         env:
           WRANGLER: wrangler
         run: |
           export NODE_PATH="$(npm root -g)"
+          export CONFORMANCE_BIN="$RUNNER_TEMP/conformance/node_modules/.bin/conformance"
           node tests/integration/run.mjs
 
   fuzz:
@@ -73,7 +76,7 @@ jobs:
       - name: Run every target briefly (corpus seeds are replayed first)
         working-directory: fuzz
         run: |
-          for t in pkce redirect url_policy token authorize envelope redact; do
+          for t in pkce redirect url_policy token authorize envelope redact mcp_input; do
             echo "::group::$t"
             cargo +nightly fuzz run "$t" -- -max_total_time=20
             echo "::endgroup::"
