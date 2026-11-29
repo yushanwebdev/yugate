@@ -275,6 +275,7 @@ async fn labels<E: AdminEnv>(env: &E, req: &Request<'_>, id: &str) -> Response {
         Ok(None) => return err(404, "not_found"),
         Err(()) => return err(503, "unavailable"),
     };
+    let from = c.status;
     let mut changed = false;
     if let Some(p) = body.get("private_source") {
         let Some(p) = p.as_bool() else {
@@ -294,8 +295,9 @@ async fn labels<E: AdminEnv>(env: &E, req: &Request<'_>, id: &str) -> Response {
     if !changed {
         return err(400, "bad_labels");
     }
-    match env.put_connection(&c).await {
-        Ok(()) => j(200, &json!({"ok": true})),
+    match env.transition_connection(&c, from).await {
+        Ok(true) => j(200, &json!({"ok": true})),
+        Ok(false) => err(409, "changed"),
         Err(()) => err(503, "unavailable"),
     }
 }
@@ -517,6 +519,20 @@ mod tests {
             st.conns.retain(|x| x.id != c.id);
             st.conns.push(c.clone());
             Ok(())
+        }
+        async fn transition_connection(&self, c: &Connection, from: Status) -> Result<bool, ()> {
+            let mut st = self.st.borrow_mut();
+            match st
+                .conns
+                .iter()
+                .position(|x| x.id == c.id && x.status == from)
+            {
+                Some(i) => {
+                    st.conns[i] = c.clone();
+                    Ok(true)
+                }
+                None => Ok(false),
+            }
         }
         async fn delete_connection(&self, _id: &str) -> Result<(), ()> {
             Err(())
