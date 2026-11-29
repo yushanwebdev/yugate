@@ -1,28 +1,106 @@
 //! Workers adapter. Owns HTTP, D1, Durable Objects, Web Crypto and outbound
 //! fetch; delegates every decision to `yugate-core`.
 //!
-//! Skeleton state: requests are classified by host and resolved through the
-//! core route inventory. E11 (GET/DELETE /mcp) is answered as specified; every
-//! other route answers 501 until its milestone lands.
+//! The authorization server (E1 to E9) is served through the core router. The
+//! MCP endpoint and the admin app are still the classified 501s from
+//! [`dispatch`] until their milestones land.
 
 pub mod dispatch;
 
 #[cfg(target_arch = "wasm32")]
+mod access;
+#[cfg(target_arch = "wasm32")]
+mod d1_kv;
+#[cfg(target_arch = "wasm32")]
+mod env;
+#[cfg(target_arch = "wasm32")]
+mod grant_do;
+#[cfg(target_arch = "wasm32")]
+mod outbound;
+#[cfg(target_arch = "wasm32")]
+mod webcrypto;
+
+#[cfg(target_arch = "wasm32")]
 mod entry {
     use worker::{Context, Env, Request, Response, Result, event};
+    use yugate_core::{
+        as_server,
+        routes::{HostKind, Method},
+    };
 
-    use crate::dispatch::{HostConfig, Reply, plan};
+    use crate::{
+        dispatch::{HostConfig, Reply, plan},
+        env::WorkerEnv,
+    };
+
+    /// A request body larger than this is refused before it is read: every
+    /// body the gateway accepts at the authorization endpoints is tiny.
+    const MAX_BODY: u64 = 16 * 1024;
+
+    fn bare(status: u16) -> Result<Response> {
+        Ok(Response::empty()?.with_status(status))
+    }
 
     #[event(fetch)]
-    pub async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
+    pub async fn fetch(mut req: Request, env: Env, _ctx: Context) -> Result<Response> {
         let cfg = HostConfig {
             gateway: env.var("GATEWAY_HOST")?.to_string(),
             admin: env.var("ADMIN_HOST")?.to_string(),
         };
         let url = req.url()?;
-        let host = url.host_str().unwrap_or_default();
-        let reply = plan(&cfg, host, req.method().as_ref(), url.path());
-        respond(reply)
+        // Host with port, so a local https test run can use localhost:PORT.
+        let host = match (url.host_str(), url.port()) {
+            (Some(h), Some(p)) => format!("{h}:{p}"),
+            (Some(h), None) => h.to_owned(),
+            _ => String::new(),
+        };
+        let method = req.method().to_string();
+
+        if cfg.classify(&host) == Some(HostKind::Gateway) {
+            let declared: u64 = req
+                .headers()
+                .get("content-length")?
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0);
+            if declared > MAX_BODY {
+                return bare(413);
+            }
+            let body = if matches!(method.as_str(), "POST" | "PUT" | "PATCH") {
+                req.bytes().await?
+            } else {
+                Vec::new()
+            };
+            if body.len() as u64 > MAX_BODY {
+                return bare(413);
+            }
+            let headers: Vec<(String, String)> = req
+                .headers()
+                .entries()
+                .map(|(k, v)| (k.to_ascii_lowercase(), v))
+                .collect();
+            let wenv = match WorkerEnv::load(&env).await {
+                Ok(e) => e,
+                Err(e) => {
+                    worker::console_error!("configuration error: {e}");
+                    return bare(500);
+                }
+            };
+            let creq = as_server::Request {
+                method: Method::parse(&method),
+                path: url.path(),
+                query: url.query().unwrap_or(""),
+                headers: &headers,
+                body: &body,
+            };
+            if let Some(r) = as_server::handle(&wenv, &creq).await {
+                let mut resp = Response::from_bytes(r.body)?.with_status(r.status);
+                for (k, v) in &r.headers {
+                    resp.headers_mut().append(k, v)?;
+                }
+                return Ok(resp);
+            }
+        }
+        respond(plan(&cfg, &host, &method, url.path()))
     }
 
     fn respond(reply: Reply) -> Result<Response> {

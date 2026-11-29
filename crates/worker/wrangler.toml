@@ -2,7 +2,6 @@ name = "yugate"
 main = "build/index.js"
 compatibility_date = "2026-11-01"
 # C26: same-zone fetches go through Cloudflare's front door, not straight to origin.
-# Spike 3 records what else this changes.
 compatibility_flags = ["global_fetch_strictly_public"]
 # C21: the workers.dev route is disabled; only the custom hostnames serve.
 workers_dev = false
@@ -16,6 +15,28 @@ command = "cargo install -q worker-build && worker-build --release --panic-unwin
 # derived from these, never from the Host header.
 GATEWAY_HOST = "gw.example.com"
 ADMIN_HOST = "admin.gw.example.com"
+# Cloudflare Access (Zero Trust) team domain and the consent application's
+# audience tag; only the owner's email may pass (C22).
+ACCESS_TEAM_DOMAIN = "your-team.cloudflareaccess.com"
+ACCESS_AUD_CONSENT = "replace-with-the-consent-application-aud-tag"
+OWNER_EMAIL = "you@example.com"
 
-# Routes, D1 and Durable Object bindings are added by the milestones that use
-# them. Nothing in this skeleton stores state.
+# Secrets (never in this file): TOKEN_KEYS, CSRF_KEY.
+#   TOKEN_KEYS = {"active":"k1","keys":{"k1":"<base64url, 32+ random bytes>"}}
+#   CSRF_KEY   = <base64url, 32+ random bytes>
+# `ENVIRONMENT=test` (and the test-only vars ACCESS_CERTS_URL, TEST_CIMD_ORIGIN)
+# are set only by tests/integration through .dev.vars; never deploy them.
+
+[[d1_databases]]
+binding = "DB"
+database_name = "yugate"
+database_id = "00000000-0000-0000-0000-000000000000" # replace after `wrangler d1 create yugate`
+migrations_dir = "migrations"
+
+[[durable_objects.bindings]]
+name = "GRANT"
+class_name = "Grant"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Grant"]

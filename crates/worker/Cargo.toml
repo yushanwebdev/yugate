@@ -15,7 +15,8 @@ serde.workspace = true
 serde_json.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-worker.workspace = true
+worker = { workspace = true, features = ["d1"] }
+futures = "0.3"
 
 [lints]
 workspace = true

@@ -16,8 +16,9 @@ use crate::{
 };
 
 const KEY: &str = "family";
-/// A lost CAS race is retried this many times, then the request fails closed.
-const MAX_ATTEMPTS: usize = 8;
+/// A lost CAS race is retried this many times, then the request fails closed. Each loss means
+/// another request made progress, so this bounds a burst of concurrent refreshes of one grant.
+const MAX_ATTEMPTS: usize = 48;
 /// The idle clock is advanced at most this often by authenticated calls.
 const TOUCH_EVERY_SECS: u64 = 5 * 60;
 
