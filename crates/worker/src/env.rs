@@ -4,18 +4,21 @@
 use worker::{Env, Error, Result};
 use yugate_core::{
     access_jwt::AccessConfig,
+    admin::AdminConfig,
     as_server::{AsConfig, AsEnv, Profile},
     b64,
     client::{self, Allowlist},
+    connection::Connection,
     grant_token::TokenKeys,
     metadata::Urls,
 };
 
 use crate::{
     access::Access,
+    aead::Keys as SealKeys,
     d1_kv::D1Kv,
     grant_do::DoGrants,
-    outbound,
+    outbound::{self, Outbound},
     webcrypto::{SysClock, WebRng},
 };
 
@@ -26,8 +29,14 @@ pub struct WorkerEnv {
     access: Access,
     pub(crate) clock: SysClock,
     pub(crate) rng: WebRng,
-    /// Upstream endpoint per connection id, filled by the last `bindings` read.
-    pub(crate) upstream_urls: std::cell::RefCell<std::collections::HashMap<String, String>>,
+    /// The Access application for the admin hostname (absent: admin routes refuse).
+    pub(crate) admin_access: Option<Access>,
+    pub(crate) admin_cfg: AdminConfig,
+    /// Keys that seal upstream credentials (C30); absent: connections cannot hold credentials.
+    pub(crate) seal_keys: Option<SealKeys>,
+    pub(crate) outbound: Outbound,
+    /// Connections seen by the last `bindings` read, by id.
+    pub(crate) conns: std::cell::RefCell<std::collections::HashMap<String, Connection>>,
     /// Test-only: where client metadata documents are fetched from instead of
     /// the client's own host. Honoured only when `ENVIRONMENT` is `test`.
     test_cimd_origin: Option<String>,
@@ -84,7 +93,53 @@ impl WorkerEnv {
         } else {
             default_certs(&team)
         };
+        let blocked: Vec<String> = [&gateway, &admin]
+            .iter()
+            .map(|h| h.split(':').next().unwrap_or_default().to_owned())
+            .collect();
+        // The admin application is a separate Access application with its own
+        // audience (T7, C20): refuse to run the admin API if the two are the same,
+        // so an assertion minted for the consent page can never open it.
+        let consent_aud = var(env, "ACCESS_AUD_CONSENT").ok();
+        let admin_aud = var(env, "ACCESS_AUD_ADMIN").ok().filter(|aud| {
+            let same = consent_aud.as_deref() == Some(aud.as_str());
+            if same {
+                worker::console_error!(
+                    "ACCESS_AUD_ADMIN equals ACCESS_AUD_CONSENT: admin is disabled"
+                );
+            }
+            !same
+        });
+        let admin_access = admin_aud.map(|aud| Access {
+            cfg: AccessConfig {
+                issuer: format!("https://{team}"),
+                aud,
+                owner_email: var(env, "OWNER_EMAIL").unwrap_or_default(),
+            },
+            certs_url: certs_url.clone(),
+        });
+        let seal_keys = secret(env, "UPSTREAM_KEYS").ok().and_then(|raw| {
+            let keys = SealKeys::parse(&raw);
+            if keys.is_none() {
+                worker::console_error!(
+                    "UPSTREAM_KEYS is not valid: upstream credentials are unavailable"
+                );
+            }
+            keys
+        });
         Ok(Self {
+            admin_access,
+            admin_cfg: AdminConfig {
+                admin_origin: format!("https://{admin}"),
+                blocked_hosts: blocked.clone(),
+            },
+            seal_keys,
+            outbound: Outbound {
+                blocked,
+                test_origin: test
+                    .then(|| var(env, "TEST_UPSTREAM_ORIGIN").ok())
+                    .flatten(),
+            },
             cfg: AsConfig {
                 urls: Urls::new(&gateway),
                 keys,
@@ -109,7 +164,7 @@ impl WorkerEnv {
             },
             clock: SysClock,
             rng: WebRng,
-            upstream_urls: std::cell::RefCell::default(),
+            conns: std::cell::RefCell::default(),
             test_cimd_origin: test.then(|| var(env, "TEST_CIMD_ORIGIN").ok()).flatten(),
         })
     }

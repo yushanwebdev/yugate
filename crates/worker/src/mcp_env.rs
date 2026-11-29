@@ -18,9 +18,10 @@ use yugate_core::{
     ratelimit,
     result_policy::ResultPolicy,
     rng::Rng,
+    upstream_mcp::ToolCall,
 };
 
-use crate::{env::WorkerEnv, upstream};
+use crate::env::WorkerEnv;
 
 /// Requests per grant per minute.
 const RATE_LIMIT: u32 = 240;
@@ -72,7 +73,7 @@ impl McpEnv for WorkerEnv {
     }
 
     async fn bindings(&self, p: &Principal) -> Result<Vec<BindingView>, ()> {
-        let q = "SELECT c.id AS cid, c.alias, c.url, c.trust, c.ttl_ms, c.result_policy, \
+        let q = "SELECT c.id AS cid, c.alias, c.url, c.trust, c.ttl_ms, c.result_policy, c.status, c.doc, \
                         t.tool_name, t.constraints, s.hash, s.definition, s.approved \
                  FROM bindings b \
                  JOIN connections c ON c.id = b.connection_id AND c.status = 'active' \
@@ -94,7 +95,7 @@ impl McpEnv for WorkerEnv {
             .map_err(|_| ())?;
 
         let mut out: Vec<BindingView> = Vec::new();
-        let mut urls = HashMap::new();
+        let mut conns = HashMap::new();
         for r in &rows {
             let (Some(cid), Some(alias), Some(url)) = (
                 r["cid"].as_str(),
@@ -124,7 +125,10 @@ impl McpEnv for WorkerEnv {
                 snapshot_approved: r["approved"].as_i64() == Some(1),
                 constraints,
             };
-            urls.insert(cid.to_owned(), url.to_owned());
+            if let Some(c) = crate::admin_env::connection_from_row(r) {
+                conns.insert(cid.to_owned(), c);
+            }
+            let _ = url;
             if let Some(b) = out.iter_mut().find(|b| b.connection_id == cid) {
                 b.tools.push(tool);
                 continue;
@@ -145,7 +149,7 @@ impl McpEnv for WorkerEnv {
                 tools: vec![tool],
             });
         }
-        *self.upstream_urls.borrow_mut() = urls;
+        *self.conns.borrow_mut() = conns;
         Ok(out)
     }
 
@@ -204,12 +208,33 @@ impl McpEnv for WorkerEnv {
         tool: &str,
         arguments: &Value,
     ) -> Result<Value, UpstreamError> {
-        let url = self
-            .upstream_urls
+        let conn = self
+            .conns
             .borrow()
             .get(&binding.connection_id)
             .cloned()
             .ok_or(UpstreamError::Unavailable)?;
-        upstream::call_tool(&url, tool, arguments).await
+        let definition = binding
+            .tools
+            .iter()
+            .find(|t| t.name == tool)
+            .map(|t| t.definition.clone())
+            .ok_or(UpstreamError::Protocol)?;
+        let called = crate::upstream::with_client!(self, &conn, |client| {
+            let era = client.detect(conn.era.map(Into::into)).await?;
+            self.remember_era(&conn, era).await;
+            client
+                .call_tool(
+                    Some(era),
+                    ToolCall {
+                        name: tool,
+                        definition: &definition,
+                        arguments,
+                        retry_safe: false,
+                    },
+                )
+                .await
+        })?;
+        Ok(called.result)
     }
 }

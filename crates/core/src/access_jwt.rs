@@ -41,6 +41,14 @@ pub struct Parsed {
     claims: Value,
 }
 
+impl Parsed {
+    /// The `email` claim. Meaningful only after [`check_claims`] accepted the token.
+    #[must_use]
+    pub fn email(&self) -> Option<&str> {
+        self.claims.get("email").and_then(Value::as_str)
+    }
+}
+
 const MAX_JWT_LEN: usize = 8 * 1024;
 /// Allowed clock skew for `nbf` and `exp`.
 const SKEW_SECS: i64 = 60;

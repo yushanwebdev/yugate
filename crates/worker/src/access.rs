@@ -32,19 +32,20 @@ pub struct Access {
 
 impl Access {
     pub async fn verify(&self, jwt: &str) -> bool {
-        let Ok(parsed) = access_jwt::parse(jwt) else {
-            return false;
-        };
+        self.identity(jwt).await.is_some()
+    }
+
+    /// The owner's email when the assertion is valid for this application.
+    pub async fn identity(&self, jwt: &str) -> Option<String> {
+        let parsed = access_jwt::parse(jwt).ok()?;
         let now_ms = Date::now().as_millis();
-        if access_jwt::check_claims(&parsed, &self.cfg, (now_ms / 1000) as i64).is_err() {
-            return false;
-        }
-        let Some(jwk) = self.key_for(&parsed.kid, now_ms).await else {
-            return false;
-        };
-        webcrypto::rs256_verify(&parsed.kid, &jwk, &parsed.signing_input, &parsed.signature)
-            .await
-            .unwrap_or(false)
+        access_jwt::check_claims(&parsed, &self.cfg, (now_ms / 1000) as i64).ok()?;
+        let jwk = self.key_for(&parsed.kid, now_ms).await?;
+        let ok =
+            webcrypto::rs256_verify(&parsed.kid, &jwk, &parsed.signing_input, &parsed.signature)
+                .await
+                .unwrap_or(false);
+        ok.then(|| parsed.email().map(str::to_owned)).flatten()
     }
 
     async fn key_for(&self, kid: &str, now_ms: u64) -> Option<serde_json::Value> {

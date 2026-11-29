@@ -19,12 +19,16 @@ ADMIN_HOST = "admin.gw.example.com"
 # audience tag; only the owner's email may pass (C22).
 ACCESS_TEAM_DOMAIN = "your-team.cloudflareaccess.com"
 ACCESS_AUD_CONSENT = "replace-with-the-consent-application-aud-tag"
+# The admin hostname is a second Access application with its own audience tag (C20).
+ACCESS_AUD_ADMIN = "replace-with-the-admin-application-aud-tag"
 OWNER_EMAIL = "you@example.com"
 
-# Secrets (never in this file): TOKEN_KEYS, CSRF_KEY.
+# Secrets (never in this file): TOKEN_KEYS, CSRF_KEY, UPSTREAM_KEYS.
 #   TOKEN_KEYS = {"active":"k1","keys":{"k1":"<base64url, 32+ random bytes>"}}
 #   CSRF_KEY   = <base64url, 32+ random bytes>
-# `ENVIRONMENT=test` (and the test-only vars ACCESS_CERTS_URL, TEST_CIMD_ORIGIN)
+#   UPSTREAM_KEYS = {"active":"k1","keys":{"k1":"<base64url, exactly 32 random bytes>"}}
+#                 seals upstream tokens and client secrets (C30); keep old keys until re-encrypted.
+# `ENVIRONMENT=test` (and the test-only vars ACCESS_CERTS_URL, TEST_CIMD_ORIGIN, TEST_UPSTREAM_ORIGIN)
 # are set only by tests/integration through .dev.vars; never deploy them.
 
 [[d1_databases]]

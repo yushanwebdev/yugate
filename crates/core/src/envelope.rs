@@ -1,8 +1,8 @@
 //! Envelope encryption format with key versioning (threat T15, control C30).
 //!
 //! The core owns the format and the rules; the adapter implements [`Aead`]
-//! with AES-256-GCM through Web Crypto (the design keeps crypto out of Wasm
-//! crates). The associated data binds a ciphertext to its record id,
+//! with AES-256-GCM (RustCrypto in the Worker, see decisions DD7: the core's
+//! `Aead` is synchronous and Web Crypto is async). The associated data binds a ciphertext to its record id,
 //! connection id, purpose and key id, so a ciphertext moved to another row,
 //! connection or purpose, or relabelled with another key id, fails to open.
 //!
