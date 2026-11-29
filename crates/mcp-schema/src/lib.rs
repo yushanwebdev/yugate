@@ -4,6 +4,9 @@
 //! `cargo xtask codegen`. Do not edit it by hand; CI fails if it drifts from
 //! the pinned schema.
 
+// Skipped by rustfmt so `cargo fmt --check` and `cargo xtask codegen --check`
+// agree on the file's bytes.
+#[rustfmt::skip]
 #[allow(
     clippy::all,
     clippy::pedantic,
