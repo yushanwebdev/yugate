@@ -14,7 +14,10 @@ use serde_json::{Map, Value, json};
 use crate::{
     as_server::{Request, Response},
     audit::{self, AuditRecord, Outcome, Phase},
+    clock::Clock,
     clock::UnixMillis,
+    grant_ops::{self, GrantStores},
+    grant_token::{Kind, TokenKeys},
     jsonrpc::{self, EnvelopeError, ParseError, Rpc},
     metadata::{self, Urls},
     origin::{self, OriginDecision},
@@ -114,6 +117,39 @@ pub trait McpEnv {
         tool: &str,
         arguments: &Value,
     ) -> Result<Value, UpstreamError>;
+}
+
+/// Verify a bearer access token: MAC, kind, the grant's state (revocation,
+/// expiry, superseded variants) and the audience. Whether the grant's profile
+/// version still exists is the caller's check. A store failure is
+/// `Unavailable`, never `Invalid`, so a hiccup does not sign anyone out.
+pub async fn authenticate_bearer<G: GrantStores>(
+    keys: &TokenKeys,
+    grants: &G,
+    clock: &impl Clock,
+    mcp_url: &str,
+    token: &str,
+) -> AuthOutcome {
+    let Some(claims) = grant_ops::verify(keys, token, Kind::Access) else {
+        return AuthOutcome::Invalid;
+    };
+    let store = grants.for_family(&claims.family);
+    match grant_ops::authenticate(&store, clock, &claims).await {
+        Err(_) => AuthOutcome::Unavailable,
+        Ok(Err(_)) => AuthOutcome::Invalid,
+        Ok(Ok(f)) => {
+            // A grant issued for another resource must not work here (RFC 8707).
+            if f.resource.as_deref().is_some_and(|r| r != mcp_url) {
+                return AuthOutcome::Invalid;
+            }
+            AuthOutcome::Ok(Principal {
+                grant: f.id.as_str().to_owned(),
+                client_id: f.client_id,
+                profile: f.profile,
+                profile_version: f.profile_version,
+            })
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -708,4 +744,106 @@ async fn tools_call<E: McpEnv>(env: &E, ctx: &Ctx<'_>, p: &Principal) -> Respons
         .await;
     // `response` already carries resultType for modern; `ok` would add it again harmlessly.
     ok(ctx, response)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        clock::ManualClock,
+        family::{self, Family, RevokeReason},
+        grant_ops::MemGrants,
+        grant_token::FamilyId,
+        rng::TestRng,
+        store::block_on_ready as run,
+    };
+
+    const URL: &str = "https://gw.example.org/mcp";
+
+    fn keys(b: u8) -> TokenKeys {
+        TokenKeys::new("k1", vec![("k1".into(), vec![b; 32])]).unwrap()
+    }
+
+    #[test]
+    fn bearer_authentication_follows_the_grant() {
+        let (keys, other) = (keys(7), keys(8));
+        let grants = MemGrants::default();
+        let clock = ManualClock::at(1_000_000);
+        let id = FamilyId::generate(&TestRng::seeded(3));
+        let mut f = Family::create(id.clone(), "client", "work", 2, None, clock.now());
+        f.resource = Some(URL.into());
+        assert!(run(grant_ops::create(&grants.for_family(&id), &f)).unwrap());
+        let pair = family::issue_pair(&keys, &f, clock.now());
+        let (access, refresh) = (pair.access_token.expose(), pair.refresh_token.expose());
+        let auth = |k: &TokenKeys, t: &str, url: &str| {
+            run(authenticate_bearer(k, &grants, &clock, url, t))
+        };
+
+        assert_eq!(
+            auth(&keys, access, URL),
+            AuthOutcome::Ok(Principal {
+                grant: id.as_str().into(),
+                client_id: "client".into(),
+                profile: "work".into(),
+                profile_version: 2
+            })
+        );
+        // Wrong key, a refresh token, garbage, another audience.
+        assert_eq!(auth(&other, access, URL), AuthOutcome::Invalid);
+        assert_eq!(auth(&keys, refresh, URL), AuthOutcome::Invalid);
+        assert_eq!(auth(&keys, "x.y.z", URL), AuthOutcome::Invalid);
+        assert_eq!(
+            auth(&keys, access, "https://other.example/mcp"),
+            AuthOutcome::Invalid
+        );
+        // Revoked.
+        run(grant_ops::revoke(
+            &grants.for_family(&id),
+            &clock,
+            RevokeReason::ClientRevoked,
+        ))
+        .unwrap();
+        assert_eq!(auth(&keys, access, URL), AuthOutcome::Invalid);
+    }
+
+    #[test]
+    fn an_expired_access_token_is_invalid() {
+        let keys = keys(7);
+        let grants = MemGrants::default();
+        let clock = ManualClock::at(1_000_000);
+        let id = FamilyId::generate(&TestRng::seeded(4));
+        let f = Family::create(id.clone(), "client", "work", 1, None, clock.now());
+        run(grant_ops::create(&grants.for_family(&id), &f)).unwrap();
+        let t = family::issue_pair(&keys, &f, clock.now()).access_token;
+        assert!(matches!(
+            run(authenticate_bearer(&keys, &grants, &clock, URL, t.expose())),
+            AuthOutcome::Ok(_)
+        ));
+        clock.advance_secs(3601);
+        assert_eq!(
+            run(authenticate_bearer(&keys, &grants, &clock, URL, t.expose())),
+            AuthOutcome::Invalid
+        );
+    }
+
+    #[test]
+    fn media_type_check_is_exact() {
+        let hs = |ct: &str| vec![("content-type".to_owned(), ct.to_owned())];
+        for (ct, want) in [
+            ("application/json", true),
+            ("Application/JSON; charset=utf-8", true),
+            ("application/jsonp", false),
+            ("text/plain", false),
+        ] {
+            let h = hs(ct);
+            let r = Request {
+                method: Method::Post,
+                path: "/mcp",
+                query: "",
+                headers: &h,
+                body: b"",
+            };
+            assert_eq!(is_json(&r), want, "{ct}");
+        }
+    }
 }
