@@ -14,7 +14,7 @@ type Tab = (typeof TABS)[number];
 function takeFlash(): { info?: string; error?: string } {
   const q = new URLSearchParams(window.location.search);
   const flash: { info?: string; error?: string } = {};
-  if (q.get("connected")) flash.info = "Connected. Use Sync tools to read its tools.";
+  if (/^[A-Za-z0-9_-]{1,64}$/.test(q.get("connected") ?? "")) flash.info = "Connected. Use Sync tools to read its tools.";
   else if (q.get("error")) {
     // Only the gateway's own short codes; anything else is a made-up link.
     const code = q.get("error")!;

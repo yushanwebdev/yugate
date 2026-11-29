@@ -169,6 +169,10 @@ mod entry {
     async fn serve_app(req: &Request, env: &Env, path: &str) -> Result<Response> {
         use yugate_core::admin::{AppFile, app_file, app_gate};
 
+        // GET only: an OPTIONS or HEAD probe gets no shell.
+        if req.method() != worker::Method::Get {
+            return bare(405);
+        }
         let Some(file) = app_file(path) else {
             return bare(404);
         };
