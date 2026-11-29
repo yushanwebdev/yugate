@@ -16,7 +16,11 @@ mod env;
 #[cfg(target_arch = "wasm32")]
 mod grant_do;
 #[cfg(target_arch = "wasm32")]
+mod mcp_env;
+#[cfg(target_arch = "wasm32")]
 mod outbound;
+#[cfg(target_arch = "wasm32")]
+mod upstream;
 #[cfg(target_arch = "wasm32")]
 mod webcrypto;
 
@@ -107,7 +111,12 @@ mod entry {
                 headers: &headers,
                 body: &body,
             };
-            if let Some(r) = as_server::handle(&wenv, &creq).await {
+            let handled = if route.id == RouteId::McpPost || route.id == RouteId::McpGetOrDelete {
+                Some(yugate_core::mcp::handle(&wenv, &creq).await)
+            } else {
+                as_server::handle(&wenv, &creq).await
+            };
+            if let Some(r) = handled {
                 // `from_body`, not `from_bytes`: the latter adds its own
                 // `Content-Type: application/octet-stream`, which would be joined
                 // with the one the core sets.
