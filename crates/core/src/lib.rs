@@ -44,6 +44,8 @@ pub mod store;
 pub mod token;
 pub mod token_endpoint;
 pub mod tooldef;
+pub mod upstream_oauth;
+pub mod upstream_pin;
 pub mod url_policy;
 
 pub use yugate_mcp_schema as schema;
