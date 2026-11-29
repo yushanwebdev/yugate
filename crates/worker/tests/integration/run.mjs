@@ -489,7 +489,9 @@ if (process.env.CONFORMANCE_BIN) {
     up.on('error', (e) => { console.log('proxy error', e.message); res.statusCode = 502; res.end(); });
     req.pipe(up);
   }).listen(8792, '127.0.0.1');
-  for (const scenario of ['server-initialize', 'ping', 'tools-list', 'dns-rebinding-protection']) {
+  // Not run: dns-rebinding-protection (scoped to unauthenticated localhost servers; /mcp is
+  // public HTTPS and needs a bearer, and its Origin check is covered by the core tests).
+  for (const scenario of ['server-initialize', 'ping', 'tools-list']) {
     await t(`A3 conformance: ${scenario}`, async () => {
       // Asynchronous: the proxy lives in this process and must keep serving.
       const { execFile } = await import('node:child_process');
