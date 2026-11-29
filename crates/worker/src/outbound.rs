@@ -80,6 +80,9 @@ async fn send_inner(
     {
         return Err(Failure::TooLarge);
     }
+    let sse = out_headers
+        .iter()
+        .any(|(k, v)| k == "content-type" && v.starts_with("text/event-stream"));
     let mut stream = resp.stream().map_err(|_| Failure::Network)?;
     let mut out = Vec::new();
     while let Some(chunk) = stream.next().await {
@@ -88,6 +91,10 @@ async fn send_inner(
             return Err(Failure::TooLarge);
         }
         out.extend_from_slice(&chunk);
+        // A server may keep an event stream open after answering: stop at the response.
+        if sse && chunk.contains(&b'\n') && yugate_core::upstream_mcp::sse_response_ready(&out) {
+            break;
+        }
     }
     Ok(Sent {
         resp: HttpResp {

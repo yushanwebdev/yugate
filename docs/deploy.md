@@ -41,3 +41,19 @@ What exists after M2: discovery documents, `/authorize` with consent, `/token`, 
 A grant whose profile version is missing or `active = 0` is refused at `/mcp`. Every forwarded call writes an `intent` row to `audit` before the upstream call and a `result` row after it; denied calls write one `result` row. Rows hold sizes and digests, never content. Nothing updates or deletes them (a test checks the source).
 
 What a client sees: exposed names are `alias__tool`; results are reduced by the connection's `result_policy` (images, audio, resource links and embedded resources are dropped unless allowed; annotations and `_meta` are always dropped); an upstream failure or error body is replaced by fixed text. Streaming progress (SSE) and upstream credentials arrive with M4. Conformance scenarios that call tools by fixed names (`test_simple_text`, ...) cannot pass by design, because exposed names are prefixed.
+
+## Upstream connections (M4)
+
+The admin hostname (`ADMIN_HOST`) is a second Access application, with its own audience tag in `ACCESS_AUD_ADMIN`, covering `/admin*`, `/api/admin/*` and `/oauth/upstream/callback/*`. The Worker verifies the assertion itself on every call, so a wrong Access policy fails closed. Add one more secret, `UPSTREAM_KEYS` (`{"active":"k1","keys":{"k1":"<exactly 32 random bytes, base64url>"}}`), which seals upstream tokens and client secrets (C30). Apply `migrations/0003_upstream.sql`.
+
+Until the admin screens exist (M5) the API is driven with `curl`. Every write needs `Content-Type: application/json`, the header `X-Yugate-Admin: 1` and `Origin: https://<ADMIN_HOST>`; from a terminal, send the Access cookie (`CF_Authorization`) too.
+
+1. **Create**: `POST /api/admin/connections` with `{"alias":"notion","url":"https://mcp.notion.com/mcp","auth":"dcr","trust":"untrusted","scopes":[]}`. `auth` is `none`, `dcr` (the gateway registers itself with the upstream, RFC 7591) or `static` (add `"client":{"client_id":"...","client_secret":"...","auth_method":"client_secret_basic"}`). The gateway discovers the upstream's protected-resource and authorization-server metadata and **pins** the resource, issuer and endpoints (C39). Endpoints on another site than the resource or issuer are refused. When the issuer is not the resource's own or a known vendor's, the response carries `typed_confirmation` and you must type the issuer's host to continue.
+2. **Confirm**: `POST /api/admin/connections/{id}/confirm` (with `{"typed":"<issuer host>"}` when asked).
+3. **Authorize**: `POST /api/admin/connections/{id}/authorize` returns `authorization_url`. Open it in the same browser session. The upstream returns to `/oauth/upstream/callback/{id}`, which only completes in the Access session and identity that started it, once, within 10 minutes. One authorization runs at a time.
+4. **Sync**: `POST /api/admin/connections/{id}/sync` lists the upstream's tools and stores new or changed definitions as **unapproved** snapshots (`new`, `changed`, `unchanged`, `rejected` in the response). Approve and bind them (SQL until M5, see the M3 section) before any client sees them.
+5. `suspend`, `resume` and `DELETE /api/admin/connections/{id}` do what they say; delete also removes bindings, snapshots and sealed credentials.
+
+Access tokens refresh on demand, once at a time per connection. A refresh token the upstream rejects marks the connection `unauthorized` (its tools disappear from `tools/list`) until you authorize again. A call that gets a 401 is not repeated (it may have run); the client sees "renewed, try again" and the next call works.
+
+Not yet: Client ID Metadata Documents as the gateway's identity with upstreams (`auth: "cimd"` is refused), and automatic re-pinning when an upstream's metadata drifts (the pin stays; re-create the connection to change it).

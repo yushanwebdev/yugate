@@ -157,6 +157,19 @@ enum Reply {
     Garbage,
 }
 
+/// True once the complete events buffered so far hold the response to request 1.
+/// Lets the adapter stop reading a stream the server leaves open.
+#[must_use]
+pub fn sse_response_ready(body: &[u8]) -> bool {
+    let end = body.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
+    let resp = HttpResp {
+        status: 200,
+        headers: vec![("content-type".into(), "text/event-stream".into())],
+        body: body[..end].to_vec(),
+    };
+    !matches!(parse_reply(&resp, 1), Reply::Garbage)
+}
+
 fn parse_reply(resp: &HttpResp, id: u64) -> Reply {
     let sse = resp
         .header("content-type")
