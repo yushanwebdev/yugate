@@ -35,6 +35,8 @@ pub struct ValidatedAuthorize {
     /// Canonical resource, if the client sent one.
     pub resource: Option<String>,
     pub ignored_scopes: Vec<String>,
+    /// Hash of the client's metadata document at request time; set by the router (C23).
+    pub client_doc_hash: Option<String>,
 }
 
 /// Errors that must never redirect: the redirect URI cannot be trusted.
@@ -116,6 +118,7 @@ pub fn validate(
         code_challenge: challenge.to_owned(),
         resource,
         ignored_scopes: scope::effective(raw.scope).ignored,
+        client_doc_hash: None,
     })
 }
 

@@ -138,10 +138,7 @@ where
     out.unwrap_or_else(|()| error(503, "server_error"))
 }
 
-async fn authorization_code<C, G, K, R>(
-    ctx: &Ctx<'_, C, G, K, R>,
-    form: &Form,
-) -> Result<Reply, ()>
+async fn authorization_code<C, G, K, R>(ctx: &Ctx<'_, C, G, K, R>, form: &Form) -> Result<Reply, ()>
 where
     C: CasStore,
     G: GrantStores,
@@ -195,7 +192,7 @@ where
         return Ok(error(400, "invalid_target"));
     }
     let now = ctx.clock.now();
-    let fam = Family::create(
+    let mut fam = Family::create(
         family_id,
         &rec.client_id,
         &rec.profile,
@@ -203,6 +200,7 @@ where
         rec.resource.clone().or(token_resource),
         now,
     );
+    fam.client_doc_hash = rec.client_doc_hash.clone();
     let store = ctx.grants.for_family(&fam.id);
     if !grant_ops::create(&store, &fam).await.map_err(|_| ())? {
         return Err(());
@@ -224,9 +222,10 @@ where
         return Ok(resource_error(&e));
     }
     // Scope can narrow but never widen; the only scope is `mcp`.
-    if form.get("scope").is_some_and(|s| {
-        s.split(' ').any(|p| !p.is_empty() && p != scope::MCP)
-    }) {
+    if form
+        .get("scope")
+        .is_some_and(|s| s.split(' ').any(|p| !p.is_empty() && p != scope::MCP))
+    {
         return Ok(error(400, "invalid_scope"));
     }
     let Some(claims) = grant_ops::verify(ctx.keys, raw, Kind::Refresh) else {
@@ -256,10 +255,10 @@ mod tests {
     use crate::{
         clock::ManualClock,
         code::CodeRecord,
+        grant_ops::MemGrants,
         rng::TestRng,
-        store::{MemStore, block_on_ready as run, CasOutcome, Versioned},
+        store::{MemStore, block_on_ready as run},
     };
-    use std::rc::Rc;
 
     const MCP: &str = "https://gw.example.org/mcp";
     const CLIENT: &str = "https://claude.ai/oauth/mcp-oauth-client-metadata";
@@ -267,29 +266,9 @@ mod tests {
     const VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
     const CHALLENGE: &str = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
 
-    /// All families in one in-memory map, one logical store per family id.
-    #[derive(Default)]
-    struct Grants(Rc<std::cell::RefCell<std::collections::BTreeMap<String, Rc<MemStore>>>>);
-    struct PerFamily(Rc<MemStore>);
-    impl CasStore for PerFamily {
-        type Error = std::convert::Infallible;
-        async fn get(&self, k: &str) -> Result<Option<Versioned>, Self::Error> {
-            self.0.get(k).await
-        }
-        async fn compare_and_swap(&self, k: &str, e: Option<u64>, v: Vec<u8>) -> Result<CasOutcome, Self::Error> {
-            self.0.compare_and_swap(k, e, v).await
-        }
-    }
-    impl GrantStores for Grants {
-        type Store = PerFamily;
-        fn for_family(&self, id: &FamilyId) -> PerFamily {
-            PerFamily(self.0.borrow_mut().entry(id.as_str().to_owned()).or_default().clone())
-        }
-    }
-
     struct Fx {
         codes: MemStore,
-        grants: Grants,
+        grants: MemGrants,
         keys: TokenKeys,
         clock: ManualClock,
         rng: TestRng,
@@ -299,21 +278,40 @@ mod tests {
         fn new() -> Self {
             Self {
                 codes: MemStore::default(),
-                grants: Grants::default(),
+                grants: MemGrants::default(),
                 keys: TokenKeys::new("k1", vec![("k1".into(), vec![3u8; 32])]).unwrap(),
                 clock: ManualClock::at(5_000_000),
                 rng: TestRng::seeded(11),
             }
         }
-        fn ctx(&self) -> Ctx<'_, MemStore, Grants, ManualClock, TestRng> {
-            Ctx { codes: &self.codes, grants: &self.grants, keys: &self.keys, clock: &self.clock, rng: &self.rng, mcp_url: MCP }
+        fn ctx(&self) -> Ctx<'_, MemStore, MemGrants, ManualClock, TestRng> {
+            Ctx {
+                codes: &self.codes,
+                grants: &self.grants,
+                keys: &self.keys,
+                clock: &self.clock,
+                rng: &self.rng,
+                mcp_url: MCP,
+            }
         }
         fn code(&self) -> String {
-            run(code::issue(&self.codes, &self.rng, CodeRecord {
-                client_id: CLIENT.into(), redirect_uri: REDIRECT.into(), profile: "work".into(),
-                profile_version: 1, challenge: CHALLENGE.into(), resource: Some(MCP.into()),
-                issued_at: self.clock.now(), redeemed_family: None, used: false,
-            })).unwrap()
+            run(code::issue(
+                &self.codes,
+                &self.rng,
+                CodeRecord {
+                    client_id: CLIENT.into(),
+                    redirect_uri: REDIRECT.into(),
+                    profile: "work".into(),
+                    profile_version: 1,
+                    challenge: CHALLENGE.into(),
+                    resource: Some(MCP.into()),
+                    issued_at: self.clock.now(),
+                    redeemed_family: None,
+                    used: false,
+                    client_doc_hash: Some("h".into()),
+                },
+            ))
+            .unwrap()
         }
         fn post(&self, body: &str) -> (u16, serde_json::Value) {
             let f = Form::parse(body.as_bytes()).unwrap();
@@ -325,7 +323,11 @@ mod tests {
                 enc(CLIENT), enc(REDIRECT), enc(MCP)))
         }
         fn refresh(&self, rt: &str) -> (u16, serde_json::Value) {
-            self.post(&format!("grant_type=refresh_token&refresh_token={rt}&client_id={}&resource={}", enc(CLIENT), enc(MCP)))
+            self.post(&format!(
+                "grant_type=refresh_token&refresh_token={rt}&client_id={}&resource={}",
+                enc(CLIENT),
+                enc(MCP)
+            ))
         }
     }
 
@@ -349,8 +351,13 @@ mod tests {
         let rt = v["refresh_token"].as_str().unwrap();
         assert!(at.starts_with("a.") && rt.starts_with("r."));
         let ac = grant_ops::verify(&fx.keys, at, Kind::Access).unwrap();
-        let f = run(grant_ops::get(&fx.grants.for_family(&ac.family))).unwrap().unwrap();
-        assert_eq!((f.client_id.as_str(), f.profile.as_str(), f.profile_version), (CLIENT, "work", 1));
+        let f = run(grant_ops::get(&fx.grants.for_family(&ac.family)))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (f.client_id.as_str(), f.profile.as_str(), f.profile_version),
+            (CLIENT, "work", 1)
+        );
     }
 
     #[test]
@@ -358,12 +365,23 @@ mod tests {
         let fx = Fx::new();
         let code = fx.code();
         let (_, v) = fx.exchange(&code);
-        let at = grant_ops::verify(&fx.keys, v["access_token"].as_str().unwrap(), Kind::Access).unwrap();
+        let at =
+            grant_ops::verify(&fx.keys, v["access_token"].as_str().unwrap(), Kind::Access).unwrap();
         let (st, e) = fx.exchange(&code);
         assert_eq!((st, err(&e)), (400, "invalid_grant"));
-        let f = run(grant_ops::get(&fx.grants.for_family(&at.family))).unwrap().unwrap();
+        let f = run(grant_ops::get(&fx.grants.for_family(&at.family)))
+            .unwrap()
+            .unwrap();
         assert!(f.is_revoked());
-        assert!(run(grant_ops::authenticate(&fx.grants.for_family(&at.family), &fx.clock, &at)).unwrap().is_err());
+        assert!(
+            run(grant_ops::authenticate(
+                &fx.grants.for_family(&at.family),
+                &fx.clock,
+                &at
+            ))
+            .unwrap()
+            .is_err()
+        );
         // The refresh token from the first redemption is dead too.
         let (st, e) = fx.refresh(v["refresh_token"].as_str().unwrap());
         assert_eq!((st, err(&e)), (400, "invalid_grant"));
@@ -375,34 +393,65 @@ mod tests {
         let bad = |body: String| fx.post(&body);
         // wrong verifier burns the code
         let c = fx.code();
-        let (st, e) = bad(format!("grant_type=authorization_code&code={c}&client_id={}&redirect_uri={}&code_verifier={}", enc(CLIENT), enc(REDIRECT), "a".repeat(43)));
+        let (st, e) = bad(format!(
+            "grant_type=authorization_code&code={c}&client_id={}&redirect_uri={}&code_verifier={}",
+            enc(CLIENT),
+            enc(REDIRECT),
+            "a".repeat(43)
+        ));
         assert_eq!((st, err(&e)), (400, "invalid_grant"));
         assert_eq!(err(&fx.exchange(&c).1), "invalid_grant");
         // missing verifier
         let c = fx.code();
-        let (_, e) = bad(format!("grant_type=authorization_code&code={c}&client_id={}&redirect_uri={}", enc(CLIENT), enc(REDIRECT)));
+        let (_, e) = bad(format!(
+            "grant_type=authorization_code&code={c}&client_id={}&redirect_uri={}",
+            enc(CLIENT),
+            enc(REDIRECT)
+        ));
         assert_eq!(err(&e), "invalid_grant");
         // wrong redirect
         let c = fx.code();
-        let (_, e) = bad(format!("grant_type=authorization_code&code={c}&client_id={}&redirect_uri={}&code_verifier={VERIFIER}", enc(CLIENT), enc("https://claude.ai/other")));
+        let (_, e) = bad(format!(
+            "grant_type=authorization_code&code={c}&client_id={}&redirect_uri={}&code_verifier={VERIFIER}",
+            enc(CLIENT),
+            enc("https://claude.ai/other")
+        ));
         assert_eq!(err(&e), "invalid_grant");
         // wrong client
         let c = fx.code();
-        let (_, e) = bad(format!("grant_type=authorization_code&code={c}&client_id={}&redirect_uri={}&code_verifier={VERIFIER}", enc("https://other.example/c"), enc(REDIRECT)));
+        let (_, e) = bad(format!(
+            "grant_type=authorization_code&code={c}&client_id={}&redirect_uri={}&code_verifier={VERIFIER}",
+            enc("https://other.example/c"),
+            enc(REDIRECT)
+        ));
         assert_eq!(err(&e), "invalid_grant");
         // wrong resource: not burned before the check, so a fresh code
         let c = fx.code();
-        let (_, e) = bad(format!("grant_type=authorization_code&code={c}&client_id={}&redirect_uri={}&code_verifier={VERIFIER}&resource={}", enc(CLIENT), enc(REDIRECT), enc("https://other.example/mcp")));
+        let (_, e) = bad(format!(
+            "grant_type=authorization_code&code={c}&client_id={}&redirect_uri={}&code_verifier={VERIFIER}&resource={}",
+            enc(CLIENT),
+            enc(REDIRECT),
+            enc("https://other.example/mcp")
+        ));
         assert_eq!(err(&e), "invalid_target");
         // expired
         let c = fx.code();
         fx.clock.advance_secs(61);
         assert_eq!(err(&fx.exchange(&c).1), "invalid_grant");
         // missing params and bad grant types
-        assert_eq!(err(&bad("grant_type=authorization_code".into()).1), "invalid_request");
+        assert_eq!(
+            err(&bad("grant_type=authorization_code".into()).1),
+            "invalid_request"
+        );
         assert_eq!(err(&bad("".into()).1), "invalid_request");
-        assert_eq!(err(&bad("grant_type=password&username=a".into()).1), "unsupported_grant_type");
-        assert_eq!(err(&bad("grant_type=client_credentials".into()).1), "unsupported_grant_type");
+        assert_eq!(
+            err(&bad("grant_type=password&username=a".into()).1),
+            "unsupported_grant_type"
+        );
+        assert_eq!(
+            err(&bad("grant_type=client_credentials".into()).1),
+            "unsupported_grant_type"
+        );
     }
 
     #[test]
@@ -432,7 +481,10 @@ mod tests {
         let (_, v2) = fx.refresh(&rt1);
         fx.clock.advance_secs(3601);
         assert_eq!(err(&fx.refresh(&rt1).1), "invalid_grant");
-        assert_eq!(err(&fx.refresh(v2["refresh_token"].as_str().unwrap()).1), "invalid_grant");
+        assert_eq!(
+            err(&fx.refresh(v2["refresh_token"].as_str().unwrap()).1),
+            "invalid_grant"
+        );
     }
 
     #[test]
@@ -441,21 +493,41 @@ mod tests {
         let (_, v) = fx.exchange(&fx.code());
         let rt = v["refresh_token"].as_str().unwrap();
         // a refresh token is not an access token and vice versa
-        assert_eq!(err(&fx.refresh(v["access_token"].as_str().unwrap()).1), "invalid_grant");
+        assert_eq!(
+            err(&fx.refresh(v["access_token"].as_str().unwrap()).1),
+            "invalid_grant"
+        );
         assert_eq!(err(&fx.refresh("garbage").1), "invalid_grant");
         // another client's id
-        let (_, e) = fx.post(&format!("grant_type=refresh_token&refresh_token={rt}&client_id={}", enc("https://evil.example/c")));
+        let (_, e) = fx.post(&format!(
+            "grant_type=refresh_token&refresh_token={rt}&client_id={}",
+            enc("https://evil.example/c")
+        ));
         assert_eq!(err(&e), "invalid_grant");
         // scope cannot widen
-        let (_, e) = fx.post(&format!("grant_type=refresh_token&refresh_token={rt}&scope=mcp+admin"));
+        let (_, e) = fx.post(&format!(
+            "grant_type=refresh_token&refresh_token={rt}&scope=mcp+admin"
+        ));
         assert_eq!(err(&e), "invalid_scope");
         // resource other than the MCP URL
-        let (_, e) = fx.post(&format!("grant_type=refresh_token&refresh_token={rt}&resource={}", enc("https://other.example/mcp")));
+        let (_, e) = fx.post(&format!(
+            "grant_type=refresh_token&refresh_token={rt}&resource={}",
+            enc("https://other.example/mcp")
+        ));
         assert_eq!(err(&e), "invalid_target");
         // none of those consumed the token
-        assert_eq!(fx.post(&format!("grant_type=refresh_token&refresh_token={rt}&scope=mcp")).0, 200);
+        assert_eq!(
+            fx.post(&format!(
+                "grant_type=refresh_token&refresh_token={rt}&scope=mcp"
+            ))
+            .0,
+            200
+        );
         // missing token
-        assert_eq!(err(&fx.post("grant_type=refresh_token").1), "invalid_request");
+        assert_eq!(
+            err(&fx.post("grant_type=refresh_token").1),
+            "invalid_request"
+        );
     }
 
     #[test]
@@ -468,22 +540,35 @@ mod tests {
         let a = fx.refresh(&rt).1;
         let b = fx.refresh(&rt).1;
         assert_ne!(a["refresh_token"], b["refresh_token"]);
-        assert_eq!(err(&fx.refresh(a["refresh_token"].as_str().unwrap()).1), "invalid_grant");
+        assert_eq!(
+            err(&fx.refresh(a["refresh_token"].as_str().unwrap()).1),
+            "invalid_grant"
+        );
     }
 
     #[test]
     fn form_rules() {
         assert_eq!(Form::parse(b"a=1&a=2"), Err(FormError::Duplicate));
         assert!(Form::parse(b"resource=a&resource=b").is_ok());
-        assert_eq!(Form::parse(&vec![b'a'; MAX_BODY_BYTES + 1]), Err(FormError::TooLarge));
+        assert_eq!(
+            Form::parse(&vec![b'a'; MAX_BODY_BYTES + 1]),
+            Err(FormError::TooLarge)
+        );
         let f = Form::parse(b"x=&y=%20z+w").unwrap();
         assert_eq!(f.get("x"), None);
         assert_eq!(f.get("y"), Some(" z w"));
         // percent-encoded duplicate name is still a duplicate
-        assert_eq!(Form::parse(b"grant_type=a&grant%5Ftype=b"), Err(FormError::Duplicate));
+        assert_eq!(
+            Form::parse(b"grant_type=a&grant%5Ftype=b"),
+            Err(FormError::Duplicate)
+        );
         // multiple resources become invalid_request
         let fx = Fx::new();
-        let (st, e) = fx.post(&format!("grant_type=refresh_token&refresh_token=x&resource={}&resource={}", enc(MCP), enc(MCP)));
+        let (st, e) = fx.post(&format!(
+            "grant_type=refresh_token&refresh_token=x&resource={}&resource={}",
+            enc(MCP),
+            enc(MCP)
+        ));
         assert_eq!((st, err(&e)), (400, "invalid_request"));
     }
 

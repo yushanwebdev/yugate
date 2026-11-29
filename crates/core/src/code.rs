@@ -31,6 +31,8 @@ pub struct CodeRecord {
     /// Set by the winning redemption.
     pub redeemed_family: Option<FamilyId>,
     pub used: bool,
+    #[serde(default)]
+    pub client_doc_hash: Option<String>,
 }
 
 /// What a client presents at the token endpoint.
@@ -158,6 +160,7 @@ mod tests {
             issued_at: now,
             redeemed_family: None,
             used: false,
+            client_doc_hash: None,
         }
     }
 

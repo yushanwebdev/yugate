@@ -35,6 +35,8 @@ pub struct StoredAuthorize {
     pub state: Option<String>,
     pub code_challenge: String,
     pub resource: Option<String>,
+    #[serde(default)]
+    pub client_doc_hash: Option<String>,
 }
 
 impl From<&ValidatedAuthorize> for StoredAuthorize {
@@ -45,6 +47,7 @@ impl From<&ValidatedAuthorize> for StoredAuthorize {
             state: v.state.clone(),
             code_challenge: v.code_challenge.clone(),
             resource: v.resource.clone(),
+            client_doc_hash: v.client_doc_hash.clone(),
         }
     }
 }
@@ -164,6 +167,7 @@ pub async fn approve<S: CasStore>(
             issued_at: clock.now(),
             redeemed_family: None,
             used: false,
+            client_doc_hash: req.authorize.client_doc_hash.clone(),
         },
     )
     .await
@@ -191,13 +195,20 @@ const COOKIE: &[u8] = b"yugate/consent-cookie/v1";
 /// Binding the client_id means a form cannot be moved to another client's request.
 #[must_use]
 pub fn csrf_token(csrf_key: &[u8], request_id: &str, client_id: &str) -> String {
-    b64::encode(&mac(CSRF, csrf_key, request_id, client_id).finalize().into_bytes())
+    b64::encode(
+        &mac(CSRF, csrf_key, request_id, client_id)
+            .finalize()
+            .into_bytes(),
+    )
 }
 
 #[must_use]
 pub fn verify_csrf(csrf_key: &[u8], request_id: &str, client_id: &str, presented: &str) -> bool {
-    b64::decode(presented)
-        .is_some_and(|t| mac(CSRF, csrf_key, request_id, client_id).verify_slice(&t).is_ok())
+    b64::decode(presented).is_some_and(|t| {
+        mac(CSRF, csrf_key, request_id, client_id)
+            .verify_slice(&t)
+            .is_ok()
+    })
 }
 
 /// Name of the consent cookie (C6): `__Host-` so it is Secure, path `/`, host-only.
@@ -208,19 +219,33 @@ pub const COOKIE_NAME: &str = "__Host-yugate_consent";
 /// POST must come from the browser that was shown the page.
 #[must_use]
 pub fn consent_cookie(key: &[u8], request_id: &str, client_id: &str) -> String {
-    b64::encode(&mac(COOKIE, key, request_id, client_id).finalize().into_bytes())
+    b64::encode(
+        &mac(COOKIE, key, request_id, client_id)
+            .finalize()
+            .into_bytes(),
+    )
 }
 
 /// `Set-Cookie` value for the consent cookie (10-minute life, like the request).
 #[must_use]
 pub fn set_cookie_header(value: &str) -> String {
-    format!("{COOKIE_NAME}={value}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age={CONSENT_TTL_SECS}")
+    format!(
+        "{COOKIE_NAME}={value}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age={CONSENT_TTL_SECS}"
+    )
 }
 
 #[must_use]
-pub fn verify_consent_cookie(key: &[u8], request_id: &str, client_id: &str, presented: &str) -> bool {
-    b64::decode(presented)
-        .is_some_and(|t| mac(COOKIE, key, request_id, client_id).verify_slice(&t).is_ok())
+pub fn verify_consent_cookie(
+    key: &[u8],
+    request_id: &str,
+    client_id: &str,
+    presented: &str,
+) -> bool {
+    b64::decode(presented).is_some_and(|t| {
+        mac(COOKIE, key, request_id, client_id)
+            .verify_slice(&t)
+            .is_ok()
+    })
 }
 
 /// Find the consent cookie's value in a `Cookie` request header.
@@ -270,6 +295,7 @@ mod tests {
             code_challenge: CHALLENGE.into(),
             resource: Some("https://gw.example.org/mcp".into()),
             ignored_scopes: vec![],
+            client_doc_hash: Some("dochash".into()),
         }
     }
 
@@ -400,14 +426,22 @@ mod tests {
         assert!(verify_consent_cookie(&key, "req1", "client-a", &c));
         assert!(!verify_consent_cookie(&key, "req1", "client-b", &c));
         assert!(!verify_consent_cookie(&key, "req2", "client-a", &c));
-        assert!(!verify_consent_cookie(&key, "req1", "client-a", &csrf_token(&key, "req1", "client-a")));
+        assert!(!verify_consent_cookie(
+            &key,
+            "req1",
+            "client-a",
+            &csrf_token(&key, "req1", "client-a")
+        ));
         assert!(!verify_csrf(&key, "req1", "client-a", &c));
         let h = set_cookie_header(&c);
         for part in ["__Host-", "Secure", "HttpOnly", "SameSite=Lax", "Path=/"] {
             assert!(h.contains(part), "{h}");
         }
         assert!(!h.contains("Domain"));
-        assert_eq!(cookie_from_header(&format!("a=b; {COOKIE_NAME}={c}; z=y")), Some(c.as_str()));
+        assert_eq!(
+            cookie_from_header(&format!("a=b; {COOKIE_NAME}={c}; z=y")),
+            Some(c.as_str())
+        );
         assert_eq!(cookie_from_header("a=b"), None);
         assert_eq!(cookie_from_header("evil__Host-yugate_consent=x"), None);
     }

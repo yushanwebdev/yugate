@@ -53,8 +53,10 @@ pub fn parse(token: &str) -> Result<Parsed, JwtError> {
     let (Some(h), Some(p), Some(s), None) = (it.next(), it.next(), it.next(), it.next()) else {
         return Err(JwtError::Malformed);
     };
-    let header: Value = serde_json::from_slice(&b64::decode(h).ok_or(JwtError::Malformed)?).map_err(|_| JwtError::Malformed)?;
-    let claims: Value = serde_json::from_slice(&b64::decode(p).ok_or(JwtError::Malformed)?).map_err(|_| JwtError::Malformed)?;
+    let header: Value = serde_json::from_slice(&b64::decode(h).ok_or(JwtError::Malformed)?)
+        .map_err(|_| JwtError::Malformed)?;
+    let claims: Value = serde_json::from_slice(&b64::decode(p).ok_or(JwtError::Malformed)?)
+        .map_err(|_| JwtError::Malformed)?;
     let signature = b64::decode(s).ok_or(JwtError::Malformed)?;
     if header.get("alg").and_then(Value::as_str) != Some("RS256") {
         return Err(JwtError::BadAlg);
@@ -90,7 +92,10 @@ pub fn check_claims(p: &Parsed, cfg: &AccessConfig, now_secs: i64) -> Result<(),
     if !aud_ok {
         return Err(JwtError::BadAudience);
     }
-    let exp = c.get("exp").and_then(Value::as_i64).ok_or(JwtError::Expired)?;
+    let exp = c
+        .get("exp")
+        .and_then(Value::as_i64)
+        .ok_or(JwtError::Expired)?;
     if now_secs >= exp.saturating_add(SKEW_SECS) {
         return Err(JwtError::Expired);
     }
@@ -148,16 +153,33 @@ mod tests {
         // String audience works too.
         let mut c = good_claims();
         c["aud"] = json!("aud-consent");
-        assert_eq!(check_claims(&parsed(&json!({"alg": "RS256", "kid": "k1"}), &c), &cfg(), 1500), Ok(()));
+        assert_eq!(
+            check_claims(
+                &parsed(&json!({"alg": "RS256", "kid": "k1"}), &c),
+                &cfg(),
+                1500
+            ),
+            Ok(())
+        );
     }
 
     #[test]
     fn header_rules() {
         for alg in ["none", "HS256", "rs256", "RS512", "ES256"] {
-            assert_eq!(parse(&jwt(&json!({"alg": alg, "kid": "k"}), &good_claims())).unwrap_err(), JwtError::BadAlg, "{alg}");
+            assert_eq!(
+                parse(&jwt(&json!({"alg": alg, "kid": "k"}), &good_claims())).unwrap_err(),
+                JwtError::BadAlg,
+                "{alg}"
+            );
         }
-        assert_eq!(parse(&jwt(&json!({"alg": "RS256"}), &good_claims())).unwrap_err(), JwtError::MissingKid);
-        assert_eq!(parse(&jwt(&json!({"alg": "RS256", "kid": ""}), &good_claims())).unwrap_err(), JwtError::MissingKid);
+        assert_eq!(
+            parse(&jwt(&json!({"alg": "RS256"}), &good_claims())).unwrap_err(),
+            JwtError::MissingKid
+        );
+        assert_eq!(
+            parse(&jwt(&json!({"alg": "RS256", "kid": ""}), &good_claims())).unwrap_err(),
+            JwtError::MissingKid
+        );
         assert_eq!(parse("a.b").unwrap_err(), JwtError::Malformed);
         assert_eq!(parse("a.b.c.d").unwrap_err(), JwtError::Malformed);
         assert_eq!(parse(&"a".repeat(9000)).unwrap_err(), JwtError::Malformed);
@@ -171,17 +193,62 @@ mod tests {
             mutate(&mut c);
             check_claims(&parsed(&h, &c), &cfg(), now)
         };
-        assert_eq!(check(&|c| c["iss"] = json!("https://evil.cloudflareaccess.com"), 1500), Err(JwtError::BadIssuer));
-        assert_eq!(check(&|c| c["aud"] = json!(["admin-aud"]), 1500), Err(JwtError::BadAudience));
-        assert_eq!(check(&|c| { c.as_object_mut().unwrap().remove("aud"); }, 1500), Err(JwtError::BadAudience));
+        assert_eq!(
+            check(
+                &|c| c["iss"] = json!("https://evil.cloudflareaccess.com"),
+                1500
+            ),
+            Err(JwtError::BadIssuer)
+        );
+        assert_eq!(
+            check(&|c| c["aud"] = json!(["admin-aud"]), 1500),
+            Err(JwtError::BadAudience)
+        );
+        assert_eq!(
+            check(
+                &|c| {
+                    c.as_object_mut().unwrap().remove("aud");
+                },
+                1500
+            ),
+            Err(JwtError::BadAudience)
+        );
         assert_eq!(check(&|_| {}, 2000 + SKEW_SECS), Err(JwtError::Expired));
         assert_eq!(check(&|_| {}, 2000 + SKEW_SECS - 1), Ok(()));
-        assert_eq!(check(&|c| { c.as_object_mut().unwrap().remove("exp"); }, 1500), Err(JwtError::Expired));
-        assert_eq!(check(&|_| {}, 1000 - SKEW_SECS - 1), Err(JwtError::NotYetValid));
-        assert_eq!(check(&|c| c["email"] = json!("other@example.invalid"), 1500), Err(JwtError::WrongIdentity));
-        assert_eq!(check(&|c| { c.as_object_mut().unwrap().remove("email"); }, 1500), Err(JwtError::WrongIdentity));
+        assert_eq!(
+            check(
+                &|c| {
+                    c.as_object_mut().unwrap().remove("exp");
+                },
+                1500
+            ),
+            Err(JwtError::Expired)
+        );
+        assert_eq!(
+            check(&|_| {}, 1000 - SKEW_SECS - 1),
+            Err(JwtError::NotYetValid)
+        );
+        assert_eq!(
+            check(&|c| c["email"] = json!("other@example.invalid"), 1500),
+            Err(JwtError::WrongIdentity)
+        );
+        assert_eq!(
+            check(
+                &|c| {
+                    c.as_object_mut().unwrap().remove("email");
+                },
+                1500
+            ),
+            Err(JwtError::WrongIdentity)
+        );
         // A service-token JWT is refused even if it somehow carried the owner's email.
-        assert_eq!(check(&|c| c["common_name"] = json!("abc.access"), 1500), Err(JwtError::WrongIdentity));
-        assert_eq!(check(&|c| c["email"] = json!(["owner@example.invalid"]), 1500), Err(JwtError::WrongIdentity));
+        assert_eq!(
+            check(&|c| c["common_name"] = json!("abc.access"), 1500),
+            Err(JwtError::WrongIdentity)
+        );
+        assert_eq!(
+            check(&|c| c["email"] = json!(["owner@example.invalid"]), 1500),
+            Err(JwtError::WrongIdentity)
+        );
     }
 }

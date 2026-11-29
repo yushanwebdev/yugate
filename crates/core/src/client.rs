@@ -20,12 +20,17 @@ pub struct Allowlist {
 impl Allowlist {
     #[must_use]
     pub fn new<I: IntoIterator<Item = S>, S: AsRef<str>>(hosts: I) -> Self {
-        Self { hosts: hosts.into_iter().map(|h| h.as_ref().to_ascii_lowercase()).collect() }
+        Self {
+            hosts: hosts
+                .into_iter()
+                .map(|h| h.as_ref().to_ascii_lowercase())
+                .collect(),
+        }
     }
 
     #[must_use]
     pub fn allows(&self, client_id: &str) -> bool {
-        client_id_host(client_id).is_some_and(|h| self.hosts.iter().any(|a| *a == h))
+        client_id_host(client_id).is_some_and(|h| self.hosts.contains(&h))
     }
 }
 
@@ -91,18 +96,30 @@ pub fn parse_cimd(fetched_from: &str, body: &[u8]) -> Result<Cimd, CimdError> {
         return Err(CimdError::ClientIdMismatch);
     }
     if raw.client_secret.is_some()
-        || raw.token_endpoint_auth_method.as_deref().is_some_and(|m| m != "none")
+        || raw
+            .token_endpoint_auth_method
+            .as_deref()
+            .is_some_and(|m| m != "none")
     {
         return Err(CimdError::NotPublicClient);
     }
     // urn:ietf:params:oauth:grant-type:jwt-bearer is declared by claude.ai and ignored.
-    if raw.grant_types.as_ref().is_some_and(|g| {
-        !g.iter().any(|t| t == "authorization_code") && !g.is_empty()
-    }) {
+    if raw
+        .grant_types
+        .as_ref()
+        .is_some_and(|g| !g.iter().any(|t| t == "authorization_code") && !g.is_empty())
+    {
         return Err(CimdError::BadGrantTypes);
     }
-    let uris = raw.redirect_uris.filter(|u| !u.is_empty()).ok_or(CimdError::NoRedirectUris)?;
-    if uris.len() > 8 || uris.iter().any(|u| redirect::validate_redirect_uri(u).is_err()) {
+    let uris = raw
+        .redirect_uris
+        .filter(|u| !u.is_empty())
+        .ok_or(CimdError::NoRedirectUris)?;
+    if uris.len() > 8
+        || uris
+            .iter()
+            .any(|u| redirect::validate_redirect_uri(u).is_err())
+    {
         return Err(CimdError::BadRedirectUri);
     }
     Ok(Cimd {
@@ -131,7 +148,8 @@ pub fn normalize_name(s: &str) -> String {
         .filter(|c| !c.is_control() && !is_invisible(*c))
         .collect();
     let collapsed = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
-    collapsed.chars().take(CLIENT_NAME_MAX).collect()
+    let cut: String = collapsed.chars().take(CLIENT_NAME_MAX).collect();
+    cut.trim_end().to_owned()
 }
 
 /// Invisible, bidirectional, tag and private-use code points (also used for
@@ -168,11 +186,46 @@ pub fn parse_dcr(body: &[u8]) -> Result<DcrRequest, DcrError> {
         return Err(DcrError::TooLarge);
     }
     let raw: RawCimd = serde_json::from_slice(body).map_err(|_| DcrError::NotJson)?;
-    let uris = raw.redirect_uris.filter(|u| !u.is_empty()).ok_or(DcrError::NoRedirectUris)?;
-    if uris.len() > 8 || uris.iter().any(|u| redirect::validate_redirect_uri(u).is_err()) {
+    let uris = raw
+        .redirect_uris
+        .filter(|u| !u.is_empty())
+        .ok_or(DcrError::NoRedirectUris)?;
+    if uris.len() > 8
+        || uris
+            .iter()
+            .any(|u| redirect::validate_redirect_uri(u).is_err())
+    {
         return Err(DcrError::BadRedirectUri);
     }
-    Ok(DcrRequest { redirect_uris: uris, client_name: normalize_name(raw.client_name.as_deref().unwrap_or("")) })
+    Ok(DcrRequest {
+        redirect_uris: uris,
+        client_name: normalize_name(raw.client_name.as_deref().unwrap_or("")),
+    })
+}
+
+/// A dynamically registered client as stored. It cannot reach consent until
+/// the owner approves it in admin (C23).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, Deserialize)]
+pub struct DcrClient {
+    pub redirect_uris: Vec<String>,
+    pub client_name: String,
+    pub approved: bool,
+}
+
+pub const DCR_PREFIX: &str = "dcr-";
+
+#[must_use]
+pub fn dcr_key(client_id: &str) -> String {
+    format!("client:{client_id}")
+}
+
+#[must_use]
+pub fn is_dcr_id(client_id: &str) -> bool {
+    client_id.strip_prefix(DCR_PREFIX).is_some_and(|r| {
+        r.len() == 22
+            && r.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    })
 }
 
 #[cfg(test)]
@@ -211,12 +264,21 @@ mod tests {
     fn cimd_client_id_shape() {
         assert!(is_cimd_client_id(ID, &["gw.example.org"]));
         assert!(!is_cimd_client_id("https://claude.ai", &[]), "needs a path");
-        assert!(!is_cimd_client_id("https://claude.ai/a/../b", &[]), "dot segments (normalized by the parser, so not byte-identical)");
+        assert!(
+            !is_cimd_client_id("https://claude.ai/a/../b", &[]),
+            "dot segments (normalized by the parser, so not byte-identical)"
+        );
         assert!(!is_cimd_client_id("https://claude.ai/x#f", &[]));
         assert!(!is_cimd_client_id("https://127.0.0.1/x", &[]));
-        assert!(!is_cimd_client_id("https://gw.example.org/x", &["gw.example.org"]));
+        assert!(!is_cimd_client_id(
+            "https://gw.example.org/x",
+            &["gw.example.org"]
+        ));
         assert!(!is_cimd_client_id("https://claude.ai:8443/x", &[]));
-        assert!(!is_cimd_client_id("HTTPS://Claude.ai/x", &[]), "must be in normalized form");
+        assert!(
+            !is_cimd_client_id("HTTPS://Claude.ai/x", &[]),
+            "must be in normalized form"
+        );
     }
 
     #[test]
@@ -234,27 +296,88 @@ mod tests {
     fn rejects_bad_documents() {
         use CimdError::*;
         let e = |b: Vec<u8>| parse_cimd(ID, &b).unwrap_err();
-        assert_eq!(e(doc(|d| d["client_id"] = json!("https://other.example/x"))), ClientIdMismatch);
-        assert_eq!(e(doc(|d| { d.as_object_mut().unwrap().remove("client_id"); })), ClientIdMismatch);
-        assert_eq!(e(doc(|d| { d.as_object_mut().unwrap().remove("redirect_uris"); })), NoRedirectUris);
+        assert_eq!(
+            e(doc(|d| d["client_id"] = json!("https://other.example/x"))),
+            ClientIdMismatch
+        );
+        assert_eq!(
+            e(doc(|d| {
+                d.as_object_mut().unwrap().remove("client_id");
+            })),
+            ClientIdMismatch
+        );
+        assert_eq!(
+            e(doc(|d| {
+                d.as_object_mut().unwrap().remove("redirect_uris");
+            })),
+            NoRedirectUris
+        );
         assert_eq!(e(doc(|d| d["redirect_uris"] = json!([]))), NoRedirectUris);
-        assert_eq!(e(doc(|d| d["redirect_uris"] = json!(["http://evil.example/cb"]))), BadRedirectUri);
-        assert_eq!(e(doc(|d| d["redirect_uris"] = json!(["myapp://cb"]))), BadRedirectUri);
-        assert_eq!(e(doc(|d| d["token_endpoint_auth_method"] = json!("client_secret_basic"))), NotPublicClient);
+        assert_eq!(
+            e(doc(
+                |d| d["redirect_uris"] = json!(["http://evil.example/cb"])
+            )),
+            BadRedirectUri
+        );
+        assert_eq!(
+            e(doc(|d| d["redirect_uris"] = json!(["myapp://cb"]))),
+            BadRedirectUri
+        );
+        assert_eq!(
+            e(doc(
+                |d| d["token_endpoint_auth_method"] = json!("client_secret_basic")
+            )),
+            NotPublicClient
+        );
         assert_eq!(e(doc(|d| d["client_secret"] = json!("s"))), NotPublicClient);
-        assert_eq!(e(doc(|d| d["grant_types"] = json!(["client_credentials"]))), BadGrantTypes);
+        assert_eq!(
+            e(doc(|d| d["grant_types"] = json!(["client_credentials"]))),
+            BadGrantTypes
+        );
         assert_eq!(e(b"not json".to_vec()), NotJson);
         assert_eq!(e(vec![b' '; CIMD_MAX_BYTES + 1]), TooLarge);
-        assert_eq!(e(doc(|d| d["redirect_uris"] = json!(["https://a.example/1","https://a.example/2","https://a.example/3","https://a.example/4","https://a.example/5","https://a.example/6","https://a.example/7","https://a.example/8","https://a.example/9"]))), BadRedirectUri);
+        assert_eq!(
+            e(doc(|d| d["redirect_uris"] = json!([
+                "https://a.example/1",
+                "https://a.example/2",
+                "https://a.example/3",
+                "https://a.example/4",
+                "https://a.example/5",
+                "https://a.example/6",
+                "https://a.example/7",
+                "https://a.example/8",
+                "https://a.example/9"
+            ]))),
+            BadRedirectUri
+        );
     }
 
     #[test]
     fn names_are_cleaned() {
         assert_eq!(normalize_name("  Claude \n\t Code  "), "Claude Code");
         assert_eq!(normalize_name("Trusted\u{202E}drowssap"), "Trusteddrowssap");
-        assert_eq!(normalize_name("a\u{200B}b\u{FEFF}c\u{E0041}d\u{0007}e"), "abcde");
-        assert_eq!(normalize_name(&"x".repeat(200)).chars().count(), CLIENT_NAME_MAX);
-        assert_eq!(normalize_name("<script>alert(1)</script>"), "<script>alert(1)</script>", "escaping is the page builder's job");
+        assert_eq!(
+            normalize_name("a\u{200B}b\u{FEFF}c\u{E0041}d\u{0007}e"),
+            "abcde"
+        );
+        assert_eq!(
+            normalize_name(&"x".repeat(200)).chars().count(),
+            CLIENT_NAME_MAX
+        );
+        assert_eq!(
+            normalize_name("<script>alert(1)</script>"),
+            "<script>alert(1)</script>",
+            "escaping is the page builder's job"
+        );
+    }
+
+    #[test]
+    fn dcr_ids() {
+        assert!(is_dcr_id("dcr-AAAAAAAAAAAAAAAAAAAAAA"));
+        assert!(!is_dcr_id("dcr-short"));
+        assert!(!is_dcr_id("AAAAAAAAAAAAAAAAAAAAAA"));
+        assert!(!is_dcr_id("dcr-AAAAAAAAAAAAAAAAAAAAA/"));
+        assert_eq!(dcr_key("dcr-x"), "client:dcr-x");
     }
 
     #[test]
@@ -262,7 +385,10 @@ mod tests {
         let ok = parse_dcr(br#"{"redirect_uris":["https://app.example/cb"],"client_name":"App","token_endpoint_auth_method":"client_secret_post"}"#).unwrap();
         assert_eq!(ok.client_name, "App");
         assert_eq!(parse_dcr(b"{}").unwrap_err(), DcrError::NoRedirectUris);
-        assert_eq!(parse_dcr(br#"{"redirect_uris":["http://evil.example/cb"]}"#).unwrap_err(), DcrError::BadRedirectUri);
+        assert_eq!(
+            parse_dcr(br#"{"redirect_uris":["http://evil.example/cb"]}"#).unwrap_err(),
+            DcrError::BadRedirectUri
+        );
         assert_eq!(parse_dcr(b"[").unwrap_err(), DcrError::NotJson);
         assert!(parse_dcr(br#"{"redirect_uris":["http://127.0.0.1:9/cb"]}"#).is_ok());
     }

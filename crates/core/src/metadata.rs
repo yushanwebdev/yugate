@@ -14,7 +14,9 @@ pub struct Urls {
 impl Urls {
     #[must_use]
     pub fn new(gateway_host: &str) -> Self {
-        Self { issuer: format!("https://{gateway_host}") }
+        Self {
+            issuer: format!("https://{gateway_host}"),
+        }
     }
 
     #[must_use]
@@ -57,7 +59,11 @@ pub fn authorization_server(u: &Urls) -> Value {
 /// The `WWW-Authenticate` value for a 401 from `/mcp` (E10).
 #[must_use]
 pub fn www_authenticate(u: &Urls, invalid_token: bool) -> String {
-    let err = if invalid_token { ", error=\"invalid_token\"" } else { "" };
+    let err = if invalid_token {
+        ", error=\"invalid_token\""
+    } else {
+        ""
+    };
     format!(
         "Bearer resource_metadata=\"{}/.well-known/oauth-protected-resource/mcp\", scope=\"mcp\"{err}",
         u.issuer

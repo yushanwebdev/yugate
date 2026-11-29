@@ -89,7 +89,12 @@ pub fn consent(v: &ConsentView<'_>) -> String {
         escape(v.redirect_uri),
     );
     if !v.ignored_scopes.is_empty() {
-        let list = v.ignored_scopes.iter().map(|s| escape(s)).collect::<Vec<_>>().join(", ");
+        let list = v
+            .ignored_scopes
+            .iter()
+            .map(|s| escape(s))
+            .collect::<Vec<_>>()
+            .join(", ");
         let _ = write!(b, "<p>Ignored scopes: {list}</p>");
     }
     let _ = write!(
@@ -121,41 +126,65 @@ pub fn consent(v: &ConsentView<'_>) -> String {
 /// by the gateway, never request data.
 #[must_use]
 pub fn notice(heading: &str, text: &str) -> String {
-    shell(heading, &format!("<h1>{}</h1><p>{}</p>", escape(heading), escape(text)))
+    shell(
+        heading,
+        &format!("<h1>{}</h1><p>{}</p>", escape(heading), escape(text)),
+    )
 }
 
 #[must_use]
 pub fn invalid_request() -> String {
-    notice("Request not valid", "This authorization request cannot be completed. Return to the app and start again.")
+    notice(
+        "Request not valid",
+        "This authorization request cannot be completed. Return to the app and start again.",
+    )
 }
 
 #[must_use]
 pub fn already_handled() -> String {
-    notice("Already handled", "This request was already answered. You can close this tab.")
+    notice(
+        "Already handled",
+        "This request was already answered. You can close this tab.",
+    )
 }
 
 #[must_use]
 pub fn expired() -> String {
-    notice("Request expired", "This request has expired. Return to the app and start again.")
+    notice(
+        "Request expired",
+        "This request has expired. Return to the app and start again.",
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn view<'a>(name: &'a str, profiles: &'a [ProfileChoice<'a>], ig: &'a [String]) -> ConsentView<'a> {
+    fn view<'a>(
+        name: &'a str,
+        profiles: &'a [ProfileChoice<'a>],
+        ig: &'a [String],
+    ) -> ConsentView<'a> {
         ConsentView {
-            request_id: "rid", csrf: "tok", client_name: name,
+            request_id: "rid",
+            csrf: "tok",
+            client_name: name,
             client_id: "https://claude.ai/oauth/mcp-oauth-client-metadata",
-            client_host: "claude.ai", redirect_uri: "https://claude.ai/api/mcp/auth_callback",
-            ignored_scopes: ig, profiles,
+            client_host: "claude.ai",
+            redirect_uri: "https://claude.ai/api/mcp/auth_callback",
+            ignored_scopes: ig,
+            profiles,
         }
     }
 
     #[test]
     fn hostile_text_is_escaped_everywhere() {
         let evil = "<script>alert(1)</script>\"'&";
-        let profiles = [ProfileChoice { name: evil, version: 1, description: evil }];
+        let profiles = [ProfileChoice {
+            name: evil,
+            version: 1,
+            description: evil,
+        }];
         let ig = vec![evil.to_owned()];
         let h = consent(&view(evil, &profiles, &ig));
         assert!(!h.contains("<script"), "{h}");
@@ -167,8 +196,16 @@ mod tests {
     #[test]
     fn no_profile_is_preselected_and_form_is_post_to_self() {
         let profiles = [
-            ProfileChoice { name: "work", version: 3, description: "Notion and Google" },
-            ProfileChoice { name: "read-only", version: 1, description: "" },
+            ProfileChoice {
+                name: "work",
+                version: 3,
+                description: "Notion and Google",
+            },
+            ProfileChoice {
+                name: "read-only",
+                version: 1,
+                description: "",
+            },
         ];
         let h = consent(&view("Claude", &profiles, &[]));
         assert!(!h.contains("checked"));
@@ -190,11 +227,20 @@ mod tests {
 
     #[test]
     fn csp_is_locked_down() {
-        for d in ["default-src 'none'", "img-src 'none'", "frame-ancestors 'none'", "base-uri 'none'"] {
+        for d in [
+            "default-src 'none'",
+            "img-src 'none'",
+            "frame-ancestors 'none'",
+            "base-uri 'none'",
+        ] {
             assert!(CSP.contains(d));
         }
         assert!(!CSP.contains("script-src"));
-        assert!(HEADERS.iter().any(|(k, v)| *k == "X-Frame-Options" && *v == "DENY"));
+        assert!(
+            HEADERS
+                .iter()
+                .any(|(k, v)| *k == "X-Frame-Options" && *v == "DENY")
+        );
         assert!(HEADERS.iter().any(|(k, _)| *k == "Cache-Control"));
     }
 

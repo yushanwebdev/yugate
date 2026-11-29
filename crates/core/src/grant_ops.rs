@@ -174,6 +174,43 @@ pub fn verify(keys: &TokenKeys, raw: &str, kind: Kind) -> Option<Claims> {
     (c.kind == kind).then_some(c)
 }
 
+/// In-memory [`GrantStores`] for tests (here and in the adapter's native tests).
+#[doc(hidden)]
+#[derive(Default)]
+pub struct MemGrants(
+    std::cell::RefCell<std::collections::BTreeMap<String, std::rc::Rc<crate::store::MemStore>>>,
+);
+
+#[doc(hidden)]
+pub struct MemFamilyStore(std::rc::Rc<crate::store::MemStore>);
+
+impl CasStore for MemFamilyStore {
+    type Error = std::convert::Infallible;
+    async fn get(&self, k: &str) -> Result<Option<crate::store::Versioned>, Self::Error> {
+        self.0.get(k).await
+    }
+    async fn compare_and_swap(
+        &self,
+        k: &str,
+        e: Option<u64>,
+        v: Vec<u8>,
+    ) -> Result<CasOutcome, Self::Error> {
+        self.0.compare_and_swap(k, e, v).await
+    }
+}
+
+impl GrantStores for MemGrants {
+    type Store = MemFamilyStore;
+    fn for_family(&self, id: &crate::grant_token::FamilyId) -> MemFamilyStore {
+        MemFamilyStore(
+            self.0
+                .borrow_mut()
+                .entry(id.as_str().to_owned())
+                .or_default()
+                .clone(),
+        )
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -199,7 +236,8 @@ mod tests {
     }
 
     fn claims_of(keys: &TokenKeys, t: &DownstreamToken) -> Claims {
-        keys.verify(&DownstreamToken::from_presented(t.expose().to_owned())).unwrap()
+        keys.verify(&DownstreamToken::from_presented(t.expose().to_owned()))
+            .unwrap()
     }
 
     #[test]
@@ -280,9 +318,19 @@ mod tests {
         let f = run(get(&s)).unwrap().unwrap();
         assert!(matches!(
             f.status,
-            family::Status::Revoked { reason: RevokeReason::ClientRevoked, .. }
+            family::Status::Revoked {
+                reason: RevokeReason::ClientRevoked,
+                ..
+            }
         ));
-        assert!(!run(revoke(&MemStore::default(), &clock, RevokeReason::AdminRevoked)).unwrap());
+        assert!(
+            !run(revoke(
+                &MemStore::default(),
+                &clock,
+                RevokeReason::AdminRevoked
+            ))
+            .unwrap()
+        );
     }
 
     #[test]

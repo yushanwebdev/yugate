@@ -12,11 +12,12 @@
 //! The Workers adapter (`yugate-worker`) is the only place that touches HTTP,
 //! D1, Durable Objects, Web Crypto or outbound fetch.
 
+pub mod access_jwt;
+pub mod as_server;
 pub mod authorize;
 pub mod b64;
-pub mod access_jwt;
-pub mod clock;
 pub mod client;
+pub mod clock;
 pub mod code;
 pub mod consent;
 pub mod envelope;
@@ -28,14 +29,15 @@ pub mod naming;
 pub mod origin;
 pub mod pages;
 pub mod pkce;
+pub mod ratelimit;
 pub mod redact;
 pub mod redirect;
 pub mod rng;
 pub mod routes;
 pub mod scope;
-pub mod token_endpoint;
 pub mod store;
 pub mod token;
+pub mod token_endpoint;
 pub mod url_policy;
 
 pub use yugate_mcp_schema as schema;

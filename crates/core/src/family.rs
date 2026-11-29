@@ -67,6 +67,9 @@ pub struct Family {
     /// When `seq - 1` was rotated into `seq` (start of the window).
     pub rotated_at: UnixMillis,
     pub status: Status,
+    /// Hash of the client's metadata document the owner consented to (C23).
+    #[serde(default)]
+    pub client_doc_hash: Option<String>,
 }
 
 impl Family {
@@ -93,6 +96,7 @@ impl Family {
             prev_variant: 0,
             rotated_at: now,
             status: Status::Active,
+            client_doc_hash: None,
         }
     }
 
