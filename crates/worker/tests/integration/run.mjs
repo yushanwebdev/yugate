@@ -1182,12 +1182,17 @@ await t('the scheduled run purges stale rows and keeps live ones', async () => {
     ['client:dcr-no-stamp', { approved: false, redirect_uris: [], client_name: 'x' }, false],
   ];
   d1(rows.map(([k, v]) => `INSERT INTO kv (key, version, value) VALUES ('${k}', 1, '${sq(JSON.stringify(v))}')`).join('; '));
+  // More stale rows than one batch: the run keeps going until they are gone.
+  d1("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2500) INSERT INTO kv SELECT 'rl:flood:' || i, 1, '{\"start_ms\":1,\"count\":1}' FROM n");
   const r = await fetch(`${ORIGIN}/__scheduled?cron=17+4+*+*+*`);
   assert.equal(r.status, 200);
-  await until(() => devLog.includes('pin check:'));
+  await until(() => /reseal: \d+ checked/.test(devLog));
+  assert.match(devLog, /pin check: \d+ checked/, 'the pin check ran, not its error line');
+  assert.doesNotMatch(devLog, /scheduled: configuration error|store unavailable/);
   const left = new Set(d1("SELECT key FROM kv WHERE key LIKE 'code:%' OR key LIKE 'consent:%' OR key LIKE 'rl:%' OR key LIKE 'client:dcr-%'").map((x) => x.key));
   for (const [k, , purged] of rows) assert.equal(!left.has(k), purged, k);
   assert.match(devLog, /purge: authorization codes deleted/);
+  assert.equal(d1("SELECT count(*) AS n FROM kv WHERE key LIKE 'rl:flood:%'")[0].n, 0, 'every batch ran');
 });
 
 // ---------------------------------------------------------------- done

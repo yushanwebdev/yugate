@@ -76,6 +76,7 @@ pub fn connection_from_row(r: &Value) -> Option<Connection> {
             client_method: None,
             era: None,
             needs_reauth: false,
+            client_rejected: false,
             typed_confirmation: None,
             private_source: false,
         },
@@ -103,15 +104,19 @@ impl WorkerEnv {
     }
 
     /// The refresh token was refused: the owner has to authorize again.
-    pub(crate) async fn mark_needs_reauth(&self, id: &str) -> Result<(), ()> {
+    pub(crate) async fn mark_needs_reauth(
+        &self,
+        id: &str,
+        client_rejected: bool,
+    ) -> Result<(), ()> {
         self.kv
             .db
             .prepare(
                 "UPDATE connections SET status = 'unauthorized', \
-                 doc = CASE WHEN doc = '{}' THEN doc ELSE json_set(doc, '$.needs_reauth', json('true'), '$.status', 'unauthorized') END \
+                 doc = CASE WHEN doc = '{}' THEN doc ELSE json_set(doc, '$.needs_reauth', json('true'), '$.status', 'unauthorized', '$.client_rejected', json(?)) END \
                  WHERE id = ?",
             )
-            .bind(&[id.into()])
+            .bind(&[(if client_rejected { "true" } else { "false" }).into(), id.into()])
             .map_err(|_| ())?
             .run()
             .await
@@ -293,6 +298,12 @@ impl AdminEnv for WorkerEnv {
         let store = self.grants.for_connection(id);
         let cs = self.cred_store(id, &store).ok_or(())?;
         cs.put_client(reg).await.map_err(|_| ())
+    }
+
+    async fn reseal(&self, c: &Connection) -> Result<bool, ()> {
+        let store = self.grants.for_connection(&c.id);
+        let cs = self.cred_store(&c.id, &store).ok_or(())?;
+        cs.migrate().await.map_err(|_| ())
     }
 
     async fn save_tokens(&self, id: &str, t: &TokenSet) -> Result<(), ()> {

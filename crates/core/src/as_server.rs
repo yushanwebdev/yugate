@@ -504,21 +504,34 @@ fn is_form(req: &Request<'_>) -> bool {
 }
 
 /// The caller's address as Cloudflare reports it, or `unknown` (one shared bucket).
+/// An IPv6 address is cut to its /64, the usual allocation to one subscriber, so
+/// rotating inside a prefix does not buy a fresh bucket.
 fn caller(req: &Request<'_>) -> String {
-    req.header("cf-connecting-ip")
-        .filter(|ip| {
-            !ip.is_empty()
-                && ip.len() <= 45
-                && ip
-                    .bytes()
-                    .all(|b| b.is_ascii_hexdigit() || b == b':' || b == b'.')
-        })
-        .map_or_else(|| "unknown".to_owned(), str::to_ascii_lowercase)
+    let Some(ip) = req.header("cf-connecting-ip").filter(|ip| {
+        !ip.is_empty()
+            && ip.len() <= 45
+            && ip
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() || b == b':' || b == b'.')
+    }) else {
+        return "unknown".to_owned();
+    };
+    let ip = ip.to_ascii_lowercase();
+    match ip.parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V6(v6)) => {
+            let s = v6.segments();
+            format!("{:x}:{:x}:{:x}:{:x}::/64", s[0], s[1], s[2], s[3])
+        }
+        Ok(std::net::IpAddr::V4(_)) => ip,
+        Err(_) => "unknown".to_owned(),
+    }
 }
 
-/// Per-address flood limits (C35, T18). The buckets are keyed by address so one
-/// noisy caller cannot starve the owner's clients; the numbers are far above
-/// anything a real client does (a refresh an hour, one consent a login).
+/// Per-address flood limits (C35, T18). The numbers are far above anything a real
+/// client does (a refresh an hour, one consent a login). The buckets are per
+/// address, which is modest isolation: claude.ai calls from shared egress
+/// addresses, so another user of the same connector can use up this gateway's
+/// share for that address. That is accepted for a personal gateway (DD9).
 const TOKEN_LIMIT: (u32, u64) = (120, 60);
 const REVOKE_LIMIT: (u32, u64) = (60, 60);
 const AUTHORIZE_LIMIT: (u32, u64) = (60, 60);
@@ -535,27 +548,24 @@ async fn throttle<E: AsEnv>(
     json_error: bool,
 ) -> Option<Response> {
     let key = format!("{bucket}:{}", caller(req));
-    let refuse = |status: u16, code: &str| {
+    let refuse = |status: u16, code: &str, retry: u64| {
         let r = if json_error {
             oauth_error(status, code)
         } else {
-            Response::new(
-                status,
-                b"Too many requests. Try again in a minute.".to_vec(),
-            )
-            .with("Content-Type", "text/plain; charset=utf-8")
-            .no_store()
+            Response::new(status, b"Too many requests. Try again later.".to_vec())
+                .with("Content-Type", "text/plain; charset=utf-8")
+                .no_store()
         };
         if status == 429 {
-            r.with("Retry-After", &window.min(60).to_string())
+            r.with("Retry-After", &retry.to_string())
         } else {
             r
         }
     };
-    match ratelimit::hit(env.kv(), env.clock(), &key, limit, window).await {
-        Ok(true) => None,
-        Ok(false) => Some(refuse(429, "temporarily_unavailable")),
-        Err(_) => Some(refuse(503, "server_error")),
+    match ratelimit::hit_for(env.kv(), env.clock(), &key, limit, window).await {
+        Ok(Ok(())) => None,
+        Ok(Err(retry)) => Some(refuse(429, "temporarily_unavailable", retry)),
+        Err(_) => Some(refuse(503, "server_error", 0)),
     }
 }
 
@@ -592,7 +602,7 @@ async fn register_post<E: AsEnv>(env: &E, req: &Request<'_>) -> Response {
     if let Some(r) = throttle(env, req, "register", REGISTER_PER_ADDRESS, true).await {
         return r;
     }
-    match ratelimit::hit(
+    match ratelimit::hit_for(
         env.kv(),
         env.clock(),
         "register",
@@ -601,8 +611,11 @@ async fn register_post<E: AsEnv>(env: &E, req: &Request<'_>) -> Response {
     )
     .await
     {
-        Ok(true) => {}
-        Ok(false) => return oauth_error(429, "temporarily_unavailable"),
+        Ok(Ok(())) => {}
+        Ok(Err(retry)) => {
+            return oauth_error(429, "temporarily_unavailable")
+                .with("Retry-After", &retry.to_string());
+        }
         Err(_) => return oauth_error(503, "server_error"),
     }
     let dcr = match client::parse_dcr(req.body) {

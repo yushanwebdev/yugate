@@ -796,7 +796,7 @@ fn registration_has_a_global_ceiling_for_distributed_floods() {
     let env = Env::new();
     let mut created = 0;
     for i in 0..300u32 {
-        let ip = format!("2001:db8::{i:x}");
+        let ip = format!("2001:db8:{i:x}::1");
         let hs = [
             ("content-type", "application/json"),
             ("cf-connecting-ip", ip.as_str()),
@@ -814,6 +814,31 @@ fn registration_has_a_global_ceiling_for_distributed_floods() {
         }
     }
     assert_eq!(created, 200);
+}
+
+#[test]
+fn an_ipv6_prefix_shares_one_bucket() {
+    let env = Env::new();
+    let mut statuses = vec![];
+    for i in 0..14u32 {
+        // Same /64, different interface identifiers.
+        let ip = format!("2001:db8:1:2:{i:x}::{i:x}");
+        let hs = [
+            ("content-type", "application/json"),
+            ("cf-connecting-ip", ip.as_str()),
+        ];
+        let r = call(
+            &env,
+            Method::Post,
+            "/register",
+            "",
+            &hs,
+            r#"{"redirect_uris":["https://a.example/cb"]}"#,
+        );
+        statuses.push(r.status);
+    }
+    assert_eq!(statuses.iter().filter(|s| **s == 201).count(), 10);
+    assert!(statuses[10..].iter().all(|s| *s == 429), "{statuses:?}");
 }
 
 #[test]

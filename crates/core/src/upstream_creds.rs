@@ -126,6 +126,25 @@ impl<S: CasStore, A: Aead, R: Rng> CredStore<'_, S, A, R> {
         Ok(Some(reg))
     }
 
+    /// Re-seal everything stored under a retired key so the old key can be dropped
+    /// (C30). Returns whether anything is still sealed under another key afterwards.
+    /// A record that cannot be opened at all (its key is gone) is an error, not a
+    /// silent skip.
+    pub async fn migrate(&self) -> Result<bool, CredError> {
+        self.client().await?;
+        if let Some((version, tokens)) = self.read::<TokenSet>(TOKENS, PURPOSE_TOKENS).await?
+            && let Ok(Some(row)) = self.store.get(TOKENS).await
+            && row.version == version
+            && std::str::from_utf8(&row.value)
+                .is_ok_and(|t| crate::envelope::needs_rotation(t, self.sealer.active_key))
+        {
+            let _ = self
+                .write(TOKENS, PURPOSE_TOKENS, Some(version), &tokens)
+                .await;
+        }
+        self.needs_rotation().await
+    }
+
     /// Whether any stored record is sealed under a key other than the active one.
     pub async fn needs_rotation(&self) -> Result<bool, CredError> {
         for key in [TOKENS, CLIENT] {
@@ -170,7 +189,8 @@ pub trait Refresher {
     async fn post_form(&self, req: &FormRequest) -> Result<(u16, Vec<u8>), ()>;
     async fn sleep_ms(&self, ms: u64);
     /// The refresh token was refused: record that the owner must authorize again.
-    async fn flag_reauth(&self);
+    /// `client_rejected`: the registration itself was refused (`invalid_client`).
+    async fn flag_reauth(&self, client_rejected: bool);
 }
 
 /// The upstream bearer for one request, refreshed single-flight.
@@ -237,8 +257,10 @@ impl<'a, S: CasStore, A: Aead, R: Rng, C: Clock, F: Refresher> TokenManager<'a, 
                     CasOutcome::Conflict => Err(CredError::Unavailable),
                 }
             }
-            Err(TokenError::InvalidGrant) => {
-                self.refresher.flag_reauth().await;
+            Err(e @ (TokenError::InvalidGrant | TokenError::InvalidClient)) => {
+                self.refresher
+                    .flag_reauth(e == TokenError::InvalidClient)
+                    .await;
                 Err(CredError::NeedsReauth)
             }
             Err(_) => Err(CredError::Unavailable),
@@ -369,6 +391,7 @@ mod tests {
         responses: RefCell<Vec<(u16, String)>>,
         posts: Cell<u32>,
         reauth: Cell<bool>,
+        client_rejected: Cell<bool>,
         sleeps: Cell<u32>,
         /// Runs on the first sleep, like the other refresher finishing.
         on_sleep: RefCell<Option<Box<dyn Fn()>>>,
@@ -385,8 +408,9 @@ mod tests {
                 f();
             }
         }
-        async fn flag_reauth(&self) {
+        async fn flag_reauth(&self, client_rejected: bool) {
             self.reauth.set(true);
+            self.client_rejected.set(client_rejected);
         }
     }
 
@@ -473,6 +497,33 @@ mod tests {
             },
             connection_id: id,
         }
+    }
+
+    #[test]
+    fn migrate_moves_everything_without_waiting_for_a_refresh() {
+        let (s, rng, _clock, _f, _pin) = setup(tokens("a1", NOW + 3_600_000));
+        let under_k2 = store_with(&s, &rng, "c-1", "k2");
+        assert!(block_on_ready(under_k2.needs_rotation()).unwrap());
+        // Nothing refreshed, nothing used: the sweep alone re-seals both records.
+        assert!(!block_on_ready(under_k2.migrate()).unwrap());
+        for key in ["client", "tokens"] {
+            let row =
+                String::from_utf8(block_on_ready(s.get(key)).unwrap().unwrap().value).unwrap();
+            assert!(row.starts_with("enc:v1:k2:"), "{key}: {row}");
+        }
+        // A record whose key is gone is reported, not skipped.
+        let stale = MemStore::default();
+        block_on_ready(store_with(&stale, &rng, "c-2", "k1").put_client(&reg())).unwrap();
+        let only_k2 = CredStore {
+            store: &stale,
+            sealer: Sealer {
+                aead: &OnlyK2,
+                rng: &rng,
+                active_key: "k2",
+            },
+            connection_id: "c-2",
+        };
+        assert!(block_on_ready(only_k2.migrate()).is_err());
     }
 
     #[test]
@@ -645,6 +696,17 @@ mod tests {
         assert_eq!(block_on_ready(m.bearer(false)), Err(CredError::NeedsReauth));
         assert!(f.reauth.get());
         assert_eq!(block_on_ready(s.get(LEASE)).unwrap().unwrap().value, b"0");
+    }
+
+    #[test]
+    fn a_refused_registration_needs_authorization_and_says_so() {
+        let (s, rng, clock, f, pin) = setup(tokens("a1", NOW));
+        f.responses
+            .borrow_mut()
+            .push((401, json!({"error":"invalid_client"}).to_string()));
+        let m = TokenManager::new(store(&s, &rng, "c-1"), Some(&pin), &clock, &f);
+        assert_eq!(block_on_ready(m.bearer(false)), Err(CredError::NeedsReauth));
+        assert!(f.reauth.get() && f.client_rejected.get());
     }
 
     #[test]

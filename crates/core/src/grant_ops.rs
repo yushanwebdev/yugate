@@ -36,10 +36,12 @@ pub trait GrantStores {
     /// active. Asked on every refresh and when a code is redeemed, so a grant on
     /// a deleted or deactivated version ends (`invalid_grant`) instead of
     /// refreshing tokens that `/mcp` will refuse (C36). `Err` answers 503.
+    ///
+    /// Ending the grant is permanent: re-activating the version later does not
+    /// revive it, and the client consents again. Deactivation is a kill switch,
+    /// not a pause. There is no default, so an implementation cannot skip the check.
     #[allow(async_fn_in_trait)]
-    async fn profile_active(&self, _profile: &str, _version: u32) -> Result<bool, ()> {
-        Ok(true)
-    }
+    async fn profile_active(&self, profile: &str, version: u32) -> Result<bool, ()>;
 }
 
 #[derive(Debug)]

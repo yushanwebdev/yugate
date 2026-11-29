@@ -62,8 +62,8 @@ impl Refresher for ConnRefresher<'_> {
         Delay::from(std::time::Duration::from_millis(ms)).await;
     }
 
-    async fn flag_reauth(&self) {
-        let _ = self.env.mark_needs_reauth(self.id).await;
+    async fn flag_reauth(&self, client_rejected: bool) {
+        let _ = self.env.mark_needs_reauth(self.id, client_rejected).await;
     }
 }
 

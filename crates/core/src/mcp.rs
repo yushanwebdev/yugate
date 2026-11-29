@@ -461,8 +461,10 @@ async fn modern<E: McpEnv>(env: &E, ctx: &Ctx<'_>, p: &Principal, meta_version: 
 }
 
 async fn legacy<E: McpEnv>(env: &E, ctx: &Ctx<'_>, p: &Principal) -> Response {
-    // Headers a legacy client sends are checked when present (C28, T13). `initialize`
-    // is exempt from the version check: the version is not agreed until it answers.
+    // `MCP-Protocol-Version` and `Mcp-Method` are checked when a legacy client sends them
+    // (C28, T13). `Mcp-Name` and `Mcp-Param-*` are not compared on this path: they exist
+    // only in the modern era, and policy always reads the body, never the headers.
+    // `initialize` is exempt from the version check: the version is not agreed until it answers.
     if ctx.rpc.method != "initialize"
         && let Some(hv) = ctx.req.header("mcp-protocol-version")
         && !LEGACY.contains(&hv)
