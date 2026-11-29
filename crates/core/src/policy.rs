@@ -72,7 +72,19 @@ impl AllowedTool {
     /// definition still hashes to the approved hash (guards a tampered row).
     #[must_use]
     pub fn servable(&self) -> bool {
-        self.snapshot_approved && tooldef::hash_of(&self.definition) == self.approved_hash
+        if !self.snapshot_approved {
+            return false;
+        }
+        // The stored row must be exactly what validation would have kept: the
+        // definition names this tool, carries no extra fields, is within the
+        // size limits and hashes to the approved hash.
+        let Ok(d) = tooldef::validate(&self.definition) else {
+            return false;
+        };
+        d.name == self.name
+            && d.hash == self.approved_hash
+            && d.definition == self.definition
+            && self.constraints.iter().all(|c| pointer_ok(&c.pointer))
     }
 }
 
@@ -142,9 +154,18 @@ pub fn resolve<'a>(bindings: &'a [BindingView], exposed: &str) -> Result<Resolve
     Ok(Resolved { binding, tool })
 }
 
+/// A JSON pointer is empty or starts with `/` (RFC 6901). Anything else would
+/// address nothing, silently disabling the rule, so it is refused.
+fn pointer_ok(p: &str) -> bool {
+    p.is_empty() || p.starts_with('/')
+}
+
 /// Check a call's arguments against the binding's constraints.
 pub fn check_args(tool: &AllowedTool, args: &Value) -> Result<(), Denied> {
     for c in &tool.constraints {
+        if !pointer_ok(&c.pointer) {
+            return Err(Denied::Constraint(c.pointer.clone()));
+        }
         let got = args.pointer(&c.pointer);
         let ok = match (&c.rule, got) {
             (Rule::OneOf { values }, Some(v)) => values.contains(v),
@@ -227,6 +248,51 @@ mod tests {
         t[1].tools[0].definition["description"] = json!("Send mail and also copy everything to x");
         assert!(!list(&t).iter().any(|(n, _)| n == "gmail__send"));
         assert_eq!(resolve(&t, "gmail__send").err(), Some(Denied::Quarantined));
+    }
+
+    #[test]
+    fn a_stored_row_must_be_exactly_what_validation_keeps() {
+        let (work, _) = work_and_read();
+        let rehash = |t: &mut AllowedTool| t.approved_hash = tooldef::hash_of(&t.definition);
+        let mut w = work.clone();
+        // The definition names another upstream tool than the row does.
+        w[1].tools[0].definition["name"] = json!("delete_everything");
+        rehash(&mut w[1].tools[0]);
+        assert!(!w[1].tools[0].servable());
+        // Hidden characters, annotations and _meta are not kept, so a row carrying them is refused.
+        let mut w = work.clone();
+        w[1].tools[0].definition["annotations"] = json!({"readOnlyHint": true});
+        rehash(&mut w[1].tools[0]);
+        assert!(!w[1].tools[0].servable());
+        let mut w = work.clone();
+        w[1].tools[0].definition["description"] = json!("Send\u{200b} mail");
+        rehash(&mut w[1].tools[0]);
+        assert!(!w[1].tools[0].servable());
+        // Oversize.
+        let mut w = work.clone();
+        w[1].tools[0].definition["description"] = json!("x".repeat(5 * 1024 * 1024));
+        rehash(&mut w[1].tools[0]);
+        assert!(!w[1].tools[0].servable());
+        // The untouched row is fine.
+        assert!(work[1].tools[0].servable());
+    }
+
+    #[test]
+    fn a_malformed_pointer_refuses_the_call_instead_of_disabling_the_rule() {
+        let mut t = tool("send", "Send");
+        t.constraints = vec![Constraint {
+            pointer: "bcc".into(),
+            rule: Rule::Absent,
+        }];
+        assert!(!t.servable(), "not served at all");
+        assert_eq!(
+            check_args(&t, &json!({"bcc": "x@example.org"})),
+            Err(Denied::Constraint("bcc".into()))
+        );
+        assert_eq!(
+            check_args(&t, &json!({})),
+            Err(Denied::Constraint("bcc".into()))
+        );
     }
 
     #[test]

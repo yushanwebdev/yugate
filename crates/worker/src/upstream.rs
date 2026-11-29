@@ -22,6 +22,21 @@ pub async fn call_tool(url: &str, tool: &str, arguments: &Value) -> Result<Value
     }
 }
 
+/// True once the buffered events hold the response to request 1.
+fn sse_has_response(raw: &[u8]) -> bool {
+    let end = raw.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
+    let Ok(text) = std::str::from_utf8(&raw[..end]) else {
+        return false;
+    };
+    text.lines()
+        .filter_map(|l| l.strip_prefix("data:"))
+        .filter_map(|d| serde_json::from_str::<Value>(d.trim()).ok())
+        .any(|v| {
+            v.get("id") == Some(&json!(1))
+                && (v.get("result").is_some() || v.get("error").is_some())
+        })
+}
+
 async fn call_inner(url: &str, tool: &str, arguments: &Value) -> Result<Value, UpstreamError> {
     let body = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
         "params": {"name": tool, "arguments": arguments}});
@@ -62,6 +77,10 @@ async fn call_inner(url: &str, tool: &str, arguments: &Value) -> Result<Value, U
             return Err(UpstreamError::TooLarge);
         }
         raw.extend_from_slice(&chunk);
+        // A server may keep the stream open after answering: stop at the response.
+        if sse && chunk.contains(&b'\n') && sse_has_response(&raw) {
+            break;
+        }
     }
     let text = String::from_utf8(raw).map_err(|_| UpstreamError::Protocol)?;
     let doc: Value = if sse {

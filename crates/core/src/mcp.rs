@@ -621,7 +621,7 @@ async fn tools_call<E: McpEnv>(env: &E, ctx: &Ctx<'_>, p: &Principal) -> Respons
             client_id: p.client_id.clone(),
             profile: p.profile.clone(),
             profile_version: p.profile_version,
-            tool: name.to_owned(),
+            tool: audit::bounded_name(name),
             connection_id: binding.map(|b| b.connection_id.clone()),
             args_bytes,
             args_digest: args_digest.clone(),

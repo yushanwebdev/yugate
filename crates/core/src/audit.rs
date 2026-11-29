@@ -49,6 +49,17 @@ pub struct AuditRecord {
     pub result_digest: Option<String>,
 }
 
+/// A caller-supplied tool name, cut to a length the audit table can hold.
+#[must_use]
+pub fn bounded_name(name: &str) -> String {
+    const MAX: usize = 128;
+    let mut end = name.len().min(MAX);
+    while !name.is_char_boundary(end) {
+        end -= 1;
+    }
+    name[..end].to_owned()
+}
+
 /// Size and digest of a JSON value in canonical form.
 #[must_use]
 pub fn digest(v: &Value) -> (usize, String) {

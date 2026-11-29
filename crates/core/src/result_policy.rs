@@ -49,78 +49,175 @@ fn clean(s: &str) -> String {
         .collect()
 }
 
-/// Make links inert: `[t](u)` becomes `t (u')`, `![a](u)` becomes
-/// `[image removed: a]`, and URL schemes become `hxxp`/`hxxps`.
+/// How far a link's text or destination may extend. Bounds the work per `[`.
+const LINK_WINDOW: usize = 1024;
+
+/// Make links inert, in one pass over the text:
+/// - `[t](u)` becomes `t (u')` and `![a](u)` becomes `[image removed: a]`;
+/// - any `](` or `]:` that is left (nested, reference-style or unparseable
+///   links) is split so no markdown link or definition can form;
+/// - `http(s)://` becomes `hxxp(s)://`, any other `://` is bracketed, `www.`
+///   is broken so bare hosts do not auto-link;
+/// - `<` that opens a tag, comment or autolink is escaped.
 #[must_use]
 pub fn defang(s: &str) -> String {
-    let bytes: Vec<char> = s.chars().collect();
-    let mut out = String::with_capacity(s.len());
+    let chars: Vec<char> = s.chars().collect();
+    let mut out = String::with_capacity(s.len() + 16);
     let mut i = 0;
-    while i < bytes.len() {
-        let image = bytes[i] == '!' && bytes.get(i + 1) == Some(&'[');
-        if bytes[i] == '[' || image {
-            let start = if image { i + 1 } else { i };
-            if let Some(close) = find(&bytes, start + 1, ']')
-                && bytes.get(close + 1) == Some(&'(')
-                && let Some(end) = find(&bytes, close + 2, ')')
-            {
-                let text: String = bytes[start + 1..close].iter().collect();
-                let url: String = bytes[close + 2..end].iter().collect();
-                if image {
+    while i < chars.len() {
+        let c = chars[i];
+        let next = chars.get(i + 1).copied();
+        match c {
+            '!' if next == Some('[') => {
+                if let Some((text, _, end)) = inline_link(&chars, i + 1) {
                     out.push_str(&format!("[image removed: {}]", text.trim()));
+                    i = end;
                 } else {
-                    out.push_str(&format!("{text} ({})", defang_url(&url)));
+                    out.push_str("image: ");
+                    i += 1;
                 }
-                i = end + 1;
                 continue;
             }
+            '[' => {
+                if let Some((text, url, end)) = inline_link(&chars, i) {
+                    out.push_str(&format!("{text} ({})", url.trim()));
+                    i = end;
+                    continue;
+                }
+                out.push('[');
+            }
+            ']' if matches!(next, Some('(' | ':')) => out.push_str("] "),
+            '<' if next.is_some_and(|n| n.is_ascii_alphabetic() || n == '/' || n == '!') => {
+                out.push_str("&lt;");
+            }
+            c => out.push(c),
         }
-        out.push(bytes[i]);
         i += 1;
     }
     defang_urls(&out)
 }
 
-fn find(chars: &[char], from: usize, c: char) -> Option<usize> {
-    (from..chars.len()).find(|&i| chars[i] == c)
-}
-
-fn defang_url(u: &str) -> String {
-    let t = u.trim();
-    let lower = t.to_ascii_lowercase();
-    for (from, to) in [("https://", "hxxps://"), ("http://", "hxxp://")] {
-        if lower.starts_with(from) {
-            return format!("{to}{}", &t[from.len()..]);
+/// `[text](url)` starting at `open`. The text has no `[`; the destination has
+/// no `(`, `[` or newline. Returns the text, the destination and the index after `)`.
+fn inline_link(chars: &[char], open: usize) -> Option<(String, String, usize)> {
+    let mut close = None;
+    for (n, &c) in chars.iter().enumerate().skip(open + 1).take(LINK_WINDOW) {
+        match c {
+            '[' => return None,
+            ']' => {
+                close = Some(n);
+                break;
+            }
+            _ => {}
         }
     }
-    t.to_owned()
+    let close = close?;
+    if chars.get(close + 1) != Some(&'(') {
+        return None;
+    }
+    let mut end = None;
+    for (n, &c) in chars.iter().enumerate().skip(close + 2).take(LINK_WINDOW) {
+        match c {
+            ')' => {
+                end = Some(n);
+                break;
+            }
+            '(' | '[' | '\n' => return None,
+            _ => {}
+        }
+    }
+    let end = end?;
+    Some((
+        chars[open + 1..close].iter().collect(),
+        chars[close + 2..end].iter().collect(),
+        end + 1,
+    ))
 }
 
+/// Break URL schemes and bare `www.` hosts. One pass; ASCII lowercasing keeps byte offsets.
 fn defang_urls(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut rest = s;
-    loop {
-        let lower = rest.to_ascii_lowercase();
-        let hit = ["https://", "http://"]
-            .iter()
-            .filter_map(|p| lower.find(p).map(|i| (i, *p)))
-            .min_by_key(|(i, _)| *i);
-        match hit {
-            None => {
-                out.push_str(rest);
-                return out;
-            }
-            Some((i, p)) => {
-                out.push_str(&rest[..i]);
-                out.push_str(if p == "https://" {
-                    "hxxps://"
-                } else {
-                    "hxxp://"
-                });
-                rest = &rest[i + p.len()..];
-            }
-        }
+    let lower = s.to_ascii_lowercase();
+    let mut out = String::with_capacity(s.len() + 8);
+    let mut i = 0;
+    while i < s.len() {
+        let rest = &lower[i..];
+        let (skip, repl) = if rest.starts_with("https://") {
+            (8, "hxxps://")
+        } else if rest.starts_with("http://") {
+            (7, "hxxp://")
+        } else if rest.starts_with("://") {
+            (3, "[://]")
+        } else if rest.starts_with("www.") {
+            (4, "www[.]")
+        } else {
+            let ch = s[i..].chars().next().unwrap_or(' ');
+            out.push(ch);
+            i += ch.len_utf8();
+            continue;
+        };
+        out.push_str(repl);
+        i += skip;
     }
+    out
+}
+
+/// Clean, then cut to the budget, then defang, then cut again (defanging can grow text).
+fn text_block(raw: &str, policy: &ResultPolicy, budget: usize) -> (String, bool) {
+    let (t, cut1) = truncate(&clean(raw), budget);
+    let t = if policy.defang { defang(&t) } else { t };
+    let (t, cut2) = truncate(&t, budget);
+    (t, cut1 || cut2)
+}
+
+/// Clean every string in a JSON value (and defang it when the policy says so).
+/// `None` when the value is nested too deep or has too many nodes.
+fn scrub(v: &Value, policy: &ResultPolicy, depth: usize, nodes: &mut usize) -> Option<Value> {
+    *nodes += 1;
+    if depth > 16 || *nodes > 4096 {
+        return None;
+    }
+    Some(match v {
+        Value::String(s) => {
+            let t = clean(s);
+            Value::String(if policy.defang { defang(&t) } else { t })
+        }
+        Value::Array(a) => Value::Array(
+            a.iter()
+                .map(|x| scrub(x, policy, depth + 1, nodes))
+                .collect::<Option<_>>()?,
+        ),
+        Value::Object(o) => Value::Object(
+            o.iter()
+                .map(|(k, x)| Some((clean(k), scrub(x, policy, depth + 1, nodes)?)))
+                .collect::<Option<_>>()?,
+        ),
+        other => other.clone(),
+    })
+}
+
+fn media_type_ok(ty: &str, m: &str) -> bool {
+    m.len() < 100
+        && m.strip_prefix(ty)
+            .and_then(|r| r.strip_prefix('/'))
+            .is_some_and(|sub| {
+                !sub.is_empty()
+                    && sub
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'+' | b'-'))
+            })
+}
+
+fn base64_ok(d: &str) -> bool {
+    d.bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=' | b'-' | b'_'))
+}
+
+/// A URI the gateway will pass on: no control, invisible or whitespace characters.
+fn uri_ok(u: &str) -> bool {
+    u.len() <= 2048
+        && !u
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || is_invisible(c))
 }
 
 fn truncate(s: &str, max: usize) -> (String, bool) {
@@ -177,11 +274,7 @@ pub fn apply(policy: &ResultPolicy, upstream: &Value, modern: bool) -> Option<Va
         match ty {
             "text" => {
                 let raw = b.get("text").and_then(Value::as_str).unwrap_or("");
-                let mut t = clean(raw);
-                if policy.defang {
-                    t = defang(&t);
-                }
-                let (t, cut) = truncate(&t, text_budget);
+                let (t, cut) = text_block(raw, policy, text_budget);
                 text_budget -= t.len();
                 truncated |= cut;
                 content.push(json!({"type": "text", "text": t}));
@@ -196,9 +289,7 @@ pub fn apply(policy: &ResultPolicy, upstream: &Value, modern: bool) -> Option<Va
                 let mime = b.get("mimeType").and_then(Value::as_str);
                 match (allowed, data, mime) {
                     (true, Some(d), Some(m))
-                        if d.len() <= MAX_MEDIA_BYTES
-                            && m.len() < 100
-                            && !m.contains(['\n', '\r', ' ']) =>
+                        if d.len() <= MAX_MEDIA_BYTES && base64_ok(d) && media_type_ok(ty, m) =>
                     {
                         content.push(json!({"type": ty, "data": d, "mimeType": m}));
                     }
@@ -209,7 +300,7 @@ pub fn apply(policy: &ResultPolicy, upstream: &Value, modern: bool) -> Option<Va
                 let uri = b
                     .get("uri")
                     .and_then(Value::as_str)
-                    .filter(|u| u.starts_with("https://") && u.len() <= 2048);
+                    .filter(|u| u.starts_with("https://") && uri_ok(u));
                 match (policy.allow_resource_links, uri) {
                     (true, Some(u)) => {
                         let mut l = json!({"type": "resource_link", "uri": u});
@@ -225,16 +316,15 @@ pub fn apply(policy: &ResultPolicy, upstream: &Value, modern: bool) -> Option<Va
                 // Only text resources, reduced to uri, mime type and text.
                 let r = b.get("resource");
                 let text = r.and_then(|r| r.get("text")).and_then(Value::as_str);
-                let uri = r.and_then(|r| r.get("uri")).and_then(Value::as_str);
+                let uri = r
+                    .and_then(|r| r.get("uri"))
+                    .and_then(Value::as_str)
+                    .filter(|u| uri_ok(u));
                 if let (Some(text), Some(uri)) = (text, uri) {
-                    let mut t = clean(text);
-                    if policy.defang {
-                        t = defang(&t);
-                    }
-                    let (t, cut) = truncate(&t, text_budget);
+                    let (t, cut) = text_block(text, policy, text_budget);
                     text_budget -= t.len();
                     truncated |= cut;
-                    content.push(json!({"type": "resource", "resource": {"uri": truncate(&clean(uri), 2048).0, "text": t}}));
+                    content.push(json!({"type": "resource", "resource": {"uri": uri, "text": t}}));
                 } else {
                     removed += 1;
                 }
@@ -259,8 +349,9 @@ pub fn apply(policy: &ResultPolicy, upstream: &Value, modern: bool) -> Option<Va
     if policy.allow_structured_content
         && let Some(s) = o.get("structuredContent").filter(|s| s.is_object())
         && s.to_string().len() <= policy.max_text_bytes
+        && let Some(clean_value) = scrub(s, policy, 0, &mut 0)
     {
-        out["structuredContent"] = s.clone();
+        out["structuredContent"] = clean_value;
     }
     if o.get("isError").and_then(Value::as_bool) == Some(true) {
         out["isError"] = json!(true);
@@ -414,8 +505,100 @@ mod tests {
             defang("HTTP://UP.example HTTPS://Up.example"),
             "hxxp://UP.example hxxps://Up.example"
         );
-        assert_eq!(defang("[unclosed](https://x"), "[unclosed](hxxps://x");
+        assert_eq!(defang("[unclosed](https://x"), "[unclosed] (hxxps://x");
         assert_eq!(defang(""), "");
+    }
+
+    #[test]
+    fn defang_closes_the_known_bypasses() {
+        for evil in [
+            "[a [b](x)](//evil.example/p)",
+            "![img][ref]\n\n[ref]: https://evil.example/i.png",
+            "[a][r]\n[r]: //evil.example/x",
+            "[a](ftp://evil.example/x)",
+            "see www.evil.example/x now",
+            "<img src=\"//evil.example/i.png\">",
+            "<https://evil.example/x>",
+            "[a](<//evil.example>)",
+        ] {
+            let t = defang(evil);
+            assert!(!t.contains("]("), "{evil} -> {t}");
+            assert!(!t.contains("]:"), "{evil} -> {t}");
+            assert!(!t.to_lowercase().contains("http"), "{evil} -> {t}");
+            assert!(!t.contains("ftp://"), "{evil} -> {t}");
+            assert!(!t.contains("www."), "{evil} -> {t}");
+            assert!(!t.contains("<img") && !t.contains("<h"), "{evil} -> {t}");
+        }
+    }
+
+    #[test]
+    fn defang_is_linear_on_hostile_input() {
+        let start = std::time::Instant::now();
+        for s in [
+            "[".repeat(1_000_000),
+            "http://".repeat(150_000),
+            "[a](".repeat(250_000),
+            "![".repeat(500_000),
+            "[a]".repeat(300_000),
+            "<a".repeat(500_000),
+        ] {
+            let _ = defang(&s);
+        }
+        let r = apply(
+            &ResultPolicy {
+                max_text_bytes: HARD_MAX_BYTES,
+                ..ResultPolicy::default()
+            },
+            &json!({"content":[{"type":"text","text":"[".repeat(900_000)}]}),
+            true,
+        );
+        assert!(r.is_some());
+        // Debug builds are slow; the quadratic version took minutes even in release.
+        assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
+    }
+
+    #[test]
+    fn media_and_uris_are_validated_when_allowed() {
+        let allow = ResultPolicy {
+            allow_images: true,
+            allow_resource_links: true,
+            allow_embedded_resources: true,
+            allow_structured_content: true,
+            ..ResultPolicy::default()
+        };
+        let up = json!({"content":[
+            {"type":"image","data":"AA AA","mimeType":"image/png"},
+            {"type":"image","data":"AAAA","mimeType":"text/html"},
+            {"type":"image","data":"AAAA","mimeType":"image/png\r\nX: y"},
+            {"type":"image","data":"AAAA","mimeType":"image/png"},
+            {"type":"resource_link","uri":"https://ok.example/a b","name":"n"},
+            {"type":"resource_link","uri":"https://ok.example/a\u{200b}b","name":"n"},
+            {"type":"resource","resource":{"uri":"https://ok.example/a\nb","text":"t"}},
+            {"type":"resource","resource":{"uri":"https://ok.example/ok","text":"t"}}],
+            "structuredContent":{"k":"see [x](https://evil.example/y) \u{200b}ok","n":[1,{"deep":"https://e.example"}]}});
+        let r = apply(&allow, &up, true).unwrap();
+        let kinds: Vec<_> = r["content"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|b| b["type"].as_str().unwrap())
+            .collect();
+        assert_eq!(kinds, ["image", "resource", "text"], "{r}");
+        let s = r["structuredContent"].to_string();
+        assert!(!s.contains("https://") && !s.contains("]("), "{s}");
+        assert!(!s.contains('\u{200b}'));
+        // Too deep or too wide structured content is dropped rather than relayed raw.
+        let mut deep = json!("x");
+        for _ in 0..40 {
+            deep = json!({"a": deep});
+        }
+        let r = apply(
+            &allow,
+            &json!({"content":[],"structuredContent":deep}),
+            true,
+        )
+        .unwrap();
+        assert!(r.get("structuredContent").is_none());
     }
 
     proptest! {
