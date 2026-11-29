@@ -127,6 +127,13 @@ async function t(name, fn) {
 }
 
 // ---------------------------------------------------------------- tests
+await t('responses carry exactly one Content-Type', async () => {
+  const r = await fetch(`${ORIGIN}/.well-known/oauth-authorization-server`);
+  assert.equal(r.headers.get('content-type'), 'application/json');
+  const e = await token({ grant_type: 'refresh_token', refresh_token: 'x', client_id: CLIENT });
+  assert.equal(e.headers.get('content-type'), 'application/json');
+});
+
 await t('metadata documents', async () => {
   const pr = await (await fetch(`${ORIGIN}/.well-known/oauth-protected-resource/mcp`)).json();
   assert.equal(pr.resource, `${ORIGIN}/mcp`);

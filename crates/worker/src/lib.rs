@@ -23,7 +23,7 @@ mod webcrypto;
 #[cfg(target_arch = "wasm32")]
 mod entry {
     use futures::StreamExt;
-    use worker::{Context, Env, Request, Response, Result, event};
+    use worker::{Context, Env, Request, Response, ResponseBody, Result, event};
     use yugate_core::{
         as_server,
         routes::{HostKind, Method, Resolution, RouteId, resolve},
@@ -108,7 +108,11 @@ mod entry {
                 body: &body,
             };
             if let Some(r) = as_server::handle(&wenv, &creq).await {
-                let mut resp = Response::from_bytes(r.body)?.with_status(r.status);
+                // `from_body`, not `from_bytes`: the latter adds its own
+                // `Content-Type: application/octet-stream`, which would be joined
+                // with the one the core sets.
+                let mut resp =
+                    Response::from_body(ResponseBody::Body(r.body))?.with_status(r.status);
                 for (k, v) in &r.headers {
                     resp.headers_mut().append(k, v)?;
                 }
