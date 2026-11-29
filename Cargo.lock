@@ -2091,6 +2091,7 @@ dependencies = [
 name = "yugate-worker"
 version = "0.0.0"
 dependencies = [
+ "aes-gcm",
  "futures",
  "serde",
  "serde_json",

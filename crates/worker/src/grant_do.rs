@@ -27,11 +27,14 @@ enum Op {
         expected: Option<u64>,
         value: String,
     },
+    /// Remove everything (a deleted connection's credentials).
+    Wipe,
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Out {
+    Wiped,
     Row { version: u64, value: String },
     Missing,
     Written { version: u64 },
@@ -74,6 +77,10 @@ impl DurableObject for Grant {
                     },
                     None => Out::Missing,
                 }
+            }
+            Op::Wipe => {
+                sql.exec("DELETE FROM kv", None)?;
+                Out::Wiped
             }
             Op::Cas {
                 key,
@@ -166,8 +173,25 @@ impl CasStore for DoStore {
     }
 }
 
+impl DoStore {
+    /// Delete every record in this object.
+    pub async fn wipe(&self) -> Result<()> {
+        self.call(&Op::Wipe).await.map(|_| ())
+    }
+}
+
 pub struct DoGrants {
     pub ns: ObjectNamespace,
+}
+
+impl DoGrants {
+    /// A connection's credential store: the same kind of object, named apart from grants.
+    pub fn for_connection(&self, connection_id: &str) -> DoStore {
+        DoStore {
+            ns: self.ns.clone(),
+            name: format!("conn:{connection_id}"),
+        }
+    }
 }
 
 impl GrantStores for DoGrants {

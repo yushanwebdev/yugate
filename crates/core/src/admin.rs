@@ -38,6 +38,13 @@ pub struct Identity {
     pub session: String,
 }
 
+/// A short fingerprint of an Access assertion, used as the session identity (C42).
+#[must_use]
+pub fn session_fingerprint(jwt: &str) -> String {
+    use sha2::{Digest, Sha256};
+    crate::b64::encode(&Sha256::digest(jwt.as_bytes())[..12])
+}
+
 #[derive(Debug, Clone)]
 pub struct AdminConfig {
     /// `https://<admin host>`

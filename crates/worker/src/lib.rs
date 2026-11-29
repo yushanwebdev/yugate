@@ -10,6 +10,10 @@ pub mod dispatch;
 #[cfg(target_arch = "wasm32")]
 mod access;
 #[cfg(target_arch = "wasm32")]
+mod admin_env;
+#[cfg(target_arch = "wasm32")]
+mod aead;
+#[cfg(target_arch = "wasm32")]
 mod d1_kv;
 #[cfg(target_arch = "wasm32")]
 mod env;
@@ -64,8 +68,14 @@ mod entry {
         let method = req.method().to_string();
 
         // Unknown paths and wrong methods never load configuration or read a body.
-        let route = match resolve(HostKind::Gateway, Method::parse(&method), url.path()) {
-            Resolution::Route(r) if cfg.classify(&host) == Some(HostKind::Gateway) => Some(r),
+        let kind = cfg.classify(&host);
+        let route = match (kind, resolve(kind.unwrap_or(HostKind::Gateway), Method::parse(&method), url.path())) {
+            (Some(HostKind::Gateway), Resolution::Route(r)) => Some(r),
+            (Some(HostKind::Admin), Resolution::Route(r))
+                if matches!(r.id, RouteId::AdminApi | RouteId::UpstreamCallback) =>
+            {
+                Some(r)
+            }
             _ => None,
         };
         if let Some(route) = route {
@@ -120,6 +130,8 @@ mod entry {
             };
             let handled = if route.id == RouteId::McpPost || route.id == RouteId::McpGetOrDelete {
                 Some(yugate_core::mcp::handle(&wenv, &creq).await)
+            } else if matches!(route.id, RouteId::AdminApi | RouteId::UpstreamCallback) {
+                yugate_core::admin::handle(&wenv, &creq).await
             } else {
                 as_server::handle(&wenv, &creq).await
             };

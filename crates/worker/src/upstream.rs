@@ -1,102 +1,111 @@
-//! A minimal outbound MCP client for `tools/call` (E14, M3 scope).
-//!
-//! Streamable HTTP, JSON or a single SSE event back, a streamed byte cap, a
-//! deadline, and no redirects. Era probing, per-connection credentials and the
-//! SSRF policy for creating connections arrive with M4; this milestone talks to
-//! connections that need no credential.
+//! The upstream MCP transport (E14): one POST to the connection's endpoint
+//! through the outbound wrapper (redirects refused, byte cap, deadline), with
+//! the credential refresh glue the core's token manager needs.
 
-use futures::{FutureExt, StreamExt, future::Either, pin_mut};
-use serde_json::{Value, json};
-use worker::{Delay, Fetch, Headers, Method, Request, RequestInit, RequestRedirect};
-use yugate_core::{mcp::UpstreamError, result_policy::HARD_MAX_BYTES};
+use serde_json::Value;
+use worker::{Delay, Method};
+use yugate_core::{
+    result_policy::HARD_MAX_BYTES,
+    upstream_creds::Refresher,
+    upstream_mcp::{HttpResp, SendError, Transport},
+    upstream_oauth::FormRequest,
+};
+
+use crate::{
+    env::WorkerEnv,
+    outbound::{self, Failure},
+};
 
 const DEADLINE_MS: u64 = 10_000;
 
-pub async fn call_tool(url: &str, tool: &str, arguments: &Value) -> Result<Value, UpstreamError> {
-    let work = call_inner(url, tool, arguments).fuse();
-    let timer = Delay::from(std::time::Duration::from_millis(DEADLINE_MS)).fuse();
-    pin_mut!(work, timer);
-    match futures::future::select(work, timer).await {
-        Either::Left((r, _)) => r,
-        Either::Right(_) => Err(UpstreamError::Timeout),
-    }
+pub struct WorkerTransport {
+    /// Already through the URL policy (and the test rewrite).
+    pub url: String,
 }
 
-/// True once the buffered events hold the response to request 1.
-fn sse_has_response(raw: &[u8]) -> bool {
-    let end = raw.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
-    let Ok(text) = std::str::from_utf8(&raw[..end]) else {
-        return false;
-    };
-    text.lines()
-        .filter_map(|l| l.strip_prefix("data:"))
-        .filter_map(|d| serde_json::from_str::<Value>(d.trim()).ok())
-        .any(|v| {
-            v.get("id") == Some(&json!(1))
-                && (v.get("result").is_some() || v.get("error").is_some())
-        })
-}
-
-async fn call_inner(url: &str, tool: &str, arguments: &Value) -> Result<Value, UpstreamError> {
-    let body = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-        "params": {"name": tool, "arguments": arguments}});
-    let headers = Headers::new();
-    for (k, v) in [
-        ("Content-Type", "application/json"),
-        ("Accept", "application/json, text/event-stream"),
-        ("MCP-Protocol-Version", "2025-11-25"),
-    ] {
-        headers.set(k, v).map_err(|_| UpstreamError::Unavailable)?;
-    }
-    let mut init = RequestInit::new();
-    init.with_method(Method::Post)
-        .with_redirect(RequestRedirect::Manual)
-        .with_headers(headers)
-        .with_body(Some(body.to_string().into()));
-    let req = Request::new_with_init(url, &init).map_err(|_| UpstreamError::Unavailable)?;
-    let mut resp = Fetch::Request(req)
-        .send()
+impl Transport for WorkerTransport {
+    async fn post(&self, headers: &[(String, String)], body: &Value) -> Result<HttpResp, SendError> {
+        outbound::send(
+            Method::Post,
+            &self.url,
+            headers,
+            Some(body.to_string()),
+            HARD_MAX_BYTES,
+            DEADLINE_MS,
+        )
         .await
-        .map_err(|_| UpstreamError::Unavailable)?;
-    match resp.status_code() {
-        200..=299 => {}
-        401 | 403 => return Err(UpstreamError::NeedsReauth),
-        _ => return Err(UpstreamError::Unavailable),
-    }
-    let sse = resp
-        .headers()
-        .get("content-type")
-        .ok()
-        .flatten()
-        .is_some_and(|c| c.starts_with("text/event-stream"));
-    let mut stream = resp.stream().map_err(|_| UpstreamError::Unavailable)?;
-    let mut raw = Vec::new();
-    while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(|_| UpstreamError::Unavailable)?;
-        if raw.len() + chunk.len() > HARD_MAX_BYTES {
-            return Err(UpstreamError::TooLarge);
-        }
-        raw.extend_from_slice(&chunk);
-        // A server may keep the stream open after answering: stop at the response.
-        if sse && chunk.contains(&b'\n') && sse_has_response(&raw) {
-            break;
-        }
-    }
-    let text = String::from_utf8(raw).map_err(|_| UpstreamError::Protocol)?;
-    let doc: Value = if sse {
-        text.lines()
-            .filter_map(|l| l.strip_prefix("data:"))
-            .filter_map(|d| serde_json::from_str::<Value>(d.trim()).ok())
-            .find(|v| {
-                v.get("id") == Some(&json!(1))
-                    && (v.get("result").is_some() || v.get("error").is_some())
-            })
-            .ok_or(UpstreamError::Protocol)?
-    } else {
-        serde_json::from_str(&text).map_err(|_| UpstreamError::Protocol)?
-    };
-    match doc.get("result") {
-        Some(r) if doc.get("error").is_none() => Ok(r.clone()),
-        _ => Err(UpstreamError::Protocol),
+        .map(|s| s.resp)
+        .map_err(|f| match f {
+            Failure::Timeout => SendError::Timeout,
+            Failure::TooLarge => SendError::TooLarge,
+            Failure::Policy | Failure::Network => SendError::Unavailable,
+        })
     }
 }
+
+/// Token refreshes for one connection.
+pub struct ConnRefresher<'a> {
+    pub env: &'a WorkerEnv,
+    pub id: &'a str,
+}
+
+impl Refresher for ConnRefresher<'_> {
+    async fn post_form(&self, req: &FormRequest) -> Result<(u16, Vec<u8>), ()> {
+        self.env.outbound.post_form(req).await
+    }
+
+    async fn sleep_ms(&self, ms: u64) {
+        Delay::from(std::time::Duration::from_millis(ms)).await;
+    }
+
+    async fn flag_reauth(&self) {
+        let _ = self.env.mark_needs_reauth(self.id).await;
+    }
+}
+
+/// Build a client for one connection (transport to its pinned endpoint,
+/// sealed credentials, single-flight refresh) and evaluate `$body` with it.
+/// A macro because the client borrows several locals built here. Must be used
+/// in a function returning `Result<_, UpstreamError>`.
+macro_rules! with_client {
+    ($env:expr, $conn:expr, |$client:ident| $body:expr) => {{
+        let env: &$crate::env::WorkerEnv = $env;
+        let conn: &::yugate_core::connection::Connection = $conn;
+        let keys = env
+            .seal_keys
+            .as_ref()
+            .ok_or(::yugate_core::mcp::UpstreamError::Unavailable)?;
+        let url = env
+            .outbound
+            .target(&conn.url)
+            .map_err(|_| ::yugate_core::mcp::UpstreamError::Unavailable)?;
+        let store = env.grants.for_connection(&conn.id);
+        let refresher = $crate::upstream::ConnRefresher { env, id: &conn.id };
+        let pin = if conn.auth == ::yugate_core::connection::Auth::None {
+            None
+        } else {
+            conn.pin.as_ref()
+        };
+        let mgr = ::yugate_core::upstream_creds::TokenManager::new(
+            ::yugate_core::upstream_creds::CredStore {
+                store: &store,
+                sealer: ::yugate_core::envelope::Sealer {
+                    aead: keys,
+                    rng: &env.rng,
+                    active_key: &keys.active,
+                },
+                connection_id: &conn.id,
+            },
+            pin,
+            &env.clock,
+            &refresher,
+        );
+        let transport = $crate::upstream::WorkerTransport { url };
+        let $client = ::yugate_core::upstream_mcp::Client {
+            transport: &transport,
+            creds: &mgr,
+        };
+        $body
+    }};
+}
+pub(crate) use with_client;
