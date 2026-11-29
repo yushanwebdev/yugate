@@ -51,7 +51,7 @@ pub struct Response {
 }
 
 impl Response {
-    fn new(status: u16, body: Vec<u8>) -> Self {
+    pub(crate) fn new(status: u16, body: Vec<u8>) -> Self {
         Self {
             status,
             headers: vec![],
@@ -59,7 +59,7 @@ impl Response {
         }
     }
 
-    fn with(mut self, k: &str, v: &str) -> Self {
+    pub(crate) fn with(mut self, k: &str, v: &str) -> Self {
         self.headers.push((k.to_owned(), v.to_owned()));
         self
     }
@@ -72,7 +72,7 @@ impl Response {
             .map(|(_, v)| v.as_str())
     }
 
-    fn json(status: u16, v: &serde_json::Value) -> Self {
+    pub(crate) fn json(status: u16, v: &serde_json::Value) -> Self {
         Self::new(status, v.to_string().into_bytes())
             .with("Content-Type", "application/json")
             .with("X-Content-Type-Options", "nosniff")
@@ -93,11 +93,11 @@ impl Response {
             .with("Referrer-Policy", "no-referrer")
     }
 
-    fn empty(status: u16) -> Self {
+    pub(crate) fn empty(status: u16) -> Self {
         Self::new(status, vec![]).with("Cache-Control", "no-store")
     }
 
-    fn no_store(self) -> Self {
+    pub(crate) fn no_store(self) -> Self {
         self.with("Cache-Control", "no-store")
             .with("Pragma", "no-cache")
     }
