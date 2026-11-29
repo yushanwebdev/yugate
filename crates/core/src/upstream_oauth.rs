@@ -384,10 +384,12 @@ mod tests {
         let (u, f) = begin(
             p,
             &reg(AuthMethod::None, None),
-            "conn1",
-            "https://admin.example.org/oauth/upstream/callback/conn1",
-            "owner@example.org",
-            "sess",
+            Start {
+                connection_id: "conn1",
+                redirect_uri: "https://admin.example.org/oauth/upstream/callback/conn1",
+                identity: "owner@example.org",
+                session: "sess",
+            },
             &TestRng::seeded(1),
             &clock,
         )
