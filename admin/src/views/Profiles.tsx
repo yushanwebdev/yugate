@@ -4,13 +4,14 @@ import { Badge, Empty, Notice, useAction } from "../ui";
 import type { Connection, ProfileVersion, ToolSnapshot } from "../types";
 import { visible } from "./Tools";
 
+// Keyed by definition hash, not name: two approved versions of one name stay distinct.
 type Pick = { connection: Connection; tools: Record<string, { snap: ToolSnapshot; on: boolean; constraints: string }> };
 
 export default function Profiles() {
   const [profiles, { refetch }] = createResource(() =>
     adminFetch<{ profiles: ProfileVersion[] }>("/api/admin/profiles"),
   );
-  const [conns] = createResource(() => adminFetch<{ connections: Connection[] }>("/api/admin/connections"));
+  const [conns, { refetch: refetchConns }] = createResource(() => adminFetch<{ connections: Connection[] }>("/api/admin/connections"));
   const { busy, error, setError, run } = useAction();
 
   const toggle = async (p: ProfileVersion) => {
@@ -28,13 +29,15 @@ export default function Profiles() {
   const [loaded, setLoaded] = createSignal(false);
 
   const load = async () => {
+    // Labels drive the mix warning, so read them afresh.
+    await refetchConns();
     const list = (conns()?.connections ?? []).filter((c) => c.status !== "pending");
     const out: Pick[] = [];
     for (const c of list) {
       const r = await adminFetch<{ tools: ToolSnapshot[] }>(`/api/admin/connections/${c.id}/tools`);
       const tools: Pick["tools"] = {};
       for (const s of r.tools.filter((s) => s.approved)) {
-        tools[s.name] = { snap: s, on: false, constraints: "" };
+        tools[s.hash] = { snap: s, on: false, constraints: "" };
       }
       out.push({ connection: c, tools });
     }
@@ -129,11 +132,12 @@ export default function Profiles() {
                   {([tn, t]) => (
                     <div>
                       <label>
-                        <input type="checkbox" checked={t.on} onChange={(e) => setTool(ci(), tn, { on: e.currentTarget.checked })} /> {visible(tn)}
+                        <input type="checkbox" checked={t.on} onChange={(e) => setTool(ci(), tn, { on: e.currentTarget.checked })} /> {visible(t.snap.name)}{" "}
+                        <code title="definition hash">{tn.slice(0, 12)}</code>
                       </label>
                       <Show when={t.on}>
                         <input
-                          aria-label={`Constraints for ${tn}`}
+                          aria-label={`Constraints for ${t.snap.name}`}
                           placeholder='Constraints, JSON: [{"pointer":"/account","rule":"one_of","values":["work"]}]'
                           class="full"
                           value={t.constraints}

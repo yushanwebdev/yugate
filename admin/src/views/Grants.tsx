@@ -2,6 +2,7 @@ import { createResource, For, Show } from "solid-js";
 import { adminFetch } from "../api";
 import { ago, Badge, Empty, Notice, useAction } from "../ui";
 import type { Grant } from "../types";
+import { visible } from "./Tools";
 
 export default function Grants() {
   const [data, { refetch }] = createResource(() => adminFetch<{ grants: Grant[] }>("/api/admin/grants"));
@@ -17,7 +18,7 @@ export default function Grants() {
         {(g) => (
           <div class="card">
             <div class="row">
-              <strong class="grow">{g.client_id}</strong>
+              <strong class="grow">{visible(g.client_id)}</strong>
               <Badge tone={g.status === "active" ? "good" : "muted"}>{g.status}</Badge>
               <Show when={g.status === "active"}>
                 <button class="danger" disabled={busy()} onClick={() => revoke(g)}>Revoke</button>

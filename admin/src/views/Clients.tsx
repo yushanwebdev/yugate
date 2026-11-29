@@ -55,8 +55,8 @@ export default function Clients() {
                 {c.approved ? "Withdraw" : "Approve"}
               </button>
             </div>
-            <div class="muted">{c.client_id}</div>
-            <For each={c.redirect_uris}>{(u) => <div class="muted">redirects to {u}</div>}</For>
+            <div class="muted">{visible(c.client_id)}</div>
+            <For each={c.redirect_uris}>{(u) => <div class="muted">redirects to {visible(u)}</div>}</For>
           </div>
         )}
       </For>

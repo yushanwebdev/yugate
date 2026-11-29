@@ -15,7 +15,11 @@ function takeFlash(): { info?: string; error?: string } {
   const q = new URLSearchParams(window.location.search);
   const flash: { info?: string; error?: string } = {};
   if (q.get("connected")) flash.info = "Connected. Use Sync tools to read its tools.";
-  else if (q.get("error")) flash.error = `Authorization failed: ${q.get("error")!.slice(0, 64)}`;
+  else if (q.get("error")) {
+    // Only the gateway's own short codes; anything else is a made-up link.
+    const code = q.get("error")!;
+    flash.error = /^[a-z_]{1,32}$/.test(code) ? `Authorization failed: ${code}` : "Authorization failed.";
+  }
   if (q.has("connected") || q.has("error")) window.history.replaceState(null, "", window.location.pathname);
   return flash;
 }

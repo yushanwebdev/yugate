@@ -45,6 +45,8 @@ mod entry {
     /// A request body larger than this is refused before it is read: every
     /// body the gateway accepts at the authorization and admin endpoints is tiny.
     const MAX_BODY: u64 = 16 * 1024;
+    /// Admin API bodies (profiles are the largest).
+    const MAX_ADMIN_BODY: u64 = 128 * 1024;
     /// `/mcp` takes JSON-RPC requests up to the core's limit.
     const MAX_MCP_BODY: u64 = yugate_core::jsonrpc::MAX_BODY_BYTES as u64;
 
@@ -89,10 +91,11 @@ mod entry {
             _ => None,
         };
         if let Some(route) = route {
-            let max_body = if route.id == RouteId::McpPost {
-                MAX_MCP_BODY
-            } else {
-                MAX_BODY
+            let max_body = match route.id {
+                RouteId::McpPost => MAX_MCP_BODY,
+                // A profile with the most tools and constraints is tens of KiB.
+                RouteId::AdminApi => MAX_ADMIN_BODY,
+                _ => MAX_BODY,
             };
             let declared: u64 = req
                 .headers()
@@ -162,7 +165,7 @@ mod entry {
 
     /// The admin SPA (E15). The shell and its assets are served only after the
     /// same Access check the API uses (C20); the page runs under a CSP that
-    /// allows its own script and style and nothing else (C23).
+    /// allows its own script and style and nothing else (C20).
     async fn serve_app(req: &Request, env: &Env, path: &str) -> Result<Response> {
         use yugate_core::admin::{AppFile, app_file, app_gate};
 

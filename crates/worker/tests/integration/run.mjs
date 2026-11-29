@@ -29,7 +29,10 @@ const b64u = (b) => Buffer.from(b).toString('base64url');
 const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'it-key', alg: 'RS256', use: 'sig' };
 
-function jwt({ email = OWNER, aud = AUD, iss = `https://${TEAM}`, exp = Math.floor(Date.now() / 1000) + 600, extra = {}, key = privateKey, alg = 'RS256' } = {}) {
+// One expiry for the whole run: the upstream callback binds to a hash of the assertion,
+// so a default that ticked each second made that test flaky.
+const RUN_EXP = Math.floor(Date.now() / 1000) + 3600;
+function jwt({ email = OWNER, aud = AUD, iss = `https://${TEAM}`, exp = RUN_EXP, extra = {}, key = privateKey, alg = 'RS256' } = {}) {
   const h = b64u(JSON.stringify({ alg, kid: 'it-key', typ: 'JWT' }));
   const p = b64u(JSON.stringify({ iss, aud: [aud], email, exp, iat: exp - 600, ...extra }));
   const s = createSign('RSA-SHA256').update(`${h}.${p}`).sign(key);
@@ -899,6 +902,14 @@ await t('admin: profiles are created as new versions and bind only approved snap
 });
 
 await t('admin: private data next to an untrusted connection needs both named', async () => {
+  // The work profile already serves notion's tools, so labelling notion private would make a
+  // private-plus-untrusted mix nobody confirmed: refused until that version is off.
+  const refused = await adm('POST', 'connections/c-notion/labels', { private_source: true });
+  assert.equal(refused.status, 409);
+  assert.equal(refused.json().error, 'would_mix_active_profiles');
+  assert.deepEqual(refused.json().profiles, ['work v3']);
+  assert.equal((await adm('GET', 'connections')).json().connections.find((c) => c.id === 'c-notion').private_source, false, 'nothing was written');
+  assert.equal((await adm('POST', 'profiles/work/3/deactivate', {})).status, 200);
   assert.equal((await adm('POST', 'connections/c-notion/labels', { private_source: true })).status, 200);
   const search = (await adm('GET', 'connections/c-notion/tools')).json().tools.find((x) => x.name === 'search' && x.approved);
   const body = (extra = {}) => ({ name: 'mixed', bindings: [{ connection_id: 'c-notion', tools: [{ name: 'search', hash: search.hash }] }], ...extra });
@@ -907,6 +918,7 @@ await t('admin: private data next to an untrusted connection needs both named', 
   assert.equal(r.json().expected, 'notion with notion');
   assert.equal((await adm('POST', 'profiles', body({ confirm_mix: 'notion with notion' }))).status, 201);
   await adm('POST', 'connections/c-notion/labels', { private_source: false });
+  assert.equal((await adm('POST', 'profiles/work/3/activate', {})).status, 200);
 });
 
 await t('admin: deactivating a profile version and revoking a grant stop the bearer at once', async () => {
@@ -1067,6 +1079,9 @@ if (chromium) {
   });
 
   await t('admin app: private data next to an untrusted connection needs both named before a profile can be saved', async () => {
+    // Versions that serve notion are switched off first, or the relabel is (rightly) refused.
+    assert.equal((await adm('POST', 'profiles/work/3/deactivate', {})).status, 200);
+    assert.equal((await adm('POST', 'profiles/mixed/1/deactivate', {})).status, 200);
     await page.goto(`${ADMIN}/admin/connections`);
     await card('notion').getByLabel('Holds private data').check();
     await page.waitForFunction(() => document.querySelector('.card input[type=checkbox]')?.checked);
@@ -1074,7 +1089,7 @@ if (chromium) {
     await page.getByRole('button', { name: 'Choose tools' }).click();
     await page.fill('#pname', 'uimix');
     const notion = page.locator('fieldset', { hasText: 'notion' });
-    await notion.getByLabel('search', { exact: true }).check();
+    await notion.getByRole('checkbox', { name: /^search\b/ }).check();
     const warning = page.getByRole('alert');
     await warning.waitFor();
     assert.match(await warning.textContent(), /notion with notion/);
@@ -1087,7 +1102,9 @@ if (chromium) {
     const made = (await adm('GET', 'profiles')).json().profiles.find((p) => p.name === 'uimix');
     assert.equal(made.version, 1);
     assert.equal(made.bindings[0].tools[0].name, 'search');
-    await adm('POST', 'connections/c-notion/labels', { private_source: false });
+    assert.equal((await adm('POST', 'profiles/uimix/1/deactivate', {})).status, 200);
+    assert.equal((await adm('POST', 'connections/c-notion/labels', { private_source: false })).status, 200);
+    assert.equal((await adm('POST', 'profiles/work/3/activate', {})).status, 200);
   });
 
   await t('admin app: revoking a grant from the grants screen stops its token', async () => {

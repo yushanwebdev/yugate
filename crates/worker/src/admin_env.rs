@@ -551,7 +551,7 @@ impl AdminEnv for WorkerEnv {
             .map_err(|_| ())?;
         let dcr = db
             .prepare(
-                "SELECT key, value FROM kv WHERE key LIKE 'client:dcr-%' ORDER BY key LIMIT 200",
+                "SELECT key, value FROM kv WHERE key LIKE 'client:dcr-%' ORDER BY json_extract(value, '$.approved'), key LIMIT 200",
             )
             .all()
             .await
@@ -621,7 +621,7 @@ impl AdminEnv for WorkerEnv {
         let rows = self
             .kv
             .db
-            .prepare("SELECT id, client_id, profile, version, created_at FROM grants ORDER BY created_at DESC LIMIT 100")
+            .prepare("SELECT id, client_id, profile, version, created_at FROM grants ORDER BY created_at DESC LIMIT 200")
             .all()
             .await
             .map_err(|_| ())?
@@ -634,10 +634,9 @@ impl AdminEnv for WorkerEnv {
             else {
                 continue;
             };
-            let family = grant_ops::get(&self.grants.for_family(&fid))
-                .await
-                .ok()
-                .flatten();
+            // A read error is not "revoked": show it as unknown, never as safe.
+            let read = grant_ops::get(&self.grants.for_family(&fid)).await;
+            let family = read.as_ref().ok().cloned().flatten();
             out.push(GrantView {
                 id: id.to_owned(),
                 client_id: r["client_id"].as_str().unwrap_or_default().to_owned(),
@@ -645,8 +644,9 @@ impl AdminEnv for WorkerEnv {
                 version: u32::try_from(r["version"].as_u64().unwrap_or(0)).unwrap_or(0),
                 created_at: r["created_at"].as_u64().unwrap_or(0),
                 last_used_at: family.as_ref().map_or(0, |f| f.last_used_at.0),
-                status: match &family {
-                    Some(f) if !f.is_revoked() => "active",
+                status: match (&read, &family) {
+                    (Err(_), _) => "unknown",
+                    (_, Some(f)) if !f.is_revoked() => "active",
                     _ => "revoked",
                 }
                 .to_owned(),

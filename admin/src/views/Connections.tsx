@@ -61,7 +61,14 @@ export default function Connections(props: { flash: { info?: string; error?: str
     if (!r) return;
     if (action === "authorize" && typeof r.authorization_url === "string") {
       // Only ever follow an https URL the gateway built from the pinned endpoints.
-      if (r.authorization_url.startsWith("https://")) {
+      let ok = false;
+      try {
+        const u = new URL(r.authorization_url);
+        ok = u.protocol === "https:" && !!c.pin && u.origin === new URL(c.pin.authorization_endpoint).origin;
+      } catch {
+        ok = false;
+      }
+      if (ok) {
         window.location.assign(r.authorization_url);
         return;
       }
@@ -84,9 +91,9 @@ export default function Connections(props: { flash: { info?: string; error?: str
   };
 
   const setLabels = async (c: Connection, body: Record<string, unknown>) => {
-    if (await run(() => adminFetch(`/api/admin/connections/${c.id}/labels`, { method: "POST", body }))) {
-      await refetch();
-    }
+    await run(() => adminFetch(`/api/admin/connections/${c.id}/labels`, { method: "POST", body }));
+    // Success or not, show what the server holds: these labels drive the C3 warning.
+    await refetch();
   };
 
   return (

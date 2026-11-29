@@ -213,7 +213,7 @@ impl AsEnv for WorkerEnv {
         let rows = self
             .kv
             .db
-            .prepare("SELECT name, version, description FROM profiles WHERE active = 1 AND version = (SELECT MAX(p2.version) FROM profiles p2 WHERE p2.name = profiles.name AND p2.active = 1) ORDER BY name")
+            .prepare("SELECT name, version, description FROM profiles WHERE active = 1 AND version = (SELECT MAX(p2.version) FROM profiles p2 WHERE p2.name = profiles.name) ORDER BY name")
             .all()
             .await
             .map_err(|_| ())?

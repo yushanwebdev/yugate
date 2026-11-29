@@ -295,6 +295,38 @@ async fn labels<E: AdminEnv>(env: &E, req: &Request<'_>, id: &str) -> Response {
     if !changed {
         return err(400, "bad_labels");
     }
+    // C3 holds after the fact too: a relabel must not turn an active profile
+    // version into a private-plus-untrusted mix that nobody confirmed. The owner
+    // deactivates those versions first (and confirms the mix in a new one).
+    let (Ok(all), Ok(versions)) = (env.list_connections().await, env.profiles().await) else {
+        return err(503, "unavailable");
+    };
+    let mixed_with = |conns: &[Connection], v: &ProfileVersion| {
+        let used: Vec<&Connection> = conns
+            .iter()
+            .filter(|k| {
+                v.bindings
+                    .iter()
+                    .any(|b| b.connection_id == k.id && !b.tools.is_empty())
+            })
+            .collect();
+        used.iter().any(|k| k.private_source) && used.iter().any(|k| k.trust == Trust::Untrusted)
+    };
+    let relabelled: Vec<Connection> = all
+        .iter()
+        .map(|k| if k.id == c.id { c.clone() } else { k.clone() })
+        .collect();
+    let newly: Vec<String> = versions
+        .iter()
+        .filter(|v| v.active && mixed_with(&relabelled, v) && !mixed_with(&all, v))
+        .map(|v| format!("{} v{}", v.name, v.version))
+        .collect();
+    if !newly.is_empty() {
+        return j(
+            409,
+            &json!({"error": "would_mix_active_profiles", "profiles": newly}),
+        );
+    }
     match env.transition_connection(&c, from).await {
         Ok(true) => j(200, &json!({"ok": true})),
         Ok(false) => err(409, "changed"),
@@ -929,6 +961,43 @@ mod tests {
         let solo = json!({"name": "webonly", "bindings": [{"connection_id": web, "tools": [{"name": "fetch", "hash": b}]}]});
         let (s, v) = post(&env, "/api/admin/profiles", solo);
         assert_eq!((s, v["expected"].as_str()), (409, Some("web with web")));
+    }
+
+    #[test]
+    fn relabelling_cannot_create_an_unconfirmed_mix_in_an_active_profile() {
+        let env = fake();
+        let mail = conn(&env, "mail", Trust::Trusted, true);
+        let web = conn(&env, "web", Trust::Trusted, false);
+        let a = snap(&env, &mail, "read", "Read", true);
+        let b = snap(&env, &web, "fetch", "Fetch", true);
+        let both = json!({"name": "both", "bindings": [
+            {"connection_id": mail, "tools": [{"name": "read", "hash": a}]},
+            {"connection_id": web, "tools": [{"name": "fetch", "hash": b}]}]});
+        assert_eq!(post(&env, "/api/admin/profiles", both).0, 201);
+        let label = format!("/api/admin/connections/{web}/labels");
+        let (s, v) = post(&env, &label, json!({"trust": "untrusted"}));
+        assert_eq!(
+            (s, v["error"].as_str()),
+            (409, Some("would_mix_active_profiles"))
+        );
+        assert_eq!(v["profiles"], json!(["both v1"]));
+        assert_eq!(
+            env.st
+                .borrow()
+                .conns
+                .iter()
+                .find(|c| c.id == web)
+                .unwrap()
+                .trust,
+            Trust::Trusted,
+            "nothing was written"
+        );
+        // With the version switched off, the relabel goes through.
+        assert_eq!(
+            post(&env, "/api/admin/profiles/both/1/deactivate", json!({})).0,
+            200
+        );
+        assert_eq!(post(&env, &label, json!({"trust": "untrusted"})).0, 200);
     }
 
     #[test]

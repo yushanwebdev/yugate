@@ -9,10 +9,13 @@ import type { Connection, ToolSnapshot } from "../types";
 // text, so they are shown only as text nodes in <pre>, with control characters
 // made visible (T21).
 
+// Same set as the server's `is_invisible` plus control characters (client.rs), so
+// what the gateway strips from names, the screen reveals everywhere else.
+const HIDDEN =
+  /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u2028-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\u2800\ue000-\uf8ff\ufff0-\ufffb\u{1d173}-\u{1d17a}\u{e0000}-\u{e0fff}\u{f0000}-\u{10ffff}]/gu;
+
 export function visible(s: string): string {
-  return s.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u206f\ufeff\ufff9-\ufffb]/gu, (c) =>
-    `\u27e6U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}\u27e7`,
-  );
+  return s.replace(HIDDEN, (c) => `\u27e6U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}\u27e7`);
 }
 
 export default function Tools(props: { connection: Connection }) {
