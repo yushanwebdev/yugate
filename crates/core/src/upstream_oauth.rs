@@ -322,7 +322,7 @@ impl std::fmt::Debug for TokenSet {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TokenError {
-    /// `invalid_grant`: the refresh token is dead; the connection needs re-authorization.
+    /// `invalid_grant` or `invalid_client`: the refresh token or registration is dead; the connection needs re-authorization.
     InvalidGrant,
     /// Any other OAuth error, or a response that is not a token response.
     Rejected,
@@ -346,7 +346,9 @@ pub fn parse_token_response(
 ) -> Result<TokenSet, TokenError> {
     let v: Value = serde_json::from_slice(body).map_err(|_| TokenError::Malformed)?;
     if let Some(e) = v.get("error").and_then(Value::as_str) {
-        return Err(if e == "invalid_grant" {
+        // `invalid_client` means the upstream no longer knows our registration: retrying
+        // never helps, so it surfaces as needing the owner, like a dead refresh token.
+        return Err(if matches!(e, "invalid_grant" | "invalid_client") {
             TokenError::InvalidGrant
         } else {
             TokenError::Rejected
@@ -670,6 +672,10 @@ mod tests {
         let err = |v: Value| parse_token_response(v.to_string().as_bytes(), now, None).unwrap_err();
         assert_eq!(
             err(json!({"error":"invalid_grant","error_description":"x"})),
+            TokenError::InvalidGrant
+        );
+        assert_eq!(
+            err(json!({"error":"invalid_client"})),
             TokenError::InvalidGrant
         );
         assert_eq!(err(json!({"error":"server_error"})), TokenError::Rejected);

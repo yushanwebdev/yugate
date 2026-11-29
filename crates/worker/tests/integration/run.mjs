@@ -165,7 +165,7 @@ for (const n of ['evil', 'stream', 'boom', 'draft']) bind('work', 3, n);
 bind('read', 1, 'ping');
 wr('d1', 'execute', 'DB', '--command', sql.join('; '));
 
-const dev = spawn(WRANGLER, ['dev', '--local', '--local-protocol', 'https', '--port', '8787', '--persist-to', persist, '--ip', '127.0.0.1'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
+const dev = spawn(WRANGLER, ['dev', '--local', '--test-scheduled', '--local-protocol', 'https', '--port', '8787', '--persist-to', persist, '--ip', '127.0.0.1'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
 let devLog = '';
 dev.stdout.on('data', (d) => (devLog += d));
 dev.stderr.on('data', (d) => (devLog += d));
@@ -186,6 +186,18 @@ await until(async () => (await fetch(`${ORIGIN}/.well-known/oauth-authorization-
 const VERIFIER = b64u(randomBytes(32));
 const CHALLENGE = b64u(createHash('sha256').update(VERIFIER).digest());
 const q = (o) => new URLSearchParams(o).toString();
+// Cloudflare sets cf-connecting-ip at the edge; wrangler dev does not. Give each request
+// its own address, so the per-address flood limits (C35) see distinct callers, unless a
+// test names one. Without this every call would share the one `unknown` bucket.
+let nextIp = 0;
+const realFetch = globalThis.fetch;
+globalThis.fetch = (url, init = {}) => {
+  const h = new Headers(init.headers);
+  if (!h.has('cf-connecting-ip') && String(url).startsWith(ORIGIN)) {
+    h.set('cf-connecting-ip', `10.${(nextIp >> 16) & 255}.${(nextIp >> 8) & 255}.${nextIp++ & 255}`);
+  }
+  return realFetch(url, { ...init, headers: h });
+};
 const owner = () => ({ 'cf-access-jwt-assertion': jwt() });
 
 function authorizeUrl(extra = {}) {
@@ -1133,6 +1145,50 @@ if (chromium) {
   });
   await browser.close();
 }
+
+// ---------------------------------------------------------------- M6: flood limits
+await t('C35: one address is throttled at /token and /register, another is not', async () => {
+  const ip = '203.0.113.7';
+  const hit = (extra) => fetch(`${ORIGIN}/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', 'cf-connecting-ip': ip, ...extra }, body: 'grant_type=refresh_token&refresh_token=nope' });
+  const statuses = [];
+  for (let i = 0; i < 125; i++) statuses.push((await hit()).status);
+  assert.ok(statuses.slice(0, 120).every((s) => s === 400), 'within the limit: an ordinary refusal');
+  const over = await hit();
+  assert.equal(over.status, 429);
+  assert.ok(over.headers.get('retry-after'));
+  assert.equal((await hit({ 'cf-connecting-ip': '203.0.113.8' })).status, 400, 'another address is unaffected');
+  const reg = (ip2) => fetch(`${ORIGIN}/register`, { method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': ip2 }, body: JSON.stringify({ redirect_uris: ['https://claude.ai/api/mcp/auth_callback'], client_name: 'x' }) });
+  const codes = [];
+  for (let i = 0; i < 12; i++) codes.push((await reg('203.0.113.9')).status);
+  assert.deepEqual(codes.slice(0, 10), Array(10).fill(201));
+  assert.deepEqual(codes.slice(10), [429, 429]);
+  d1("DELETE FROM kv WHERE key LIKE 'client:dcr-%'");
+});
+
+// ---------------------------------------------------------------- M6: housekeeping
+await t('the scheduled run purges stale rows and keeps live ones', async () => {
+  const now = Date.now();
+  const day = 24 * 3600 * 1000;
+  const rows = [
+    ['code:old', { issued_at: now - 2 * day }, true],
+    ['code:new', { issued_at: now - 1000 }, false],
+    ['consent:old', { created_at: now - 2 * day }, true],
+    ['consent:new', { created_at: now - 1000 }, false],
+    ['rl:old', { start_ms: now - 3 * 3600 * 1000, count: 5 }, true],
+    ['rl:new', { start_ms: now - 1000, count: 5 }, false],
+    ['client:dcr-old-unapproved', { approved: false, created_at: now - 8 * day, redirect_uris: [], client_name: 'x' }, true],
+    ['client:dcr-old-approved', { approved: true, created_at: now - 8 * day, redirect_uris: [], client_name: 'x' }, false],
+    ['client:dcr-new-unapproved', { approved: false, created_at: now - 1000, redirect_uris: [], client_name: 'x' }, false],
+    ['client:dcr-no-stamp', { approved: false, redirect_uris: [], client_name: 'x' }, false],
+  ];
+  d1(rows.map(([k, v]) => `INSERT INTO kv (key, version, value) VALUES ('${k}', 1, '${sq(JSON.stringify(v))}')`).join('; '));
+  const r = await fetch(`${ORIGIN}/__scheduled?cron=17+4+*+*+*`);
+  assert.equal(r.status, 200);
+  await until(() => devLog.includes('pin check:'));
+  const left = new Set(d1("SELECT key FROM kv WHERE key LIKE 'code:%' OR key LIKE 'consent:%' OR key LIKE 'rl:%' OR key LIKE 'client:dcr-%'").map((x) => x.key));
+  for (const [k, , purged] of rows) assert.equal(!left.has(k), purged, k);
+  assert.match(devLog, /purge: authorization codes deleted/);
+});
 
 // ---------------------------------------------------------------- done
 cleanup();

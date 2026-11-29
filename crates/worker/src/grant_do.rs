@@ -228,4 +228,15 @@ impl GrantStores for DoGrants {
             name: format!("grant:{}", id.as_str()),
         }
     }
+    async fn profile_active(&self, profile: &str, version: u32) -> Result<bool, ()> {
+        let row = self
+            .db
+            .prepare("SELECT 1 AS ok FROM profiles WHERE name = ? AND version = ? AND active = 1")
+            .bind(&[profile.into(), JsValue::from_f64(f64::from(version))])
+            .map_err(|_| ())?
+            .first::<serde_json::Value>(None)
+            .await
+            .map_err(|_| ())?;
+        Ok(row.is_some())
+    }
 }

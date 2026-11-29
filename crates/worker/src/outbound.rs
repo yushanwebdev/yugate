@@ -33,12 +33,19 @@ pub async fn send(
     cap: usize,
     deadline_ms: u64,
 ) -> Result<Sent, Failure> {
-    let work = send_inner(method, url, headers, body, cap).fuse();
+    // On timeout the request is aborted, not just forgotten: dropping the future alone
+    // would leave the connection (and an upstream still working) running.
+    let controller = worker::AbortController::default();
+    let signal = controller.signal();
+    let work = send_inner(method, url, headers, body, cap, &signal).fuse();
     let timer = Delay::from(std::time::Duration::from_millis(deadline_ms)).fuse();
     pin_mut!(work, timer);
     match futures::future::select(work, timer).await {
         Either::Left((r, _)) => r,
-        Either::Right(_) => Err(Failure::Timeout),
+        Either::Right(_) => {
+            controller.abort();
+            Err(Failure::Timeout)
+        }
     }
 }
 
@@ -48,6 +55,7 @@ async fn send_inner(
     headers: &[(String, String)],
     body: Option<String>,
     cap: usize,
+    signal: &worker::AbortSignal,
 ) -> Result<Sent, Failure> {
     Url::parse(url).map_err(|_| Failure::Policy)?;
     let h = Headers::new();
@@ -63,7 +71,7 @@ async fn send_inner(
     }
     let req = Request::new_with_init(url, &init).map_err(|_| Failure::Network)?;
     let mut resp = Fetch::Request(req)
-        .send()
+        .send_with_signal(signal)
         .await
         .map_err(|_| Failure::Network)?;
     let status = resp.status_code();

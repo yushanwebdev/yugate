@@ -365,6 +365,70 @@ fn legacy_era_is_stateless_and_negotiates() {
 }
 
 #[test]
+fn legacy_headers_are_checked_when_present() {
+    let env = Env::new();
+    let list = || lreq(2, "tools/list", json!({}));
+    // Absent headers are normal for legacy clients; a legacy version header is accepted.
+    for v in ["2025-11-25", "2025-06-18", "2025-03-26"] {
+        let (s, _, r) = call(list())
+            .h("mcp-protocol-version", v)
+            .h("mcp-method", "tools/list")
+            .send(&env);
+        assert_eq!(s, 200, "{v}");
+        assert!(r["result"]["tools"].is_array());
+    }
+    // A version the gateway does not speak is a 400 with the supported list.
+    let (s, _, v) = call(list())
+        .h("mcp-protocol-version", "1999-01-01")
+        .send(&env);
+    assert_eq!((s, v["error"]["code"].as_i64()), (400, Some(-32022)));
+    assert_eq!(v["error"]["data"]["supported"][0], "2025-11-25");
+    // The modern version without _meta is a mismatch, not a silent downgrade.
+    let (s, _, v) = call(list())
+        .h("mcp-protocol-version", "2026-07-28")
+        .send(&env);
+    assert_eq!((s, v["error"]["code"].as_i64()), (400, Some(-32020)));
+    // Mcp-Method must agree with the body.
+    let (s, _, v) = call(list()).h("mcp-method", "tools/call").send(&env);
+    assert_eq!((s, v["error"]["code"].as_i64()), (400, Some(-32020)));
+    // initialize does not need an agreed version yet.
+    let init = lreq(
+        1,
+        "initialize",
+        json!({"protocolVersion": "2025-11-25", "capabilities": {}}),
+    );
+    let (s, _, _) = call(init)
+        .h("mcp-protocol-version", "2026-07-28")
+        .send(&env);
+    assert_eq!(s, 200);
+}
+
+#[test]
+fn a_repeated_guarded_header_is_refused() {
+    // Two values for a header that decides routing or auth are ambiguous: a proxy
+    // and this server could read different ones (request smuggling shape).
+    let env = Env::new();
+    let list = || lreq(2, "tools/list", json!({}));
+    for (k, a, b) in [
+        ("mcp-protocol-version", "2025-11-25", "2025-06-18"),
+        ("mcp-method", "tools/list", "tools/list"),
+        ("content-type", "application/json", "application/json"),
+    ] {
+        let (s, _, _) = call(list()).h(k, a).h(k, b).send(&env);
+        assert_eq!(s, 400, "{k}");
+    }
+    // A second Authorization header is a 401 from the bearer parser, before this check.
+    let (s, _, _) = call(list())
+        .h("authorization", "Bearer tok-work")
+        .send(&env);
+    assert_eq!(s, 401);
+    // (`origin` is judged before this check, on its first value, by its own policy.)
+    // A repeated header the gateway does not guard is fine.
+    let (s, _, _) = call(list()).h("accept", "a").h("accept", "b").send(&env);
+    assert_eq!(s, 200);
+}
+
+#[test]
 fn modern_discover_ping_and_list() {
     let env = Env::new();
     let (s, _, v) = call(mreq(1, "server/discover", json!({})))

@@ -102,17 +102,18 @@ The implementation seals with the RustCrypto `aes-gcm` crate compiled into the W
 testable without a runtime, and Web Crypto is async-only; the cost is software AES in Wasm on credentials of a few hundred
 bytes, a handful of operations per call. One secret holds old and new keys, which is what rotation needs.
 Rotation (C30): add `k2`, make it active, deploy. Tokens are re-sealed under the active key at each refresh. The client
-registration is sealed once and is **not yet** re-sealed, so an old key cannot be dropped until that lands (M6, with a
-rotation drill and a two-key test).
+registration is re-sealed the same way the next time it is read (M6: `upstream_creds` has the rotation drill and a
+two-key test), so an old key can be dropped once every connection has been used since the switch.
 
 ## DD8. M4 known gaps, deliberately deferred
-- Pin drift (`upstream_pin::drifted`) is not checked at runtime. The pin is immutable and the token goes only to the pinned
-  origin (checked on every call); re-pinning means re-creating the connection.
+- *(Resolved in M6: a daily cron suspends a drifted connection. Re-pinning still means re-creating it.)* Pin drift was not
+  checked at runtime. The pin is immutable and the token goes only to the pinned origin (checked on every call).
 - Re-authorizing or deleting a connection does not revoke the old upstream refresh token (T24).
 - A crash between a refresh POST and its sealed write leaves a rotated-away refresh token; the next attempt gets
   `invalid_grant` and the connection needs authorization again. Waiters give up after 6 s, so calls on that connection fail
   for up to the 30 s lease.
-- `invalid_client` and similar token-endpoint refusals surface as "unavailable", not "needs authorization".
+- *(Resolved in M6: `invalid_client` now needs authorization, like `invalid_grant`.)* Other token-endpoint refusals still
+  surface as "unavailable".
 - A 401 forces one token refresh even when the call is not repeated; an upstream that answers 401 to everything costs one
   token-endpoint POST per call, bounded by the per-grant rate limit.
 - A `flag_reauth` that lands just after a re-authorization stored fresh tokens can mark the connection `unauthorized`; the

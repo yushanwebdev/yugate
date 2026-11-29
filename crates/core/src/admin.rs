@@ -340,6 +340,47 @@ fn pin_error(e: PinError) -> &'static str {
     }
 }
 
+/// The result of one pin check run.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct PinCheck {
+    pub checked: usize,
+    /// Aliases suspended because the upstream's endpoints changed (C39).
+    pub suspended: Vec<String>,
+    /// Aliases whose metadata could not be fetched; left as they are, since a
+    /// network blip must not turn a working connection off.
+    pub unreachable: Vec<String>,
+}
+
+/// Re-fetch each served connection's authorization server metadata and suspend
+/// any whose issuer or endpoints no longer match the pin (C39). A drifted
+/// connection is marked `needs_reauth`, so it cannot be resumed; the owner
+/// deletes and re-adds it, which pins the new endpoints afresh.
+pub async fn check_pins<E: AdminEnv>(env: &E) -> Result<PinCheck, ()> {
+    let mut out = PinCheck::default();
+    for c in env.list_connections().await? {
+        let Some(pin) = c.pin.clone() else { continue };
+        if !matches!(c.status, Status::Active | Status::Unauthorized) {
+            continue;
+        }
+        out.checked += 1;
+        let Some(asm) = first_doc(env, &as_discovery_urls(&pin.issuer)).await else {
+            out.unreachable.push(c.alias.clone());
+            continue;
+        };
+        if upstream_pin::drifted(&pin, &asm) {
+            let from = c.status;
+            let mut next = c;
+            next.status = Status::Suspended;
+            next.needs_reauth = true;
+            // Ok(false): the owner changed it meanwhile, which is as good.
+            if env.transition_connection(&next, from).await? {
+                out.suspended.push(next.alias);
+            }
+        }
+    }
+    Ok(out)
+}
+
 async fn create<E: AdminEnv>(env: &E, req: &Request<'_>) -> Response {
     let body = match json_body(req) {
         Ok(b) => b,
@@ -1280,6 +1321,44 @@ mod tests {
         );
         assert_eq!(r.status, 200);
         assert_eq!(env.st.borrow().conns[&id].status, Status::Active);
+    }
+
+    #[test]
+    fn pin_check_suspends_drifted_connections_and_tolerates_outages() {
+        let env = notion();
+        let id = create_and_confirm(&env);
+        let key = "https://mcp.notion.com/.well-known/oauth-authorization-server";
+        let run_check = |env: &Fake| block_on_ready(check_pins(env)).unwrap();
+
+        let r = run_check(&env);
+        assert_eq!(
+            (r.checked, r.suspended.len(), r.unreachable.len()),
+            (1, 0, 0)
+        );
+        assert_ne!(env.st.borrow().conns[&id].status, Status::Suspended);
+
+        // The metadata is unreachable: nothing changes.
+        let saved = env.st.borrow_mut().docs.remove(key).unwrap();
+        let r = run_check(&env);
+        assert_eq!((r.suspended.len(), r.unreachable.len()), (0, 1));
+        assert_ne!(env.st.borrow().conns[&id].status, Status::Suspended);
+
+        // The token endpoint moved: suspended, and it cannot simply be resumed.
+        let mut moved = saved.clone();
+        moved["token_endpoint"] = json!("https://evil.example.net/token");
+        env.st.borrow_mut().docs.insert(key.into(), moved);
+        let r = run_check(&env);
+        assert_eq!(r.suspended.len(), 1);
+        let c = env.st.borrow().conns[&id].clone();
+        assert_eq!(c.status, Status::Suspended);
+        assert!(c.needs_reauth);
+        let res = run(
+            &env,
+            &post(&format!("/api/admin/connections/{id}/resume"), json!({})),
+        );
+        assert_eq!(res.status, 409);
+        // Already suspended: the next run leaves it alone.
+        assert_eq!(run_check(&env).checked, 0);
     }
 
     #[test]

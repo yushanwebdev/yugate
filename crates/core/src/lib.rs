@@ -36,6 +36,7 @@ pub mod origin;
 pub mod pages;
 pub mod pkce;
 pub mod policy;
+pub mod purge;
 pub mod ratelimit;
 pub mod redact;
 pub mod redirect;

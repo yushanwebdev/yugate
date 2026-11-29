@@ -271,6 +271,9 @@ async fn authorize_get<E: AsEnv>(env: &E, req: &Request<'_>) -> Response {
     if !access_ok(env, req).await {
         return Response::empty(403);
     }
+    if let Some(r) = throttle(env, req, "authorize", AUTHORIZE_LIMIT, false).await {
+        return r;
+    }
     let q: Vec<(String, String)> = url::form_urlencoded::parse(req.query.as_bytes())
         .map(|(k, v)| (k.into_owned(), v.into_owned()))
         .collect();
@@ -383,6 +386,9 @@ async fn authorize_get<E: AsEnv>(env: &E, req: &Request<'_>) -> Response {
 async fn consent_post<E: AsEnv>(env: &E, req: &Request<'_>) -> Response {
     if !access_ok(env, req).await {
         return Response::empty(403);
+    }
+    if let Some(r) = throttle(env, req, "authorize", AUTHORIZE_LIMIT, false).await {
+        return r;
     }
     let cfg = env.config();
     if origin::check_consent(
@@ -497,7 +503,66 @@ fn is_form(req: &Request<'_>) -> bool {
     media_is(req, "application/x-www-form-urlencoded")
 }
 
+/// The caller's address as Cloudflare reports it, or `unknown` (one shared bucket).
+fn caller(req: &Request<'_>) -> String {
+    req.header("cf-connecting-ip")
+        .filter(|ip| {
+            !ip.is_empty()
+                && ip.len() <= 45
+                && ip
+                    .bytes()
+                    .all(|b| b.is_ascii_hexdigit() || b == b':' || b == b'.')
+        })
+        .map_or_else(|| "unknown".to_owned(), str::to_ascii_lowercase)
+}
+
+/// Per-address flood limits (C35, T18). The buckets are keyed by address so one
+/// noisy caller cannot starve the owner's clients; the numbers are far above
+/// anything a real client does (a refresh an hour, one consent a login).
+const TOKEN_LIMIT: (u32, u64) = (120, 60);
+const REVOKE_LIMIT: (u32, u64) = (60, 60);
+const AUTHORIZE_LIMIT: (u32, u64) = (60, 60);
+const REGISTER_PER_ADDRESS: (u32, u64) = (10, 3600);
+/// `/register` also has a global ceiling: a distributed flood cannot fill the table.
+const REGISTER_GLOBAL: (u32, u64) = (200, 3600);
+
+/// `Some(response)` when the caller is over a limit or the store is down.
+async fn throttle<E: AsEnv>(
+    env: &E,
+    req: &Request<'_>,
+    bucket: &str,
+    (limit, window): (u32, u64),
+    json_error: bool,
+) -> Option<Response> {
+    let key = format!("{bucket}:{}", caller(req));
+    let refuse = |status: u16, code: &str| {
+        let r = if json_error {
+            oauth_error(status, code)
+        } else {
+            Response::new(
+                status,
+                b"Too many requests. Try again in a minute.".to_vec(),
+            )
+            .with("Content-Type", "text/plain; charset=utf-8")
+            .no_store()
+        };
+        if status == 429 {
+            r.with("Retry-After", &window.min(60).to_string())
+        } else {
+            r
+        }
+    };
+    match ratelimit::hit(env.kv(), env.clock(), &key, limit, window).await {
+        Ok(true) => None,
+        Ok(false) => Some(refuse(429, "temporarily_unavailable")),
+        Err(_) => Some(refuse(503, "server_error")),
+    }
+}
+
 async fn token_post<E: AsEnv>(env: &E, req: &Request<'_>) -> Response {
+    if let Some(r) = throttle(env, req, "token", TOKEN_LIMIT, true).await {
+        return r;
+    }
     if !is_form(req) {
         return oauth_error(400, "invalid_request");
     }
@@ -524,7 +589,18 @@ async fn register_post<E: AsEnv>(env: &E, req: &Request<'_>) -> Response {
     if !media_is(req, "application/json") {
         return oauth_error(400, "invalid_client_metadata");
     }
-    match ratelimit::hit(env.kv(), env.clock(), "register", 30, 3600).await {
+    if let Some(r) = throttle(env, req, "register", REGISTER_PER_ADDRESS, true).await {
+        return r;
+    }
+    match ratelimit::hit(
+        env.kv(),
+        env.clock(),
+        "register",
+        REGISTER_GLOBAL.0,
+        REGISTER_GLOBAL.1,
+    )
+    .await
+    {
         Ok(true) => {}
         Ok(false) => return oauth_error(429, "temporarily_unavailable"),
         Err(_) => return oauth_error(503, "server_error"),
@@ -543,6 +619,7 @@ async fn register_post<E: AsEnv>(env: &E, req: &Request<'_>) -> Response {
         redirect_uris: dcr.redirect_uris.clone(),
         client_name: dcr.client_name.clone(),
         approved: false,
+        created_at: env.clock().now().0,
     };
     let value = serde_json::to_vec(&rec).expect("serializes");
     match env
@@ -569,6 +646,9 @@ async fn register_post<E: AsEnv>(env: &E, req: &Request<'_>) -> Response {
 }
 
 async fn revoke_post<E: AsEnv>(env: &E, req: &Request<'_>) -> Response {
+    if let Some(r) = throttle(env, req, "revoke", REVOKE_LIMIT, true).await {
+        return r;
+    }
     if !is_form(req) {
         return oauth_error(400, "invalid_request");
     }

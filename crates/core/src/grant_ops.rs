@@ -31,6 +31,15 @@ pub trait GrantStores {
     /// index of grants for the admin screens. Best effort: failures are not reported.
     #[allow(async_fn_in_trait)]
     async fn created(&self, _family: &Family) {}
+
+    /// Whether the profile version a grant belongs to still exists and is
+    /// active. Asked on every refresh and when a code is redeemed, so a grant on
+    /// a deleted or deactivated version ends (`invalid_grant`) instead of
+    /// refreshing tokens that `/mcp` will refuse (C36). `Err` answers 503.
+    #[allow(async_fn_in_trait)]
+    async fn profile_active(&self, _profile: &str, _version: u32) -> Result<bool, ()> {
+        Ok(true)
+    }
 }
 
 #[derive(Debug)]
@@ -185,7 +194,15 @@ pub fn verify(keys: &TokenKeys, raw: &str, kind: Kind) -> Option<Claims> {
 #[derive(Default)]
 pub struct MemGrants(
     std::cell::RefCell<std::collections::BTreeMap<String, std::rc::Rc<crate::store::MemStore>>>,
+    std::cell::RefCell<Vec<(String, u32)>>,
 );
+
+impl MemGrants {
+    /// Test hook: mark a profile version as deleted or deactivated.
+    pub fn deactivate(&self, profile: &str, version: u32) {
+        self.1.borrow_mut().push((profile.to_owned(), version));
+    }
+}
 
 #[doc(hidden)]
 pub struct MemFamilyStore(std::rc::Rc<crate::store::MemStore>);
@@ -215,6 +232,13 @@ impl GrantStores for MemGrants {
                 .or_default()
                 .clone(),
         )
+    }
+    async fn profile_active(&self, profile: &str, version: u32) -> Result<bool, ()> {
+        Ok(!self
+            .1
+            .borrow()
+            .iter()
+            .any(|(p, v)| p == profile && *v == version))
     }
 }
 

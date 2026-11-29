@@ -783,12 +783,175 @@ fn registration_is_rate_limited() {
         )
         .status
     };
-    for _ in 0..30 {
+    for _ in 0..10 {
         assert_eq!(reg(), 201);
     }
-    assert_eq!(reg(), 429);
+    assert_eq!(reg(), 429, "10 an hour from one address");
     env.clock.advance_secs(3601);
     assert_eq!(reg(), 201);
+}
+
+#[test]
+fn registration_has_a_global_ceiling_for_distributed_floods() {
+    let env = Env::new();
+    let mut created = 0;
+    for i in 0..300u32 {
+        let ip = format!("2001:db8::{i:x}");
+        let hs = [
+            ("content-type", "application/json"),
+            ("cf-connecting-ip", ip.as_str()),
+        ];
+        let r = call(
+            &env,
+            Method::Post,
+            "/register",
+            "",
+            &hs,
+            r#"{"redirect_uris":["https://a.example/cb"]}"#,
+        );
+        if r.status == 201 {
+            created += 1;
+        }
+    }
+    assert_eq!(created, 200);
+}
+
+#[test]
+fn floods_are_limited_per_address_and_do_not_starve_other_callers() {
+    let env = Env::new();
+    let form = [("content-type", "application/x-www-form-urlencoded")];
+    let from = |ip: &'static str, path: &str| {
+        let hs = [form[0], ("cf-connecting-ip", ip)];
+        call(
+            &env,
+            Method::Post,
+            path,
+            "",
+            &hs,
+            "grant_type=refresh_token&refresh_token=x&token=x",
+        )
+    };
+    for path in ["/token", "/revoke"] {
+        let limit = if path == "/token" { 120 } else { 60 };
+        for _ in 0..limit {
+            assert_ne!(from("198.51.100.7", path).status, 429, "{path}");
+        }
+        let over = from("198.51.100.7", path);
+        assert_eq!(over.status, 429, "{path}");
+        assert_eq!(over.header("retry-after"), Some("60"));
+        // Another address, and the same address after the window, are served.
+        assert_ne!(from("203.0.113.9", path).status, 429, "{path}");
+    }
+    env.clock.advance_secs(61);
+    assert_ne!(from("198.51.100.7", "/token").status, 429);
+    // A forged or oversized header value falls into the shared bucket instead of minting new ones.
+    for i in 0..130 {
+        let ip = format!("not an ip {i}");
+        let hs = [form[0], ("cf-connecting-ip", ip.as_str())];
+        let r = call(&env, Method::Post, "/token", "", &hs, "grant_type=x");
+        if i < 120 {
+            assert_ne!(r.status, 429, "{i}");
+        } else {
+            assert_eq!(r.status, 429, "{i}");
+        }
+    }
+}
+
+#[test]
+fn a_grant_on_a_deactivated_profile_version_cannot_refresh() {
+    let env = Env::new();
+    let t = login(&env);
+    let rt = t["refresh_token"].as_str().unwrap().to_owned();
+    env.grants.deactivate("work", 3);
+    let r = refresh(&env, &rt);
+    assert_eq!(r.status, 400);
+    assert_eq!(json(&r)["error"], "invalid_grant");
+    // The family is revoked, not merely refused once.
+    env.grants.deactivate("nothing", 1);
+    assert_eq!(json(&refresh(&env, &rt))["error"], "invalid_grant");
+    // And a new code for the dead version is not exchanged either.
+    let c = open_consent(&env);
+    let r = submit(&env, &c, "approve", Some("work@3"), &[]);
+    let code = code_from(&r);
+    assert_eq!(json(&exchange(&env, &code))["error"], "invalid_grant");
+}
+
+#[test]
+fn token_key_rotation_drill() {
+    use yugate_core::{grant_ops, grant_token::Kind};
+    let mut env = Env::new(); // keys: k1 only
+    let t = login(&env);
+    let (old_access, old_refresh) = (
+        t["access_token"].as_str().unwrap().to_owned(),
+        t["refresh_token"].as_str().unwrap().to_owned(),
+    );
+    let k = |active: &str, ids: &[(&str, u8)]| {
+        TokenKeys::new(
+            active,
+            ids.iter()
+                .map(|(i, b)| ((*i).into(), vec![*b; 32]))
+                .collect(),
+        )
+        .unwrap()
+    };
+    // 1. Add k2 and make it active, keeping k1 for verification.
+    env.cfg.keys = k("k2", &[("k1", 9), ("k2", 10)]);
+    let r = refresh(&env, &old_refresh);
+    assert_eq!(
+        r.status, 200,
+        "an old-key refresh token still works during the rollout"
+    );
+    let new = json(&r);
+    // 2. The new tokens are signed with k2 alone; the old ones need k1.
+    let only_k2 = k("k2", &[("k2", 10)]);
+    assert!(
+        grant_ops::verify(
+            &only_k2,
+            new["access_token"].as_str().unwrap(),
+            Kind::Access
+        )
+        .is_some()
+    );
+    assert!(grant_ops::verify(&only_k2, &old_access, Kind::Access).is_none());
+    // 3. Dropping k1 now signs out exactly what has not refreshed since: the new refresh token lives.
+    env.cfg.keys = only_k2;
+    assert_eq!(
+        refresh(&env, new["refresh_token"].as_str().unwrap()).status,
+        200
+    );
+    let r = refresh(&env, &old_refresh);
+    assert_eq!(
+        (r.status, json(&r)["error"].as_str()),
+        (400, Some("invalid_grant"))
+    );
+}
+
+#[test]
+fn consent_pages_are_limited_per_address() {
+    let env = Env::new();
+    let hs = [
+        ("cf-access-jwt-assertion", "owner"),
+        ("cf-connecting-ip", "198.51.100.7"),
+    ];
+    let q = authorize_query("");
+    for _ in 0..60 {
+        assert_ne!(
+            call(&env, Method::Get, "/authorize", &q, &hs, "").status,
+            429
+        );
+    }
+    assert_eq!(
+        call(&env, Method::Get, "/authorize", &q, &hs, "").status,
+        429
+    );
+    let other = [
+        ("cf-access-jwt-assertion", "owner"),
+        ("cf-connecting-ip", "203.0.113.9"),
+    ];
+    assert_eq!(
+        call(&env, Method::Get, "/authorize", &q, &other, "").status,
+        200
+    );
 }
 
 #[test]

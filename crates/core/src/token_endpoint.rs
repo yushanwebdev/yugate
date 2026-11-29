@@ -191,6 +191,13 @@ where
     if token_resource.is_some() && rec.resource.is_some() && token_resource != rec.resource {
         return Ok(error(400, "invalid_target"));
     }
+    if !ctx
+        .grants
+        .profile_active(&rec.profile, rec.profile_version)
+        .await?
+    {
+        return Ok(error(400, "invalid_grant"));
+    }
     let now = ctx.clock.now();
     let mut fam = Family::create(
         family_id,
@@ -235,11 +242,24 @@ where
     let store = ctx.grants.for_family(&claims.family);
     // A refresh from a client other than the one the grant belongs to is a
     // stolen-token signal, but not proof; refuse without touching state.
-    if let Some(cid) = form.get("client_id") {
-        match grant_ops::get(&store).await.map_err(|_| ())? {
-            Some(f) if f.client_id == cid => {}
-            _ => return Ok(error(400, "invalid_grant")),
-        }
+    let family = grant_ops::get(&store).await.map_err(|_| ())?;
+    if let Some(cid) = form.get("client_id")
+        && family.as_ref().is_none_or(|f| f.client_id != cid)
+    {
+        return Ok(error(400, "invalid_grant"));
+    }
+    // A grant whose profile version was deleted or deactivated ends here, so the
+    // client is sent back to consent instead of refreshing tokens `/mcp` refuses (C36).
+    if let Some(f) = family
+        && !ctx
+            .grants
+            .profile_active(&f.profile, f.profile_version)
+            .await?
+    {
+        grant_ops::revoke(&store, ctx.clock, RevokeReason::ProfileDeleted)
+            .await
+            .map_err(|_| ())?;
+        return Ok(error(400, "invalid_grant"));
     }
     match grant_ops::refresh(&store, ctx.keys, ctx.clock, &claims)
         .await

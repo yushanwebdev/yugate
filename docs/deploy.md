@@ -26,8 +26,8 @@ What exists after M2: discovery documents, `/authorize` with consent, `/token`, 
 - **Test hooks.** `ACCESS_CERTS_URL` and `TEST_CIMD_ORIGIN` take effect only when `ENVIRONMENT=test` **and** `GATEWAY_HOST` starts with `localhost:` or `127.0.0.1:`. Setting `ENVIRONMENT=test` on a deployed host does nothing.
 - **Allowlist trusts a host.** Every path on an allowlisted host is a valid `client_id`. Only add hosts that do not serve user-controlled content.
 - **CIMD document hash.** It is recorded on the consent request, the code and the grant so admin can show which document a grant was approved against. It is not re-checked at `/token`: the code is bound to the `client_id` and the exact `redirect_uri` that consent saw, which is what a changed document could otherwise alter.
-- **Rate limits.** Only `/register` is limited (30 an hour, one global bucket). Limits on `/token`, `/authorize` and `/revoke` come with M6 hardening; codes and tokens carry 256 bits, so this is flood protection, not a guessing defence.
-- **Storage growth.** Consent requests, codes and DCR clients in `kv` have no expiry column yet. The nightly purge arrives with the admin milestone; until then rows accumulate slowly.
+- **Rate limits (C35).** Per caller address, as Cloudflare reports it in `cf-connecting-ip`: `/token` 120 a minute, `/revoke` and `/authorize` 60 a minute, consent decisions share the authorize bucket, `/register` 10 an hour per address and 200 an hour in total. Callers with no address share one bucket. The numbers are far above real use (a refresh an hour, one consent per login); codes and tokens carry 256 bits, so this is flood protection, not a guessing defence. A throttled call gets `429` with `Retry-After`.
+- **Storage growth.** A daily cron (`17 4 * * *`, `[triggers]` in `wrangler.toml`) deletes authorization codes and consent requests older than a day, rate-limit windows older than two hours, and unapproved dynamically registered clients older than a week. Approved clients, grants and the audit log are never purged. The run logs what it deleted (`wrangler tail`).
 - **Consent cookie.** One slot: starting a second `/authorize` in another tab invalidates the first tab's consent page (it shows the safe 403 page; reload the original link).
 
 ## The MCP endpoint (M3)
@@ -72,3 +72,15 @@ What the screens do:
 - **Audit**: newest first; sizes and digests only.
 
 After the upstream's authorization page the gateway sends the browser back to `/admin/connections?connected=<id>` (or `?error=<code>`), which the app shows once and removes from the address bar.
+
+## Hardening and operations (M6)
+
+**Pin drift (C39).** The same daily cron re-fetches each active or unauthorized connection's authorization-server metadata and compares issuer, authorization endpoint and token endpoint with the pin. A mismatch suspends the connection and marks it `needs_reauth`, so it cannot simply be resumed: delete it and add it again to pin the new endpoints. An unreachable metadata document changes nothing (a network blip must not turn a working connection off); it is logged as `unreachable`.
+
+**Key rotation drills.**
+- *Token keys (`TOKEN_KEYS`).* Add `k2`, make it `active`, deploy. New grants and every refresh use `k2`; keep `k1` listed until every refresh token signed with it has been used once or has expired (a grant that has not refreshed since the rotation dies if `k1` is dropped early; re-consent fixes it).
+- *Upstream keys (`UPSTREAM_KEYS`).* Add `k2`, make it `active`, deploy. A connection's tokens and client registration are re-sealed under `k2` when its access token next refreshes, normally within an hour of use. Wait until every connection you care about has made a call after the switch before dropping `k1`. A connection nobody used keeps its old seal; if `k1` is dropped first, it reads as "needs authorization" and you authorize it again. `core/src/upstream_creds.rs` has the test that drives this.
+
+**Metrics thresholds (A9).** DD4 in `docs/decisions.md` has the numbers (CPU p99 30 ms, at most 8 subrequests per `tools/call` and 40 per `tools/list`, no exceeded-limit errors). Check the Workers dashboard against them after the first week of real use; a number above them is a bug to look at, not a limit to raise.
+
+**Outbound timeouts** abort the request (AbortController) rather than abandoning it, so a slow upstream stops costing a connection after the 4 s deadline.
