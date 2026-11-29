@@ -79,7 +79,10 @@ impl WorkerEnv {
                 keys,
                 csrf_key,
                 allowlist,
-                blocked_hosts: vec![gateway, admin],
+                blocked_hosts: [&gateway, &admin]
+                    .iter()
+                    .map(|h| h.split(':').next().unwrap_or_default().to_owned())
+                    .collect(),
             },
             kv: D1Kv { db },
             grants: DoGrants {

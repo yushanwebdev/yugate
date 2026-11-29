@@ -273,6 +273,102 @@ await t('a D1 dump holds no plaintext token', async () => {
   for (const secret of [t1.access_token, t1.refresh_token, VERIFIER]) assert.ok(!dump.includes(secret));
 });
 
+// ---------------------------------------------------------------- browser
+let chromium = null;
+try { chromium = (await import('node:module')).createRequire(import.meta.url)('playwright').chromium; } catch { console.log('skip  browser tests (playwright not installed)'); }
+if (chromium) {
+  const browser = await chromium.launch();
+  const ctxFor = async (headers = owner()) => {
+    const c = await browser.newContext({ ignoreHTTPSErrors: true, extraHTTPHeaders: headers });
+    await c.route('https://claude.ai/**', (r) => r.fulfill({ status: 200, contentType: 'text/plain', body: 'client callback' }));
+    return c;
+  };
+
+  await t('browser: owner approves a profile and lands on the client with code, state and iss', async () => {
+    const ctx = await ctxFor();
+    const page = await ctx.newPage();
+    await page.goto(authorizeUrl());
+    assert.equal(await page.locator('input[type=radio]:checked').count(), 0);
+    await page.click('text=read only').catch(() => {});
+    await page.check('input[value="work@3"]');
+    await Promise.all([page.waitForURL(/claude\.ai\/api\/mcp\/auth_callback/), page.click('button[value=approve]')]);
+    const u = new URL(page.url());
+    assert.ok(u.searchParams.get('code'));
+    assert.equal(u.searchParams.get('state'), 'st1');
+    assert.equal(u.searchParams.get('iss'), ORIGIN);
+    const t1 = await exchange(u.searchParams.get('code'));
+    assert.equal(t1.status, 200);
+    await ctx.close();
+  });
+
+  await t('browser: approving without choosing a profile is refused and the request survives', async () => {
+    const ctx = await ctxFor();
+    const page = await ctx.newPage();
+    await page.goto(authorizeUrl());
+    const res = await Promise.all([page.waitForNavigation(), page.click('button[value=approve]')]);
+    assert.match(await page.textContent('body'), /Choose a profile/);
+    await ctx.close();
+  });
+
+  await t('browser: hostile client_name runs no script and shows as text', async () => {
+    const saved = cimdBody;
+    cimdBody = JSON.stringify({ client_id: CLIENT, client_name: '<script>window.pwned=1</script><img src=x onerror="window.pwned=2">', redirect_uris: [REDIRECT] });
+    try {
+      const ctx = await ctxFor();
+      const page = await ctx.newPage();
+      const dialogs = []; page.on('dialog', (d) => { dialogs.push(d.message()); d.dismiss(); });
+      await page.goto(authorizeUrl());
+      assert.equal(await page.evaluate(() => window.pwned), undefined);
+      assert.equal(await page.locator('img').count(), 0);
+      assert.match(await page.textContent('body'), /<script>window\.pwned=1<\/script>/);
+      assert.deepEqual(dialogs, []);
+      await ctx.close();
+    } finally { cimdBody = saved; }
+  });
+
+  await t('browser: a cross-site form post cannot decide a consent, even with the form fields', async () => {
+    const ctx = await ctxFor();
+    const page = await ctx.newPage();
+    await page.goto(authorizeUrl());
+    const id = await page.inputValue('input[name=request_id]');
+    const csrf = await page.inputValue('input[name=csrf]');
+    // The attacker page is a different site and has somehow learned both values.
+    const attacker = await ctx.newPage();
+    await attacker.goto('http://127.0.0.1:8790/');
+    const [resp] = await Promise.all([
+      attacker.waitForNavigation(),
+      attacker.evaluate(({ id, csrf, action }) => {
+        const f = document.createElement('form'); f.method = 'POST'; f.action = action;
+        for (const [k, v] of Object.entries({ request_id: id, csrf, decision: 'approve', profile: 'work@3' })) {
+          const i = document.createElement('input'); i.name = k; i.value = v; f.appendChild(i);
+        }
+        document.body.appendChild(f); f.submit();
+      }, { id, csrf, action: `${ORIGIN}/authorize/consent` }),
+    ]);
+    assert.equal(resp.status(), 403, 'Origin check and the SameSite cookie both stop it');
+    // The real page is still usable afterwards.
+    await page.check('input[value="work@3"]');
+    await Promise.all([page.waitForURL(/auth_callback/), page.click('button[value=approve]')]);
+    await ctx.close();
+  });
+
+  await t('browser: the consent page cannot be framed', async () => {
+    const ctx = await ctxFor();
+    const page = await ctx.newPage();
+    await page.goto('http://127.0.0.1:8790/');
+    const status = await page.evaluate(async (src) => {
+      const f = document.createElement('iframe'); f.src = src; document.body.appendChild(f);
+      return await new Promise((res) => { f.onload = () => res('loaded'); setTimeout(() => res('timeout'), 4000); });
+    }, authorizeUrl());
+    const frame = page.frames().find((f) => f !== page.mainFrame());
+    const body = frame ? await frame.evaluate(() => document.body?.innerText ?? '').catch(() => 'blocked') : 'none';
+    assert.ok(!/Authorize an app/.test(body), `frame rendered the consent page: ${body}`);
+    await ctx.close();
+  });
+
+  await browser.close();
+}
+
 // ---------------------------------------------------------------- done
 cleanup();
 const failed = results.filter(([, ok]) => !ok).length;

@@ -28,6 +28,7 @@ jobs:
 
   worker-build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Install toolchains (stable from rust-toolchain.toml, nightly for --panic-unwind)
@@ -42,6 +43,20 @@ jobs:
       - name: Report bundle size
         working-directory: crates/worker
         run: ls -l build/*.wasm
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install wrangler and Playwright
+        run: |
+          npm install -g wrangler@4 playwright@1
+          npx playwright install --with-deps chromium
+      - name: Integration suite (workerd, D1, Durable Objects, browser consent tests)
+        working-directory: crates/worker
+        env:
+          WRANGLER: wrangler
+        run: |
+          export NODE_PATH="$(npm root -g)"
+          node tests/integration/run.mjs
 
   fuzz:
     runs-on: ubuntu-latest
