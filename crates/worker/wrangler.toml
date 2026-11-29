@@ -37,6 +37,14 @@ database_name = "yugate"
 database_id = "00000000-0000-0000-0000-000000000000" # replace after `wrangler d1 create yugate`
 migrations_dir = "migrations"
 
+# The admin SPA (build it first: `npm ci && npm run build` in admin/). The Worker
+# runs first on every request and serves these files itself, after checking the
+# Access assertion (C20); the assets binding is never public.
+[assets]
+directory = "../../admin/dist"
+binding = "ASSETS"
+run_worker_first = true
+
 [[durable_objects.bindings]]
 name = "GRANT"
 class_name = "Grant"

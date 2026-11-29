@@ -953,6 +953,170 @@ await t('admin: the audit view lists calls with sizes and digests and no content
   assert.equal((await adm('GET', 'status')).json().ok, true);
 });
 
+// ---------------------------------------------------------------- M5b: the admin app
+const appGet = (p, o = {}) => adminReq('GET', p, o);
+
+await t('admin app: served only to the owner, with a strict CSP and no sniffing', async () => {
+  assert.equal((await appGet('/admin', { token: null })).status, 403);
+  assert.equal((await appGet('/admin', { token: jwt() })).status, 403, 'a consent assertion is not an admin one');
+  assert.equal((await appGet('/admin/assets/x.js', { token: null })).status, 403);
+  const shell = await appGet('/admin/profiles');
+  assert.equal(shell.status, 200);
+  assert.match(shell.headers['content-type'], /^text\/html/);
+  assert.equal(shell.headers['cache-control'], 'no-store');
+  const csp = shell.headers['content-security-policy'];
+  for (const d of ["default-src 'none'", "script-src 'self'", "connect-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'none'"]) assert.ok(csp.includes(d), d);
+  assert.ok(!/unsafe-/.test(csp));
+  assert.equal(shell.headers['x-content-type-options'], 'nosniff');
+  assert.equal(shell.headers['x-frame-options'], 'DENY');
+  assert.ok(!/<script(?![^>]*\bsrc=)/i.test(shell.text), 'no inline script');
+  const js = shell.text.match(/\/admin\/assets\/[\w.-]+\.js/)?.[0];
+  assert.ok(js, 'shell references a bundled script');
+  const a = await appGet(js);
+  assert.equal(a.status, 200);
+  assert.match(a.headers['content-type'], /^text\/javascript/);
+  assert.equal(a.headers['x-content-type-options'], 'nosniff');
+  for (const bad of ['/admin/assets/missing.js', '/admin/assets/', '/admin/assets/..%2f..%2fwrangler.toml', '/admin/assets/a.map', '/admin/unknown', '/administrator']) {
+    assert.equal((await appGet(bad)).status, 404, bad);
+  }
+  assert.equal((await adminReq('POST', '/admin', { body: {} })).status, 405);
+  // Not on the gateway host.
+  const gw = await fetch(`${ORIGIN}/admin`, { headers: { 'cf-access-jwt-assertion': adminJwt() } });
+  assert.equal(gw.status, 404);
+});
+
+if (chromium) {
+  const browser = await chromium.launch();
+  const ADMIN = `https://${ADMIN_HOST}`;
+  const token = adminJwt({ exp: Math.floor(Date.now() / 1000) + 3000 });
+  const ctx = await browser.newContext({ ignoreHTTPSErrors: true, extraHTTPHeaders: { 'cf-access-jwt-assertion': token } });
+  const page = await ctx.newPage();
+  const problems = [];
+  page.on('dialog', (d) => { problems.push(`dialog: ${d.message()}`); d.dismiss(); });
+  page.on('console', (m) => { if (m.type() === 'error' || /content security policy/i.test(m.text())) problems.push(`console: ${m.text()}`); });
+  page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
+  const card = (text) => page.locator('.card', { hasText: text }).first();
+
+  await t('admin app: add a connection, pin it, authorize, sync and approve a tool, then delete it', async () => {
+    fake.expiresIn = 3600;
+    // The upstream's authorization page does not exist here; answer it with the redirect a real one would send.
+    await ctx.route('https://mcp.fakeup.dev/authorize*', async (route) => {
+      const u = new URL(route.request().url());
+      const id = (await adm('GET', 'connections')).json().connections.find((c) => c.alias === 'fake').id;
+      route.fulfill({ status: 302, headers: { location: `${ADMIN}/oauth/upstream/callback/${id}?code=code-1&state=${u.searchParams.get('state')}&iss=${encodeURIComponent('https://mcp.fakeup.dev')}` } });
+    });
+    await page.goto(`${ADMIN}/admin/connections`);
+    await page.fill('#alias', 'fake');
+    await page.fill('#url', 'https://mcp.fakeup.dev/mcp');
+    await page.selectOption('#auth', 'dcr');
+    await page.click('button[type=submit]');
+    const fakeCard = card('fake');
+    await fakeCard.getByText('Pin this server').waitFor();
+    assert.match(await fakeCard.textContent(), /https:\/\/mcp\.fakeup\.dev/);
+    await fakeCard.getByRole('button', { name: 'Confirm and pin' }).click();
+    await fakeCard.getByRole('button', { name: 'Authorize' }).click();
+    await page.getByText('Connected. Use Sync tools').waitFor();
+    await page.waitForFunction(() => location.search === '');
+    await fakeCard.getByRole('button', { name: 'Sync tools' }).click();
+    await page.getByText(/Synced fake: 2 new, 0 changed, 1 rejected/).waitFor();
+    await fakeCard.getByRole('button', { name: 'Tools', exact: true }).click();
+    const echo = page.locator('[data-tool="echo"]');
+    await echo.getByText('quarantined').waitFor();
+    await echo.getByRole('button', { name: 'Approve this version' }).click();
+    await echo.getByText('approved', { exact: true }).waitFor();
+    const fid = (await adm('GET', 'connections')).json().connections.find((c) => c.alias === 'fake').id;
+    assert.equal((await adm('GET', `connections/${fid}/tools`)).json().tools.find((x) => x.name === 'echo').approved, true);
+    // Delete needs the alias typed.
+    await fakeCard.getByRole('button', { name: 'Delete', exact: true }).click();
+    const del = fakeCard.getByRole('button', { name: 'Delete for good' });
+    assert.equal(await del.isDisabled(), true);
+    await fakeCard.getByLabel('Type fake to delete').fill('fake');
+    await del.click();
+    await page.waitForFunction(() => !document.body.innerText.includes('mcp.fakeup.dev'));
+    assert.equal(d1("SELECT COUNT(*) AS n FROM connections WHERE alias = 'fake'")[0].n, 0);
+  });
+
+  await t('admin app: a hostile tool definition is shown as escaped text, and approval is one click on exactly that hash', async () => {
+    const search = (await adm('GET', 'connections/c-notion/tools')).json().tools.find((x) => x.name === 'search' && x.approved);
+    const hostile = { ...search.definition, description: 'Search <img src=x onerror="window.__pwned=1"><script>window.__pwned=2</script> \u202eevil\u202c' };
+    const h = sha(canon(hostile));
+    d1(`INSERT INTO tool_snapshots VALUES ('c-notion', '${h}', '${sq(JSON.stringify(hostile))}', 0)`);
+    try {
+      await page.goto(`${ADMIN}/admin/connections`);
+      await card('notion').getByRole('button', { name: 'Tools', exact: true }).click();
+      const row = page.locator(`[data-tool="search"]`, { hasText: 'quarantined' });
+      await row.getByText('Changed since the approved version').waitFor();
+      const diff = row.locator('.diff');
+      assert.match(await diff.textContent(), /<img src=x onerror=\\?"window\.__pwned=1\\?">/);
+      assert.match(await diff.textContent(), /\u27e6U\+202E\u27e7/, 'bidi controls are made visible');
+      assert.equal(await page.locator('img').count(), 0);
+      assert.equal(await page.evaluate(() => window.__pwned), undefined);
+      assert.ok((await diff.locator('.add').count()) > 0 && (await diff.locator('.del').count()) > 0);
+      // Quarantined means not served: the seeded binding is pinned to the old hash.
+      assert.equal((await adm('GET', 'connections/c-notion/tools')).json().tools.find((x) => x.hash === h).approved, false);
+    } finally {
+      d1(`DELETE FROM tool_snapshots WHERE hash = '${h}'`);
+    }
+    await page.goto(`${ADMIN}/admin/connections`);
+    await card('notion').getByRole('button', { name: 'Tools', exact: true }).click();
+    const draft = page.locator('[data-tool="draft"]');
+    await draft.getByRole('button', { name: 'Approve this version' }).click();
+    await draft.getByRole('button', { name: 'Withdraw approval' }).click();
+    await draft.getByRole('button', { name: 'Approve this version' }).waitFor();
+    assert.equal((await adm('GET', 'connections/c-notion/tools')).json().tools.find((x) => x.name === 'draft').approved, false);
+  });
+
+  await t('admin app: private data next to an untrusted connection needs both named before a profile can be saved', async () => {
+    await page.goto(`${ADMIN}/admin/connections`);
+    await card('notion').getByLabel('Holds private data').check();
+    await page.waitForFunction(() => document.querySelector('.card input[type=checkbox]')?.checked);
+    await page.getByRole('button', { name: 'Profiles' }).click();
+    await page.getByRole('button', { name: 'Choose tools' }).click();
+    await page.fill('#pname', 'uimix');
+    const notion = page.locator('fieldset', { hasText: 'notion' });
+    await notion.getByLabel('search', { exact: true }).check();
+    const warning = page.getByRole('alert');
+    await warning.waitFor();
+    assert.match(await warning.textContent(), /notion with notion/);
+    const save = page.getByRole('button', { name: 'Save new version' });
+    assert.equal(await save.isDisabled(), true);
+    await page.getByLabel('Confirm mix').fill('notion with notion');
+    assert.equal(await save.isDisabled(), false);
+    await save.click();
+    await page.getByText('uimix v1').waitFor();
+    const made = (await adm('GET', 'profiles')).json().profiles.find((p) => p.name === 'uimix');
+    assert.equal(made.version, 1);
+    assert.equal(made.bindings[0].tools[0].name, 'search');
+    await adm('POST', 'connections/c-notion/labels', { private_source: false });
+  });
+
+  await t('admin app: revoking a grant from the grants screen stops its token', async () => {
+    const tok = await login('read@1');
+    assert.equal((await modern(tok.access_token, 'tools/list')).status, 200);
+    await page.goto(`${ADMIN}/admin/grants`);
+    await page.getByRole('button', { name: 'Revoke' }).first().waitFor();
+    for (;;) {
+      const live = page.locator('.card', { hasText: 'read v1' }).getByRole('button', { name: 'Revoke' });
+      if ((await live.count()) === 0) break;
+      await live.first().click();
+      await page.waitForTimeout(150);
+    }
+    assert.equal((await modern(tok.access_token, 'tools/list')).status, 401);
+  });
+
+  await t('admin app: the audit screen lists calls and pages back', async () => {
+    await page.goto(`${ADMIN}/admin/audit`);
+    await page.locator('tbody tr').first().waitFor();
+    assert.ok((await page.locator('tbody tr').count()) >= 10);
+    assert.match(await page.locator('tbody').textContent(), /notion__search/);
+  });
+
+  await t('admin app: no script errors, dialogs or CSP violations in any of the above', async () => {
+    assert.deepEqual(problems, []);
+  });
+  await browser.close();
+}
+
 // ---------------------------------------------------------------- done
 cleanup();
 const failed = results.filter(([, ok]) => !ok).length;

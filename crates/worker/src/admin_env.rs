@@ -6,19 +6,19 @@ use serde_json::Value;
 use worker::wasm_bindgen::JsValue;
 use yugate_core::{
     admin::{
-        AdminConfig, AdminEnv, ClientsView, DcrView, GrantView, Identity, ProfileVersion,
-        Snapshot, SnapshotRef, session_fingerprint,
+        AdminConfig, AdminEnv, ClientsView, DcrView, GrantView, Identity, ProfileVersion, Snapshot,
+        SnapshotRef, session_fingerprint,
     },
     admin_manage::{ConnBinding, ToolBinding},
     client::{self, DcrClient},
+    connection::{Auth, Connection, EraTag, Status},
+    envelope::Sealer,
     family::RevokeReason,
     grant_ops::{self, GrantStores},
     grant_token::FamilyId,
-    store::{CasOutcome, CasStore},
-    connection::{Auth, Connection, EraTag, Status},
-    envelope::Sealer,
     mcp::UpstreamError,
     policy::Trust,
+    store::{CasOutcome, CasStore},
     upstream_creds::CredStore,
     upstream_mcp::{Era, Listing},
     upstream_oauth::{ClientReg, FormRequest, TokenSet},
@@ -354,7 +354,9 @@ impl AdminEnv for WorkerEnv {
         let rows = self
             .kv
             .db
-            .prepare("SELECT hash, definition, approved FROM tool_snapshots WHERE connection_id = ?")
+            .prepare(
+                "SELECT hash, definition, approved FROM tool_snapshots WHERE connection_id = ?",
+            )
             .bind(&[id.into()])
             .map_err(|_| ())?
             .all()
@@ -376,7 +378,12 @@ impl AdminEnv for WorkerEnv {
             .collect())
     }
 
-    async fn set_snapshot_approved(&self, id: &str, hash: &str, approved: bool) -> Result<bool, ()> {
+    async fn set_snapshot_approved(
+        &self,
+        id: &str,
+        hash: &str,
+        approved: bool,
+    ) -> Result<bool, ()> {
         let res = self
             .kv
             .db
@@ -386,7 +393,13 @@ impl AdminEnv for WorkerEnv {
             .run()
             .await
             .map_err(|_| ())?;
-        Ok(res.meta().ok().flatten().and_then(|m| m.changes).unwrap_or(0) == 1)
+        Ok(res
+            .meta()
+            .ok()
+            .flatten()
+            .and_then(|m| m.changes)
+            .unwrap_or(0)
+            == 1)
     }
 
     async fn profiles(&self) -> Result<Vec<ProfileVersion>, ()> {
@@ -399,14 +412,24 @@ impl AdminEnv for WorkerEnv {
                 .results::<Value>()
                 .map_err(|_| ())
         };
-        let profiles = all("SELECT name, version, description, active FROM profiles ORDER BY name, version").await?;
-        let conns = all("SELECT profile, version, connection_id FROM bindings ORDER BY connection_id").await?;
+        let profiles =
+            all("SELECT name, version, description, active FROM profiles ORDER BY name, version")
+                .await?;
+        let conns =
+            all("SELECT profile, version, connection_id FROM bindings ORDER BY connection_id")
+                .await?;
         let tools = all("SELECT profile, version, connection_id, tool_name, snapshot_hash, constraints FROM binding_tools ORDER BY tool_name").await?;
         Ok(profiles
             .iter()
             .filter_map(|p| {
-                let (name, version) = (p["name"].as_str()?, u32::try_from(p["version"].as_u64()?).ok()?);
-                let same = |r: &Value| r["profile"].as_str() == Some(name) && r["version"].as_u64() == Some(u64::from(version));
+                let (name, version) = (
+                    p["name"].as_str()?,
+                    u32::try_from(p["version"].as_u64()?).ok()?,
+                );
+                let same = |r: &Value| {
+                    r["profile"].as_str() == Some(name)
+                        && r["version"].as_u64() == Some(u64::from(version))
+                };
                 let bindings = conns
                     .iter()
                     .filter(|r| same(r))
@@ -421,7 +444,10 @@ impl AdminEnv for WorkerEnv {
                                     Some(ToolBinding {
                                         name: t["tool_name"].as_str()?.to_owned(),
                                         hash: t["snapshot_hash"].as_str()?.to_owned(),
-                                        constraints: serde_json::from_str(t["constraints"].as_str().unwrap_or("[]")).ok()?,
+                                        constraints: serde_json::from_str(
+                                            t["constraints"].as_str().unwrap_or("[]"),
+                                        )
+                                        .ok()?,
                                     })
                                 })
                                 .collect(),
@@ -452,20 +478,28 @@ impl AdminEnv for WorkerEnv {
             return Ok(false);
         }
         let mut stmts = vec![
-            db.prepare("INSERT INTO profiles (name, version, description, active) VALUES (?, ?, ?, ?)")
-                .bind(&[
-                    p.name.as_str().into(),
-                    int(u64::from(p.version)),
-                    p.description.as_str().into(),
-                    int(u64::from(p.active)),
-                ])
-                .map_err(|_| ())?,
+            db.prepare(
+                "INSERT INTO profiles (name, version, description, active) VALUES (?, ?, ?, ?)",
+            )
+            .bind(&[
+                p.name.as_str().into(),
+                int(u64::from(p.version)),
+                p.description.as_str().into(),
+                int(u64::from(p.active)),
+            ])
+            .map_err(|_| ())?,
         ];
         for b in &p.bindings {
             stmts.push(
-                db.prepare("INSERT INTO bindings (profile, version, connection_id) VALUES (?, ?, ?)")
-                    .bind(&[p.name.as_str().into(), int(u64::from(p.version)), b.connection_id.as_str().into()])
-                    .map_err(|_| ())?,
+                db.prepare(
+                    "INSERT INTO bindings (profile, version, connection_id) VALUES (?, ?, ?)",
+                )
+                .bind(&[
+                    p.name.as_str().into(),
+                    int(u64::from(p.version)),
+                    b.connection_id.as_str().into(),
+                ])
+                .map_err(|_| ())?,
             );
             for t in &b.tools {
                 let constraints = serde_json::to_string(&t.constraints).map_err(|_| ())?;
@@ -497,7 +531,13 @@ impl AdminEnv for WorkerEnv {
             .run()
             .await
             .map_err(|_| ())?;
-        Ok(res.meta().ok().flatten().and_then(|m| m.changes).unwrap_or(0) == 1)
+        Ok(res
+            .meta()
+            .ok()
+            .flatten()
+            .and_then(|m| m.changes)
+            .unwrap_or(0)
+            == 1)
     }
 
     async fn clients(&self) -> Result<ClientsView, ()> {
@@ -510,14 +550,19 @@ impl AdminEnv for WorkerEnv {
             .results::<Value>()
             .map_err(|_| ())?;
         let dcr = db
-            .prepare("SELECT key, value FROM kv WHERE key LIKE 'client:dcr-%' ORDER BY key LIMIT 200")
+            .prepare(
+                "SELECT key, value FROM kv WHERE key LIKE 'client:dcr-%' ORDER BY key LIMIT 200",
+            )
             .all()
             .await
             .map_err(|_| ())?
             .results::<Value>()
             .map_err(|_| ())?;
         Ok(ClientsView {
-            allowed_hosts: hosts.iter().filter_map(|r| r["host"].as_str().map(str::to_owned)).collect(),
+            allowed_hosts: hosts
+                .iter()
+                .filter_map(|r| r["host"].as_str().map(str::to_owned))
+                .collect(),
             dcr: dcr
                 .iter()
                 .filter_map(|r| {
@@ -560,7 +605,10 @@ impl AdminEnv for WorkerEnv {
             c.approved = approved;
             let value = serde_json::to_vec(&c).map_err(|_| ())?;
             if matches!(
-                self.kv.compare_and_swap(&key, Some(row.version), value).await.map_err(|_| ())?,
+                self.kv
+                    .compare_and_swap(&key, Some(row.version), value)
+                    .await
+                    .map_err(|_| ())?,
                 CasOutcome::Written(_)
             ) {
                 return Ok(true);
@@ -581,10 +629,15 @@ impl AdminEnv for WorkerEnv {
             .map_err(|_| ())?;
         let mut out = Vec::new();
         for r in &rows {
-            let (Some(id), Some(fid)) = (r["id"].as_str(), r["id"].as_str().and_then(FamilyId::parse)) else {
+            let (Some(id), Some(fid)) =
+                (r["id"].as_str(), r["id"].as_str().and_then(FamilyId::parse))
+            else {
                 continue;
             };
-            let family = grant_ops::get(&self.grants.for_family(&fid)).await.ok().flatten();
+            let family = grant_ops::get(&self.grants.for_family(&fid))
+                .await
+                .ok()
+                .flatten();
             out.push(GrantView {
                 id: id.to_owned(),
                 client_id: r["client_id"].as_str().unwrap_or_default().to_owned(),
@@ -636,7 +689,10 @@ impl AdminEnv for WorkerEnv {
         Ok(rows
             .into_iter()
             .map(|mut r| {
-                if let Some(o) = r["outcome"].as_str().and_then(|s| serde_json::from_str::<Value>(s).ok()) {
+                if let Some(o) = r["outcome"]
+                    .as_str()
+                    .and_then(|s| serde_json::from_str::<Value>(s).ok())
+                {
                     r["outcome"] = o;
                 }
                 r

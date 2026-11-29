@@ -1,6 +1,6 @@
 # Deploying the authorization server (M2)
 
-What exists after M2: discovery documents, `/authorize` with consent, `/token`, `/register` and `/revoke`. `/mcp` and the admin app answer 501 until M3 and M5.
+What exists after M2: discovery documents, `/authorize` with consent, `/token`, `/register` and `/revoke`. `/mcp` and the admin app arrive in M3 to M5 (below).
 
 ## One-time Cloudflare setup
 1. **D1**: `wrangler d1 create yugate`, put the id in `crates/worker/wrangler.toml`, then `wrangler d1 migrations apply DB --remote`.
@@ -57,3 +57,18 @@ Until the admin screens exist (M5) the API is driven with `curl`. Every write ne
 Access tokens refresh on demand, once at a time per connection. A refresh token the upstream rejects marks the connection `unauthorized` (its tools disappear from `tools/list`) until you authorize again. A call that gets a 401 is not repeated (it may have run); the client sees "renewed, try again" and the next call works.
 
 Not yet: Client ID Metadata Documents as the gateway's identity with upstreams (`auth: "cimd"` is refused), and automatic re-pinning when an upstream's metadata drifts (the pin stays; re-create the connection to change it).
+
+## The admin app (M5)
+
+Everything above that said "SQL until M5" is now done in the admin app at `https://<ADMIN_HOST>/admin`, which is the same Access application as the admin API (`/admin*` is already in its path list). Apply `migrations/0004_grants.sql` (an index of grants for the Grants screen).
+
+**Build before deploying.** The Worker serves the app from the `ASSETS` binding (`[assets]` in `wrangler.toml`, directory `admin/dist`). Run `npm ci && npm run build` in `admin/` first; `wrangler deploy` and `wrangler dev` both refuse to start without the directory. `run_worker_first = true` means every request reaches the Worker, which checks the Access assertion before it hands out a single file, so the binding is never public. Pages carry `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; ...`, `nosniff`, `X-Frame-Options: DENY` and `no-referrer`; the app uses no inline script or style.
+
+What the screens do:
+- **Connections**: add (`none`, automatic registration, or an existing client), confirm the pinned issuer (type its host when it is not the server's own or a known vendor's), authorize, sync, suspend or resume, label (holds private data, trust), delete (type the alias). *Tools* shows each snapshot; a changed one is shown as a line diff against the approved version, as plain text with control and bidi characters made visible. Approving applies to exactly that hash.
+- **Profiles**: versions are immutable, so saving creates the next one. Only approved snapshots can be bound, optionally with argument constraints (JSON, see the M3 section). A profile that binds a connection labelled *holds private data* next to an *untrusted* one needs the owner to type both aliases (`notion with other`). Deactivate or activate a version; grants on a deactivated version stop working at once.
+- **Clients**: allowed client hosts and approval of dynamically registered clients.
+- **Grants**: list and revoke; the next request with that token fails.
+- **Audit**: newest first; sizes and digests only.
+
+After the upstream's authorization page the gateway sends the browser back to `/admin/connections?connected=<id>` (or `?error=<code>`), which the app shows once and removes from the address bar.

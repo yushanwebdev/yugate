@@ -69,14 +69,17 @@ mod entry {
 
         // Unknown paths and wrong methods never load configuration or read a body.
         let kind = cfg.classify(&host);
-        let route = match (
-            kind,
-            resolve(
-                kind.unwrap_or(HostKind::Gateway),
-                Method::parse(&method),
-                url.path(),
-            ),
-        ) {
+        let resolution = resolve(
+            kind.unwrap_or(HostKind::Gateway),
+            Method::parse(&method),
+            url.path(),
+        );
+        if let (Some(HostKind::Admin), Resolution::Route(r)) = (kind, &resolution)
+            && r.id == RouteId::AdminApp
+        {
+            return serve_app(&req, &env, url.path()).await;
+        }
+        let route = match (kind, resolution) {
             (Some(HostKind::Gateway), Resolution::Route(r)) => Some(r),
             (Some(HostKind::Admin), Resolution::Route(r))
                 if matches!(r.id, RouteId::AdminApi | RouteId::UpstreamCallback) =>
@@ -155,6 +158,74 @@ mod entry {
             }
         }
         respond(plan(&cfg, &host, &method, url.path()))
+    }
+
+    /// The admin SPA (E15). The shell and its assets are served only after the
+    /// same Access check the API uses (C20); the page runs under a CSP that
+    /// allows its own script and style and nothing else (C23).
+    async fn serve_app(req: &Request, env: &Env, path: &str) -> Result<Response> {
+        use yugate_core::admin::{AppFile, app_file, app_gate};
+
+        let Some(file) = app_file(path) else {
+            return bare(404);
+        };
+        let headers: Vec<(String, String)> = req
+            .headers()
+            .entries()
+            .map(|(k, v)| (k.to_ascii_lowercase(), v))
+            .collect();
+        let creq = as_server::Request {
+            method: Method::Get,
+            path,
+            query: "",
+            headers: &headers,
+            body: &[],
+        };
+        let wenv = match WorkerEnv::load(env, false).await {
+            Ok(e) => e,
+            Err(e) => {
+                worker::console_error!("configuration error: {e}");
+                return bare(500);
+            }
+        };
+        if let Err(r) = app_gate(&wenv, &creq).await {
+            return bare(r.status);
+        }
+        let (asset_path, content_type, cache) = match file {
+            AppFile::Shell => ("/".to_owned(), "text/html; charset=utf-8", "no-store"),
+            AppFile::Asset(name) => (
+                format!("/assets/{name}"),
+                match name.rsplit_once('.').map(|(_, e)| e) {
+                    Some("js") => "text/javascript; charset=utf-8",
+                    Some("css") => "text/css; charset=utf-8",
+                    _ => return bare(404),
+                },
+                "private, max-age=3600",
+            ),
+        };
+        let mut asset = env
+            .assets("ASSETS")?
+            .fetch(format!("https://assets.invalid{asset_path}"), None)
+            .await?;
+        if asset.status_code() != 200 {
+            return bare(404);
+        }
+        let bytes = asset.bytes().await?;
+        let mut resp = Response::from_bytes(bytes)?;
+        let h = resp.headers_mut();
+        h.set("Content-Type", content_type)?;
+        h.set("Cache-Control", cache)?;
+        h.set("X-Content-Type-Options", "nosniff")?;
+        h.set("Referrer-Policy", "no-referrer")?;
+        h.set("X-Frame-Options", "DENY")?;
+        h.set("Cross-Origin-Opener-Policy", "same-origin")?;
+        h.set("Cross-Origin-Resource-Policy", "same-origin")?;
+        h.set(
+            "Content-Security-Policy",
+            "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; \
+             base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+        )?;
+        Ok(resp)
     }
 
     fn respond(reply: Reply) -> Result<Response> {
