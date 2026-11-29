@@ -105,6 +105,10 @@ pub struct Connection {
     /// owner to type the issuer's host (T20).
     #[serde(default)]
     pub typed_confirmation: Option<String>,
+    /// The connection reaches the owner's private data (mail, notes, files). A profile that
+    /// binds one together with an untrusted connection needs a typed confirmation (C3).
+    #[serde(default)]
+    pub private_source: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -138,6 +142,7 @@ impl Connection {
             era: None,
             needs_reauth: false,
             typed_confirmation: None,
+            private_source: false,
         })
     }
 

@@ -156,7 +156,7 @@ pub fn resolve<'a>(bindings: &'a [BindingView], exposed: &str) -> Result<Resolve
 
 /// A JSON pointer is empty or starts with `/` (RFC 6901). Anything else would
 /// address nothing, silently disabling the rule, so it is refused.
-fn pointer_ok(p: &str) -> bool {
+pub fn pointer_ok(p: &str) -> bool {
     p.is_empty() || p.starts_with('/')
 }
 

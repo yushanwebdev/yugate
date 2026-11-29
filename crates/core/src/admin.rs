@@ -8,6 +8,8 @@
 //! application's audience before anything else runs.
 
 use serde_json::{Value, json};
+
+pub use crate::admin_manage::{ClientsView, DcrView, GrantView, ProfileVersion, Snapshot};
 use subtle::ConstantTimeEq;
 
 use crate::{
@@ -101,13 +103,60 @@ pub trait AdminEnv {
     async fn list_upstream(&self, c: &Connection) -> Result<Listing, UpstreamError>;
     async fn known_snapshots(&self, id: &str) -> Result<Vec<SnapshotRef>, ()>;
     async fn add_snapshots(&self, id: &str, new: &[(String, Value)]) -> Result<(), ()>;
+
+    // Tool approval, profiles, clients, grants and the audit view (M5). The
+    // defaults refuse, so an environment implements only what it serves.
+    async fn snapshots(&self, _id: &str) -> Result<Vec<Snapshot>, ()> {
+        Err(())
+    }
+    async fn set_snapshot_approved(
+        &self,
+        _id: &str,
+        _hash: &str,
+        _approved: bool,
+    ) -> Result<bool, ()> {
+        Err(())
+    }
+    async fn profiles(&self) -> Result<Vec<ProfileVersion>, ()> {
+        Err(())
+    }
+    /// Insert the version, its bindings and tools in one transaction; `false` when it exists.
+    async fn create_profile(&self, _p: &ProfileVersion) -> Result<bool, ()> {
+        Err(())
+    }
+    async fn set_profile_active(
+        &self,
+        _name: &str,
+        _version: u32,
+        _active: bool,
+    ) -> Result<bool, ()> {
+        Err(())
+    }
+    async fn clients(&self) -> Result<ClientsView, ()> {
+        Err(())
+    }
+    async fn set_host_allowed(&self, _host: &str, _allowed: bool) -> Result<(), ()> {
+        Err(())
+    }
+    async fn set_dcr_approved(&self, _client_id: &str, _approved: bool) -> Result<bool, ()> {
+        Err(())
+    }
+    async fn grants(&self) -> Result<Vec<GrantView>, ()> {
+        Err(())
+    }
+    async fn revoke_grant(&self, _id: &str) -> Result<bool, ()> {
+        Err(())
+    }
+    async fn audit(&self, _before: Option<u64>, _limit: u32) -> Result<Vec<Value>, ()> {
+        Err(())
+    }
 }
 
-fn j(status: u16, v: &Value) -> Response {
+pub(crate) fn j(status: u16, v: &Value) -> Response {
     Response::json(status, v).no_store()
 }
 
-fn err(status: u16, code: &str) -> Response {
+pub(crate) fn err(status: u16, code: &str) -> Response {
     j(status, &json!({"error": code}))
 }
 
@@ -124,7 +173,7 @@ fn view(c: &Connection) -> Value {
     })
 }
 
-fn json_body(req: &Request<'_>) -> Result<Value, Response> {
+pub(crate) fn json_body(req: &Request<'_>) -> Result<Value, Response> {
     let ct_ok = req
         .header("content-type")
         .and_then(|c| c.split(';').next())
@@ -169,6 +218,9 @@ pub async fn handle<E: AdminEnv>(env: &E, req: &Request<'_>) -> Option<Response>
     }
     let rest = path.strip_prefix("/api/admin/").unwrap_or_default();
     let parts: Vec<&str> = rest.split('/').collect();
+    if let Some(r) = crate::admin_manage::route(env, req, &parts, &who).await {
+        return Some(r);
+    }
     Some(match (req.method, parts.as_slice()) {
         (Method::Get, ["connections"]) => list(env).await,
         (Method::Post, ["connections"]) => create(env, req).await,
