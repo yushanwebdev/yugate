@@ -291,8 +291,10 @@ if (chromium) {
     assert.equal(await page.locator('input[type=radio]:checked').count(), 0);
     await page.click('text=read only').catch(() => {});
     await page.check('input[value="work@3"]');
-    await Promise.all([page.waitForURL(/claude\.ai\/api\/mcp\/auth_callback/), page.click('button[value=approve]')]);
-    const u = new URL(page.url());
+    // Watch the request, not the final URL: with real network access the callback
+    // host may answer or redirect before the page settles.
+    const [cb] = await Promise.all([page.waitForRequest(/claude\.ai\/api\/mcp\/auth_callback/), page.click('button[value=approve]')]);
+    const u = new URL(cb.url());
     assert.ok(u.searchParams.get('code'));
     assert.equal(u.searchParams.get('state'), 'st1');
     assert.equal(u.searchParams.get('iss'), ORIGIN);
@@ -348,7 +350,7 @@ if (chromium) {
     assert.equal(resp.status(), 403, 'Origin check and the SameSite cookie both stop it');
     // The real page is still usable afterwards.
     await page.check('input[value="work@3"]');
-    await Promise.all([page.waitForURL(/auth_callback/), page.click('button[value=approve]')]);
+    await Promise.all([page.waitForRequest(/auth_callback/), page.click('button[value=approve]')]);
     await ctx.close();
   });
 
