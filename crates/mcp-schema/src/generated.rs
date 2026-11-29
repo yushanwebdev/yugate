@@ -7,15 +7,15 @@
 pub struct Annotations {
     /**Describes who the intended audience of this object or data is.
 
-    It can include multiple entries to indicate content useful for multiple audiences (e.g., `["user", "assistant"]`).*/
+It can include multiple entries to indicate content useful for multiple audiences (e.g., `["user", "assistant"]`).*/
     #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
     pub audience: ::std::vec::Vec<Role>,
     /**The moment the resource was last modified, as an ISO 8601 formatted string.
 
-    Should be an ISO 8601 formatted string (e.g., "2025-01-12T15:00:58Z").
+Should be an ISO 8601 formatted string (e.g., "2025-01-12T15:00:58Z").
 
-    Examples: last activity timestamp in an open file, timestamp when the resource
-    was attached, etc.*/
+Examples: last activity timestamp in an open file, timestamp when the resource
+was attached, etc.*/
     #[serde(
         rename = "lastModified",
         skip_serializing_if = "::std::option::Option::is_none"
@@ -23,9 +23,9 @@ pub struct Annotations {
     pub last_modified: ::std::option::Option<::std::string::String>,
     /**Describes how important this data is for operating the server.
 
-    A value of 1 means "most important," and indicates that the data is
-    effectively required, while 0 means "least important," and indicates that
-    the data is entirely optional.*/
+A value of 1 means "most important," and indicates that the data is
+effectively required, while 0 means "least important," and indicates that
+the data is entirely optional.*/
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub priority: ::std::option::Option<f64>,
 }
@@ -37,10 +37,7 @@ pub struct AudioContent {
     pub annotations: ::std::option::Option<Annotations>,
     ///The base64-encoded audio data.
     pub data: ::std::string::String,
-    #[serde(
-        rename = "_meta",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "_meta", skip_serializing_if = "::std::option::Option::is_none")]
     pub meta: ::std::option::Option<MetaObject>,
     ///The MIME type of the audio. Different providers may support different audio types.
     #[serde(rename = "mimeType")]
@@ -59,7 +56,7 @@ pub struct AudioContent {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum AudioContentType {
     #[serde(rename = "audio")]
@@ -74,7 +71,9 @@ impl ::std::fmt::Display for AudioContentType {
 }
 impl ::std::str::FromStr for AudioContentType {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "audio" => Ok(Self::Audio),
             _ => Err("invalid value".into()),
@@ -83,7 +82,9 @@ impl ::std::str::FromStr for AudioContentType {
 }
 impl ::std::convert::TryFrom<&str> for AudioContentType {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -101,11 +102,11 @@ pub struct BaseMetadata {
     ///Intended for programmatic or logical use, but used as a display name in past specs or fallback (if title isn't present).
     pub name: ::std::string::String,
     /**Intended for UI and end-user contexts — optimized to be human-readable and easily understood,
-    even by those unfamiliar with domain-specific terminology.
+even by those unfamiliar with domain-specific terminology.
 
-    If not provided, the name should be used for display (except for {@link Tool},
-    where `annotations.title` should be given precedence over using `name`,
-    if present).*/
+If not provided, the name should be used for display (except for {@link Tool},
+where `annotations.title` should be given precedence over using `name`,
+if present).*/
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub title: ::std::option::Option<::std::string::String>,
 }
@@ -114,16 +115,10 @@ pub struct BaseMetadata {
 pub struct BlobResourceContents {
     ///A base64-encoded string representing the binary data of the item.
     pub blob: ::std::string::String,
-    #[serde(
-        rename = "_meta",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "_meta", skip_serializing_if = "::std::option::Option::is_none")]
     pub meta: ::std::option::Option<MetaObject>,
     ///The MIME type of this resource, if known.
-    #[serde(
-        rename = "mimeType",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "mimeType", skip_serializing_if = "::std::option::Option::is_none")]
     pub mime_type: ::std::option::Option<::std::string::String>,
     ///The URI of this resource.
     pub uri: ::std::string::String,
@@ -151,7 +146,7 @@ pub struct BooleanSchema {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum BooleanSchemaType {
     #[serde(rename = "boolean")]
@@ -166,7 +161,9 @@ impl ::std::fmt::Display for BooleanSchemaType {
 }
 impl ::std::str::FromStr for BooleanSchemaType {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "boolean" => Ok(Self::Boolean),
             _ => Err("invalid value".into()),
@@ -175,7 +172,9 @@ impl ::std::str::FromStr for BooleanSchemaType {
 }
 impl ::std::convert::TryFrom<&str> for BooleanSchemaType {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -191,39 +190,36 @@ impl ::std::convert::TryFrom<::std::string::String> for BooleanSchemaType {
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 pub struct CacheableResult {
     /**Indicates the intended scope of the cached response, analogous to HTTP
-    `Cache-Control: public` vs `Cache-Control: private`.
+`Cache-Control: public` vs `Cache-Control: private`.
 
-    - `"public"`: The response does not contain user-specific data. Any
-      client or intermediary (e.g., shared gateway, caching proxy) MAY cache
-      the response and serve it across authorization contexts.
-    - `"private"`: The response MAY be cached and reused only within the
-      same authorization context. Caches MUST NOT be shared across
-      authorization contexts (e.g., a different access token requires a
-      different cache).*/
+- `"public"`: The response does not contain user-specific data. Any
+  client or intermediary (e.g., shared gateway, caching proxy) MAY cache
+  the response and serve it across authorization contexts.
+- `"private"`: The response MAY be cached and reused only within the
+  same authorization context. Caches MUST NOT be shared across
+  authorization contexts (e.g., a different access token requires a
+  different cache).*/
     #[serde(rename = "cacheScope")]
     pub cache_scope: CacheableResultCacheScope,
-    #[serde(
-        rename = "_meta",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "_meta", skip_serializing_if = "::std::option::Option::is_none")]
     pub meta: ::std::option::Option<ResultMetaObject>,
     /**Indicates the type of the result, which allows the client to determine
-    how to parse the result object.
+how to parse the result object.
 
-    Servers implementing this protocol version MUST include this field.
-    For backward compatibility, when a client receives a result from a
-    server implementing an earlier protocol version (which does not include
-    `resultType`), the client MUST treat the absent field as `"complete"`.*/
+Servers implementing this protocol version MUST include this field.
+For backward compatibility, when a client receives a result from a
+server implementing an earlier protocol version (which does not include
+`resultType`), the client MUST treat the absent field as `"complete"`.*/
     #[serde(rename = "resultType")]
     pub result_type: ::std::string::String,
     /**A hint from the server indicating how long (in milliseconds) the
-    client MAY cache this response before re-fetching. Semantics are
-    analogous to HTTP Cache-Control max-age.
+client MAY cache this response before re-fetching. Semantics are
+analogous to HTTP Cache-Control max-age.
 
-    - If 0, The response SHOULD be considered immediately stale,
-      The client MAY re-fetch every time the result is needed.
-    - If positive, the client SHOULD consider the result fresh for this many
-      milliseconds after receiving the response.*/
+- If 0, The response SHOULD be considered immediately stale,
+  The client MAY re-fetch every time the result is needed.
+- If positive, the client SHOULD consider the result fresh for this many
+  milliseconds after receiving the response.*/
     #[serde(rename = "ttlMs")]
     pub ttl_ms: u64,
 }
@@ -247,7 +243,7 @@ pub struct CacheableResult {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum CacheableResultCacheScope {
     #[serde(rename = "private")]
@@ -265,7 +261,9 @@ impl ::std::fmt::Display for CacheableResultCacheScope {
 }
 impl ::std::str::FromStr for CacheableResultCacheScope {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "private" => Ok(Self::Private),
             "public" => Ok(Self::Public),
@@ -275,7 +273,9 @@ impl ::std::str::FromStr for CacheableResultCacheScope {
 }
 impl ::std::convert::TryFrom<&str> for CacheableResultCacheScope {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -306,7 +306,7 @@ pub struct CallToolRequest {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum CallToolRequestJsonrpc {
     #[serde(rename = "2.0")]
@@ -321,7 +321,9 @@ impl ::std::fmt::Display for CallToolRequestJsonrpc {
 }
 impl ::std::str::FromStr for CallToolRequestJsonrpc {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "2.0" => Ok(Self::X20),
             _ => Err("invalid value".into()),
@@ -330,7 +332,9 @@ impl ::std::str::FromStr for CallToolRequestJsonrpc {
 }
 impl ::std::convert::TryFrom<&str> for CallToolRequestJsonrpc {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -353,7 +357,7 @@ impl ::std::convert::TryFrom<::std::string::String> for CallToolRequestJsonrpc {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum CallToolRequestMethod {
     #[serde(rename = "tools/call")]
@@ -368,7 +372,9 @@ impl ::std::fmt::Display for CallToolRequestMethod {
 }
 impl ::std::str::FromStr for CallToolRequestMethod {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "tools/call" => Ok(Self::ToolsCall),
             _ => Err("invalid value".into()),
@@ -377,7 +383,9 @@ impl ::std::str::FromStr for CallToolRequestMethod {
 }
 impl ::std::convert::TryFrom<&str> for CallToolRequestMethod {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -417,39 +425,33 @@ pub struct CallToolResult {
     pub content: ::std::vec::Vec<ContentBlock>,
     /**Whether the tool call ended in an error.
 
-    If not set, this is assumed to be false (the call was successful).
+If not set, this is assumed to be false (the call was successful).
 
-    Any errors that originate from the tool SHOULD be reported inside the result
-    object, with `isError` set to true, _not_ as an MCP protocol-level error
-    response. Otherwise, the LLM would not be able to see that an error occurred
-    and self-correct.
+Any errors that originate from the tool SHOULD be reported inside the result
+object, with `isError` set to true, _not_ as an MCP protocol-level error
+response. Otherwise, the LLM would not be able to see that an error occurred
+and self-correct.
 
-    However, any errors in _finding_ the tool, an error indicating that the
-    server does not support tool calls, or any other exceptional conditions,
-    should be reported as an MCP error response.*/
-    #[serde(
-        rename = "isError",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+However, any errors in _finding_ the tool, an error indicating that the
+server does not support tool calls, or any other exceptional conditions,
+should be reported as an MCP error response.*/
+    #[serde(rename = "isError", skip_serializing_if = "::std::option::Option::is_none")]
     pub is_error: ::std::option::Option<bool>,
-    #[serde(
-        rename = "_meta",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "_meta", skip_serializing_if = "::std::option::Option::is_none")]
     pub meta: ::std::option::Option<ResultMetaObject>,
     /**Indicates the type of the result, which allows the client to determine
-    how to parse the result object.
+how to parse the result object.
 
-    Servers implementing this protocol version MUST include this field.
-    For backward compatibility, when a client receives a result from a
-    server implementing an earlier protocol version (which does not include
-    `resultType`), the client MUST treat the absent field as `"complete"`.*/
+Servers implementing this protocol version MUST include this field.
+For backward compatibility, when a client receives a result from a
+server implementing an earlier protocol version (which does not include
+`resultType`), the client MUST treat the absent field as `"complete"`.*/
     #[serde(rename = "resultType")]
     pub result_type: ::std::string::String,
     /**An optional JSON value that represents the structured result of the tool call.
 
-    This can be any JSON value (object, array, string, number, boolean, or null)
-    that conforms to the tool's outputSchema if one is defined.*/
+This can be any JSON value (object, array, string, number, boolean, or null)
+that conforms to the tool's outputSchema if one is defined.*/
     #[serde(
         rename = "structuredContent",
         skip_serializing_if = "::std::option::Option::is_none"
@@ -474,7 +476,7 @@ pub struct CallToolResultResponse {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum CallToolResultResponseJsonrpc {
     #[serde(rename = "2.0")]
@@ -489,7 +491,9 @@ impl ::std::fmt::Display for CallToolResultResponseJsonrpc {
 }
 impl ::std::str::FromStr for CallToolResultResponseJsonrpc {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "2.0" => Ok(Self::X20),
             _ => Err("invalid value".into()),
@@ -498,7 +502,9 @@ impl ::std::str::FromStr for CallToolResultResponseJsonrpc {
 }
 impl ::std::convert::TryFrom<&str> for CallToolResultResponseJsonrpc {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -551,7 +557,7 @@ pub struct CancelledNotification {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum CancelledNotificationJsonrpc {
     #[serde(rename = "2.0")]
@@ -566,7 +572,9 @@ impl ::std::fmt::Display for CancelledNotificationJsonrpc {
 }
 impl ::std::str::FromStr for CancelledNotificationJsonrpc {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "2.0" => Ok(Self::X20),
             _ => Err("invalid value".into()),
@@ -575,7 +583,9 @@ impl ::std::str::FromStr for CancelledNotificationJsonrpc {
 }
 impl ::std::convert::TryFrom<&str> for CancelledNotificationJsonrpc {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -598,7 +608,7 @@ impl ::std::convert::TryFrom<::std::string::String> for CancelledNotificationJso
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum CancelledNotificationMethod {
     #[serde(rename = "notifications/cancelled")]
@@ -613,7 +623,9 @@ impl ::std::fmt::Display for CancelledNotificationMethod {
 }
 impl ::std::str::FromStr for CancelledNotificationMethod {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "notifications/cancelled" => Ok(Self::NotificationsCancelled),
             _ => Err("invalid value".into()),
@@ -622,7 +634,9 @@ impl ::std::str::FromStr for CancelledNotificationMethod {
 }
 impl ::std::convert::TryFrom<&str> for CancelledNotificationMethod {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -637,17 +651,14 @@ impl ::std::convert::TryFrom<::std::string::String> for CancelledNotificationMet
 ///Parameters for a `notifications/cancelled` notification.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 pub struct CancelledNotificationParams {
-    #[serde(
-        rename = "_meta",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "_meta", skip_serializing_if = "::std::option::Option::is_none")]
     pub meta: ::std::option::Option<NotificationMetaObject>,
     ///An optional string describing the reason for the cancellation. This MAY be logged or presented to the user.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub reason: ::std::option::Option<::std::string::String>,
     /**The ID of the request to cancel.
 
-    This MUST correspond to the ID of a request the client previously issued.*/
+This MUST correspond to the ID of a request the client previously issued.*/
     #[serde(rename = "requestId")]
     pub request_id: RequestId,
 }
@@ -660,11 +671,11 @@ pub struct ClientCapabilities {
     #[serde(default, skip_serializing_if = "::std::collections::HashMap::is_empty")]
     pub experimental: ::std::collections::HashMap<::std::string::String, JsonObject>,
     /**Optional MCP extensions that the client supports. Keys are extension identifiers
-    (e.g., "io.modelcontextprotocol/oauth-client-credentials"), and values are
-    per-extension settings objects. An empty object indicates support with no settings.
+(e.g., "io.modelcontextprotocol/oauth-client-credentials"), and values are
+per-extension settings objects. An empty object indicates support with no settings.
 
-    Keys MUST follow the {@link MetaObject`_meta` key naming rules}, with a
-    mandatory prefix.*/
+Keys MUST follow the {@link MetaObject`_meta` key naming rules}, with a
+mandatory prefix.*/
     #[serde(default, skip_serializing_if = "::std::collections::HashMap::is_empty")]
     pub extensions: ::std::collections::HashMap<::std::string::String, JsonObject>,
     ///Present if the client supports listing roots.
@@ -685,7 +696,7 @@ pub struct ClientCapabilitiesElicitation {
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Default)]
 pub struct ClientCapabilitiesSampling {
     /**Whether the client supports context inclusion via `includeContext` parameter.
-    If not declared, servers SHOULD only use `includeContext: "none"` (or omit it).*/
+If not declared, servers SHOULD only use `includeContext: "none"` (or omit it).*/
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub context: ::std::option::Option<JsonObject>,
     ///Whether the client supports tool use via `tools` and `toolChoice` parameters.
@@ -716,7 +727,7 @@ pub struct ClientNotification {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum ClientNotificationJsonrpc {
     #[serde(rename = "2.0")]
@@ -731,7 +742,9 @@ impl ::std::fmt::Display for ClientNotificationJsonrpc {
 }
 impl ::std::str::FromStr for ClientNotificationJsonrpc {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "2.0" => Ok(Self::X20),
             _ => Err("invalid value".into()),
@@ -740,7 +753,9 @@ impl ::std::str::FromStr for ClientNotificationJsonrpc {
 }
 impl ::std::convert::TryFrom<&str> for ClientNotificationJsonrpc {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -763,7 +778,7 @@ impl ::std::convert::TryFrom<::std::string::String> for ClientNotificationJsonrp
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum ClientNotificationMethod {
     #[serde(rename = "notifications/cancelled")]
@@ -778,7 +793,9 @@ impl ::std::fmt::Display for ClientNotificationMethod {
 }
 impl ::std::str::FromStr for ClientNotificationMethod {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "notifications/cancelled" => Ok(Self::NotificationsCancelled),
             _ => Err("invalid value".into()),
@@ -787,7 +804,9 @@ impl ::std::str::FromStr for ClientNotificationMethod {
 }
 impl ::std::convert::TryFrom<&str> for ClientNotificationMethod {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -903,7 +922,7 @@ pub struct CompleteRequest {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum CompleteRequestJsonrpc {
     #[serde(rename = "2.0")]
@@ -918,7 +937,9 @@ impl ::std::fmt::Display for CompleteRequestJsonrpc {
 }
 impl ::std::str::FromStr for CompleteRequestJsonrpc {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "2.0" => Ok(Self::X20),
             _ => Err("invalid value".into()),
@@ -927,7 +948,9 @@ impl ::std::str::FromStr for CompleteRequestJsonrpc {
 }
 impl ::std::convert::TryFrom<&str> for CompleteRequestJsonrpc {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -950,7 +973,7 @@ impl ::std::convert::TryFrom<::std::string::String> for CompleteRequestJsonrpc {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum CompleteRequestMethod {
     #[serde(rename = "completion/complete")]
@@ -965,7 +988,9 @@ impl ::std::fmt::Display for CompleteRequestMethod {
 }
 impl ::std::str::FromStr for CompleteRequestMethod {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "completion/complete" => Ok(Self::CompletionComplete),
             _ => Err("invalid value".into()),
@@ -974,7 +999,9 @@ impl ::std::str::FromStr for CompleteRequestMethod {
 }
 impl ::std::convert::TryFrom<&str> for CompleteRequestMethod {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -1010,7 +1037,10 @@ pub struct CompleteRequestParamsArgument {
 pub struct CompleteRequestParamsContext {
     ///Previously-resolved variables in a URI template or prompt.
     #[serde(default, skip_serializing_if = "::std::collections::HashMap::is_empty")]
-    pub arguments: ::std::collections::HashMap<::std::string::String, ::std::string::String>,
+    pub arguments: ::std::collections::HashMap<
+        ::std::string::String,
+        ::std::string::String,
+    >,
 }
 ///`CompleteRequestParamsRef`
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -1033,18 +1063,15 @@ impl ::std::convert::From<ResourceTemplateReference> for CompleteRequestParamsRe
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 pub struct CompleteResult {
     pub completion: CompleteResultCompletion,
-    #[serde(
-        rename = "_meta",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "_meta", skip_serializing_if = "::std::option::Option::is_none")]
     pub meta: ::std::option::Option<ResultMetaObject>,
     /**Indicates the type of the result, which allows the client to determine
-    how to parse the result object.
+how to parse the result object.
 
-    Servers implementing this protocol version MUST include this field.
-    For backward compatibility, when a client receives a result from a
-    server implementing an earlier protocol version (which does not include
-    `resultType`), the client MUST treat the absent field as `"complete"`.*/
+Servers implementing this protocol version MUST include this field.
+For backward compatibility, when a client receives a result from a
+server implementing an earlier protocol version (which does not include
+`resultType`), the client MUST treat the absent field as `"complete"`.*/
     #[serde(rename = "resultType")]
     pub result_type: ::std::string::String,
 }
@@ -1052,10 +1079,7 @@ pub struct CompleteResult {
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 pub struct CompleteResultCompletion {
     ///Indicates whether there are additional completion options beyond those provided in the current response, even if the exact total is unknown.
-    #[serde(
-        rename = "hasMore",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "hasMore", skip_serializing_if = "::std::option::Option::is_none")]
     pub has_more: ::std::option::Option<bool>,
     ///The total number of completion options available. This can exceed the number of values actually sent in the response.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
@@ -1081,7 +1105,7 @@ pub struct CompleteResultResponse {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum CompleteResultResponseJsonrpc {
     #[serde(rename = "2.0")]
@@ -1096,7 +1120,9 @@ impl ::std::fmt::Display for CompleteResultResponseJsonrpc {
 }
 impl ::std::str::FromStr for CompleteResultResponseJsonrpc {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "2.0" => Ok(Self::X20),
             _ => Err("invalid value".into()),
@@ -1105,7 +1131,9 @@ impl ::std::str::FromStr for CompleteResultResponseJsonrpc {
 }
 impl ::std::convert::TryFrom<&str> for CompleteResultResponseJsonrpc {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -1169,7 +1197,7 @@ pub struct CreateMessageRequest {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum CreateMessageRequestMethod {
     #[serde(rename = "sampling/createMessage")]
@@ -1184,7 +1212,9 @@ impl ::std::fmt::Display for CreateMessageRequestMethod {
 }
 impl ::std::str::FromStr for CreateMessageRequestMethod {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "sampling/createMessage" => Ok(Self::SamplingCreateMessage),
             _ => Err("invalid value".into()),
@@ -1193,7 +1223,9 @@ impl ::std::str::FromStr for CreateMessageRequestMethod {
 }
 impl ::std::convert::TryFrom<&str> for CreateMessageRequestMethod {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -1209,11 +1241,11 @@ impl ::std::convert::TryFrom<::std::string::String> for CreateMessageRequestMeth
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 pub struct CreateMessageRequestParams {
     /**A request to include context from one or more MCP servers (including the caller), to be attached to the prompt.
-    The client MAY ignore this request.
+The client MAY ignore this request.
 
-    Default is `"none"`. The values `"thisServer"` and `"allServers"` are deprecated (SEP-2596): servers SHOULD
-    omit this field or use `"none"`, and SHOULD only use the deprecated values if the client declares
-    {@link ClientCapabilities.sampling.context}.*/
+Default is `"none"`. The values `"thisServer"` and `"allServers"` are deprecated (SEP-2596): servers SHOULD
+omit this field or use `"none"`, and SHOULD only use the deprecated values if the client declares
+{@link ClientCapabilities.sampling.context}.*/
     #[serde(
         rename = "includeContext",
         skip_serializing_if = "::std::option::Option::is_none"
@@ -1221,7 +1253,7 @@ pub struct CreateMessageRequestParams {
     pub include_context: ::std::option::Option<CreateMessageRequestParamsIncludeContext>,
     /**The requested maximum number of tokens to sample (to prevent runaway completions).
 
-    The client MAY choose to sample fewer tokens than the requested maximum.*/
+The client MAY choose to sample fewer tokens than the requested maximum.*/
     #[serde(rename = "maxTokens")]
     pub max_tokens: i64,
     pub messages: ::std::vec::Vec<SamplingMessage>,
@@ -1249,15 +1281,15 @@ pub struct CreateMessageRequestParams {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub temperature: ::std::option::Option<f64>,
     /**Controls how the model uses tools.
-    The client MUST return an error if this field is provided but {@link ClientCapabilities.sampling.tools} is not declared.
-    Default is `{ mode: "auto" }`.*/
+The client MUST return an error if this field is provided but {@link ClientCapabilities.sampling.tools} is not declared.
+Default is `{ mode: "auto" }`.*/
     #[serde(
         rename = "toolChoice",
         skip_serializing_if = "::std::option::Option::is_none"
     )]
     pub tool_choice: ::std::option::Option<ToolChoice>,
     /**Tools that the model may use during generation.
-    The client MUST return an error if this field is provided but {@link ClientCapabilities.sampling.tools} is not declared.*/
+The client MUST return an error if this field is provided but {@link ClientCapabilities.sampling.tools} is not declared.*/
     #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
     pub tools: ::std::vec::Vec<Tool>,
 }
@@ -1277,7 +1309,7 @@ omit this field or use `"none"`, and SHOULD only use the deprecated values if th
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum CreateMessageRequestParamsIncludeContext {
     #[serde(rename = "allServers")]
@@ -1298,7 +1330,9 @@ impl ::std::fmt::Display for CreateMessageRequestParamsIncludeContext {
 }
 impl ::std::str::FromStr for CreateMessageRequestParamsIncludeContext {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "allServers" => Ok(Self::AllServers),
             "none" => Ok(Self::None),
@@ -1309,11 +1343,14 @@ impl ::std::str::FromStr for CreateMessageRequestParamsIncludeContext {
 }
 impl ::std::convert::TryFrom<&str> for CreateMessageRequestParamsIncludeContext {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
-impl ::std::convert::TryFrom<::std::string::String> for CreateMessageRequestParamsIncludeContext {
+impl ::std::convert::TryFrom<::std::string::String>
+for CreateMessageRequestParamsIncludeContext {
     type Error = self::error::ConversionError;
     fn try_from(
         value: ::std::string::String,
@@ -1327,23 +1364,20 @@ to inspect the response (human in the loop) and decide whether to allow the serv
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 pub struct CreateMessageResult {
     pub content: CreateMessageResultContent,
-    #[serde(
-        rename = "_meta",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "_meta", skip_serializing_if = "::std::option::Option::is_none")]
     pub meta: ::std::option::Option<MetaObject>,
     ///The name of the model that generated the message.
     pub model: ::std::string::String,
     pub role: Role,
     /**The reason why sampling stopped, if known.
 
-    Standard values:
-    - `"endTurn"`: Natural end of the assistant's turn
-    - `"stopSequence"`: A stop sequence was encountered
-    - `"maxTokens"`: Maximum token limit was reached
-    - `"toolUse"`: The model wants to use one or more tools
+Standard values:
+- `"endTurn"`: Natural end of the assistant's turn
+- `"stopSequence"`: A stop sequence was encountered
+- `"maxTokens"`: Maximum token limit was reached
+- `"toolUse"`: The model wants to use one or more tools
 
-    This field is an open string to allow for provider-specific stop reasons.*/
+This field is an open string to allow for provider-specific stop reasons.*/
     #[serde(
         rename = "stopReason",
         skip_serializing_if = "::std::option::Option::is_none"
@@ -1387,15 +1421,22 @@ impl ::std::convert::From<ToolResultContent> for CreateMessageResultContent {
     }
 }
 impl ::std::convert::From<::std::vec::Vec<SamplingMessageContentBlock>>
-    for CreateMessageResultContent
-{
+for CreateMessageResultContent {
     fn from(value: ::std::vec::Vec<SamplingMessageContentBlock>) -> Self {
         Self::Array(value)
     }
 }
 ///An opaque token used to represent a cursor for pagination.
 #[derive(
-    ::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd
 )]
 #[serde(transparent)]
 pub struct Cursor(pub ::std::string::String);
@@ -1448,7 +1489,7 @@ pub struct DiscoverRequest {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum DiscoverRequestJsonrpc {
     #[serde(rename = "2.0")]
@@ -1463,7 +1504,9 @@ impl ::std::fmt::Display for DiscoverRequestJsonrpc {
 }
 impl ::std::str::FromStr for DiscoverRequestJsonrpc {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "2.0" => Ok(Self::X20),
             _ => Err("invalid value".into()),
@@ -1472,7 +1515,9 @@ impl ::std::str::FromStr for DiscoverRequestJsonrpc {
 }
 impl ::std::convert::TryFrom<&str> for DiscoverRequestJsonrpc {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -1495,7 +1540,7 @@ impl ::std::convert::TryFrom<::std::string::String> for DiscoverRequestJsonrpc {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum DiscoverRequestMethod {
     #[serde(rename = "server/discover")]
@@ -1510,7 +1555,9 @@ impl ::std::fmt::Display for DiscoverRequestMethod {
 }
 impl ::std::str::FromStr for DiscoverRequestMethod {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "server/discover" => Ok(Self::ServerDiscover),
             _ => Err("invalid value".into()),
@@ -1519,7 +1566,9 @@ impl ::std::str::FromStr for DiscoverRequestMethod {
 }
 impl ::std::convert::TryFrom<&str> for DiscoverRequestMethod {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -1535,53 +1584,50 @@ impl ::std::convert::TryFrom<::std::string::String> for DiscoverRequestMethod {
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 pub struct DiscoverResult {
     /**Indicates the intended scope of the cached response, analogous to HTTP
-    `Cache-Control: public` vs `Cache-Control: private`.
+`Cache-Control: public` vs `Cache-Control: private`.
 
-    - `"public"`: The response does not contain user-specific data. Any
-      client or intermediary (e.g., shared gateway, caching proxy) MAY cache
-      the response and serve it across authorization contexts.
-    - `"private"`: The response MAY be cached and reused only within the
-      same authorization context. Caches MUST NOT be shared across
-      authorization contexts (e.g., a different access token requires a
-      different cache).*/
+- `"public"`: The response does not contain user-specific data. Any
+  client or intermediary (e.g., shared gateway, caching proxy) MAY cache
+  the response and serve it across authorization contexts.
+- `"private"`: The response MAY be cached and reused only within the
+  same authorization context. Caches MUST NOT be shared across
+  authorization contexts (e.g., a different access token requires a
+  different cache).*/
     #[serde(rename = "cacheScope")]
     pub cache_scope: DiscoverResultCacheScope,
     ///The capabilities of the server.
     pub capabilities: ServerCapabilities,
     /**Natural-language guidance describing the server and its features.
 
-    This can be used by clients to improve an LLM's understanding of
-    available tools (e.g., by including it in a system prompt). It should
-    focus on information that helps the model use the server effectively
-    and should not duplicate information already in tool descriptions.*/
+This can be used by clients to improve an LLM's understanding of
+available tools (e.g., by including it in a system prompt). It should
+focus on information that helps the model use the server effectively
+and should not duplicate information already in tool descriptions.*/
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub instructions: ::std::option::Option<::std::string::String>,
-    #[serde(
-        rename = "_meta",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "_meta", skip_serializing_if = "::std::option::Option::is_none")]
     pub meta: ::std::option::Option<ResultMetaObject>,
     /**Indicates the type of the result, which allows the client to determine
-    how to parse the result object.
+how to parse the result object.
 
-    Servers implementing this protocol version MUST include this field.
-    For backward compatibility, when a client receives a result from a
-    server implementing an earlier protocol version (which does not include
-    `resultType`), the client MUST treat the absent field as `"complete"`.*/
+Servers implementing this protocol version MUST include this field.
+For backward compatibility, when a client receives a result from a
+server implementing an earlier protocol version (which does not include
+`resultType`), the client MUST treat the absent field as `"complete"`.*/
     #[serde(rename = "resultType")]
     pub result_type: ::std::string::String,
     /**MCP Protocol Versions this server supports. The client should choose a
-    version from this list for use in subsequent requests.*/
+version from this list for use in subsequent requests.*/
     #[serde(rename = "supportedVersions")]
     pub supported_versions: ::std::vec::Vec<::std::string::String>,
     /**A hint from the server indicating how long (in milliseconds) the
-    client MAY cache this response before re-fetching. Semantics are
-    analogous to HTTP Cache-Control max-age.
+client MAY cache this response before re-fetching. Semantics are
+analogous to HTTP Cache-Control max-age.
 
-    - If 0, The response SHOULD be considered immediately stale,
-      The client MAY re-fetch every time the result is needed.
-    - If positive, the client SHOULD consider the result fresh for this many
-      milliseconds after receiving the response.*/
+- If 0, The response SHOULD be considered immediately stale,
+  The client MAY re-fetch every time the result is needed.
+- If positive, the client SHOULD consider the result fresh for this many
+  milliseconds after receiving the response.*/
     #[serde(rename = "ttlMs")]
     pub ttl_ms: u64,
 }
@@ -1605,7 +1651,7 @@ pub struct DiscoverResult {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum DiscoverResultCacheScope {
     #[serde(rename = "private")]
@@ -1623,7 +1669,9 @@ impl ::std::fmt::Display for DiscoverResultCacheScope {
 }
 impl ::std::str::FromStr for DiscoverResultCacheScope {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "private" => Ok(Self::Private),
             "public" => Ok(Self::Public),
@@ -1633,7 +1681,9 @@ impl ::std::str::FromStr for DiscoverResultCacheScope {
 }
 impl ::std::convert::TryFrom<&str> for DiscoverResultCacheScope {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -1663,7 +1713,7 @@ pub struct DiscoverResultResponse {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum DiscoverResultResponseJsonrpc {
     #[serde(rename = "2.0")]
@@ -1678,7 +1728,9 @@ impl ::std::fmt::Display for DiscoverResultResponseJsonrpc {
 }
 impl ::std::str::FromStr for DiscoverResultResponseJsonrpc {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "2.0" => Ok(Self::X20),
             _ => Err("invalid value".into()),
@@ -1687,7 +1739,9 @@ impl ::std::str::FromStr for DiscoverResultResponseJsonrpc {
 }
 impl ::std::convert::TryFrom<&str> for DiscoverResultResponseJsonrpc {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -1727,7 +1781,7 @@ pub struct ElicitRequestFormParams {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum ElicitRequestFormParamsMode {
     #[serde(rename = "form")]
@@ -1742,7 +1796,9 @@ impl ::std::fmt::Display for ElicitRequestFormParamsMode {
 }
 impl ::std::str::FromStr for ElicitRequestFormParamsMode {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "form" => Ok(Self::Form),
             _ => Err("invalid value".into()),
@@ -1751,7 +1807,9 @@ impl ::std::str::FromStr for ElicitRequestFormParamsMode {
 }
 impl ::std::convert::TryFrom<&str> for ElicitRequestFormParamsMode {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -1767,13 +1825,13 @@ impl ::std::convert::TryFrom<::std::string::String> for ElicitRequestFormParamsM
 Only top-level properties are allowed, without nesting.*/
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 pub struct ElicitRequestFormParamsRequestedSchema {
-    pub properties: ::std::collections::HashMap<::std::string::String, PrimitiveSchemaDefinition>,
+    pub properties: ::std::collections::HashMap<
+        ::std::string::String,
+        PrimitiveSchemaDefinition,
+    >,
     #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
     pub required: ::std::vec::Vec<::std::string::String>,
-    #[serde(
-        rename = "$schema",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "$schema", skip_serializing_if = "::std::option::Option::is_none")]
     pub schema: ::std::option::Option<::std::string::String>,
     #[serde(rename = "type")]
     pub type_: ElicitRequestFormParamsRequestedSchemaType,
@@ -1789,7 +1847,7 @@ pub struct ElicitRequestFormParamsRequestedSchema {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum ElicitRequestFormParamsRequestedSchemaType {
     #[serde(rename = "object")]
@@ -1804,7 +1862,9 @@ impl ::std::fmt::Display for ElicitRequestFormParamsRequestedSchemaType {
 }
 impl ::std::str::FromStr for ElicitRequestFormParamsRequestedSchemaType {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "object" => Ok(Self::Object),
             _ => Err("invalid value".into()),
@@ -1813,11 +1873,14 @@ impl ::std::str::FromStr for ElicitRequestFormParamsRequestedSchemaType {
 }
 impl ::std::convert::TryFrom<&str> for ElicitRequestFormParamsRequestedSchemaType {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
-impl ::std::convert::TryFrom<::std::string::String> for ElicitRequestFormParamsRequestedSchemaType {
+impl ::std::convert::TryFrom<::std::string::String>
+for ElicitRequestFormParamsRequestedSchemaType {
     type Error = self::error::ConversionError;
     fn try_from(
         value: ::std::string::String,
@@ -1836,7 +1899,7 @@ impl ::std::convert::TryFrom<::std::string::String> for ElicitRequestFormParamsR
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum ElicitRequestMethod {
     #[serde(rename = "elicitation/create")]
@@ -1851,7 +1914,9 @@ impl ::std::fmt::Display for ElicitRequestMethod {
 }
 impl ::std::str::FromStr for ElicitRequestMethod {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "elicitation/create" => Ok(Self::ElicitationCreate),
             _ => Err("invalid value".into()),
@@ -1860,7 +1925,9 @@ impl ::std::str::FromStr for ElicitRequestMethod {
 }
 impl ::std::convert::TryFrom<&str> for ElicitRequestMethod {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -1910,7 +1977,7 @@ pub struct ElicitRequestUrlParams {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum ElicitRequestUrlParamsMode {
     #[serde(rename = "url")]
@@ -1925,7 +1992,9 @@ impl ::std::fmt::Display for ElicitRequestUrlParamsMode {
 }
 impl ::std::str::FromStr for ElicitRequestUrlParamsMode {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "url" => Ok(Self::Url),
             _ => Err("invalid value".into()),
@@ -1934,7 +2003,9 @@ impl ::std::str::FromStr for ElicitRequestUrlParamsMode {
 }
 impl ::std::convert::TryFrom<&str> for ElicitRequestUrlParamsMode {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -1950,15 +2021,18 @@ impl ::std::convert::TryFrom<::std::string::String> for ElicitRequestUrlParamsMo
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 pub struct ElicitResult {
     /**The user action in response to the elicitation.
-    - `"accept"`: User submitted the form/confirmed the action
-    - `"decline"`: User explicitly declined the action
-    - `"cancel"`: User dismissed without making an explicit choice*/
+- `"accept"`: User submitted the form/confirmed the action
+- `"decline"`: User explicitly declined the action
+- `"cancel"`: User dismissed without making an explicit choice*/
     pub action: ElicitResultAction,
     /**The submitted form data, only present when action is `"accept"` and mode was `"form"`.
-    Contains values matching the requested schema.
-    Omitted for out-of-band mode responses.*/
+Contains values matching the requested schema.
+Omitted for out-of-band mode responses.*/
     #[serde(default, skip_serializing_if = "::std::collections::HashMap::is_empty")]
-    pub content: ::std::collections::HashMap<::std::string::String, ElicitResultContentValue>,
+    pub content: ::std::collections::HashMap<
+        ::std::string::String,
+        ElicitResultContentValue,
+    >,
 }
 /**The user action in response to the elicitation.
 - `"accept"`: User submitted the form/confirmed the action
@@ -1974,7 +2048,7 @@ pub struct ElicitResult {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum ElicitResultAction {
     #[serde(rename = "accept")]
@@ -1995,7 +2069,9 @@ impl ::std::fmt::Display for ElicitResultAction {
 }
 impl ::std::str::FromStr for ElicitResultAction {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "accept" => Ok(Self::Accept),
             "cancel" => Ok(Self::Cancel),
@@ -2006,7 +2082,9 @@ impl ::std::str::FromStr for ElicitResultAction {
 }
 impl ::std::convert::TryFrom<&str> for ElicitResultAction {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -2025,12 +2103,14 @@ pub enum ElicitResultContentValue {
     Variant0(::std::vec::Vec<::std::string::String>),
     Variant1(ElicitResultContentValueVariant1),
 }
-impl ::std::convert::From<::std::vec::Vec<::std::string::String>> for ElicitResultContentValue {
+impl ::std::convert::From<::std::vec::Vec<::std::string::String>>
+for ElicitResultContentValue {
     fn from(value: ::std::vec::Vec<::std::string::String>) -> Self {
         Self::Variant0(value)
     }
 }
-impl ::std::convert::From<ElicitResultContentValueVariant1> for ElicitResultContentValue {
+impl ::std::convert::From<ElicitResultContentValueVariant1>
+for ElicitResultContentValue {
     fn from(value: ElicitResultContentValueVariant1) -> Self {
         Self::Variant1(value)
     }
@@ -2071,10 +2151,7 @@ pub struct EmbeddedResource {
     ///Optional annotations for the client.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub annotations: ::std::option::Option<Annotations>,
-    #[serde(
-        rename = "_meta",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "_meta", skip_serializing_if = "::std::option::Option::is_none")]
     pub meta: ::std::option::Option<MetaObject>,
     pub resource: EmbeddedResourceResource,
     #[serde(rename = "type")]
@@ -2108,7 +2185,7 @@ impl ::std::convert::From<BlobResourceContents> for EmbeddedResourceResource {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum EmbeddedResourceType {
     #[serde(rename = "resource")]
@@ -2123,7 +2200,9 @@ impl ::std::fmt::Display for EmbeddedResourceType {
 }
 impl ::std::str::FromStr for EmbeddedResourceType {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "resource" => Ok(Self::Resource),
             _ => Err("invalid value".into()),
@@ -2132,7 +2211,9 @@ impl ::std::str::FromStr for EmbeddedResourceType {
 }
 impl ::std::convert::TryFrom<&str> for EmbeddedResourceType {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -2208,7 +2289,7 @@ pub struct GetPromptRequest {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum GetPromptRequestJsonrpc {
     #[serde(rename = "2.0")]
@@ -2223,7 +2304,9 @@ impl ::std::fmt::Display for GetPromptRequestJsonrpc {
 }
 impl ::std::str::FromStr for GetPromptRequestJsonrpc {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "2.0" => Ok(Self::X20),
             _ => Err("invalid value".into()),
@@ -2232,7 +2315,9 @@ impl ::std::str::FromStr for GetPromptRequestJsonrpc {
 }
 impl ::std::convert::TryFrom<&str> for GetPromptRequestJsonrpc {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -2255,7 +2340,7 @@ impl ::std::convert::TryFrom<::std::string::String> for GetPromptRequestJsonrpc 
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum GetPromptRequestMethod {
     #[serde(rename = "prompts/get")]
@@ -2270,7 +2355,9 @@ impl ::std::fmt::Display for GetPromptRequestMethod {
 }
 impl ::std::str::FromStr for GetPromptRequestMethod {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "prompts/get" => Ok(Self::PromptsGet),
             _ => Err("invalid value".into()),
@@ -2279,7 +2366,9 @@ impl ::std::str::FromStr for GetPromptRequestMethod {
 }
 impl ::std::convert::TryFrom<&str> for GetPromptRequestMethod {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -2296,7 +2385,10 @@ impl ::std::convert::TryFrom<::std::string::String> for GetPromptRequestMethod {
 pub struct GetPromptRequestParams {
     ///Arguments to use for templating the prompt.
     #[serde(default, skip_serializing_if = "::std::collections::HashMap::is_empty")]
-    pub arguments: ::std::collections::HashMap<::std::string::String, ::std::string::String>,
+    pub arguments: ::std::collections::HashMap<
+        ::std::string::String,
+        ::std::string::String,
+    >,
     #[serde(
         rename = "inputResponses",
         skip_serializing_if = "::std::option::Option::is_none"
@@ -2319,18 +2411,15 @@ pub struct GetPromptResult {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub description: ::std::option::Option<::std::string::String>,
     pub messages: ::std::vec::Vec<PromptMessage>,
-    #[serde(
-        rename = "_meta",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "_meta", skip_serializing_if = "::std::option::Option::is_none")]
     pub meta: ::std::option::Option<ResultMetaObject>,
     /**Indicates the type of the result, which allows the client to determine
-    how to parse the result object.
+how to parse the result object.
 
-    Servers implementing this protocol version MUST include this field.
-    For backward compatibility, when a client receives a result from a
-    server implementing an earlier protocol version (which does not include
-    `resultType`), the client MUST treat the absent field as `"complete"`.*/
+Servers implementing this protocol version MUST include this field.
+For backward compatibility, when a client receives a result from a
+server implementing an earlier protocol version (which does not include
+`resultType`), the client MUST treat the absent field as `"complete"`.*/
     #[serde(rename = "resultType")]
     pub result_type: ::std::string::String,
 }
@@ -2352,7 +2441,7 @@ pub struct GetPromptResultResponse {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum GetPromptResultResponseJsonrpc {
     #[serde(rename = "2.0")]
@@ -2367,7 +2456,9 @@ impl ::std::fmt::Display for GetPromptResultResponseJsonrpc {
 }
 impl ::std::str::FromStr for GetPromptResultResponseJsonrpc {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "2.0" => Ok(Self::X20),
             _ => Err("invalid value".into()),
@@ -2376,7 +2467,9 @@ impl ::std::str::FromStr for GetPromptResultResponseJsonrpc {
 }
 impl ::std::convert::TryFrom<&str> for GetPromptResultResponseJsonrpc {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -2443,7 +2536,9 @@ impl ::std::convert::From<HeaderMismatchErrorErrorCode> for i64 {
 }
 impl ::std::str::FromStr for HeaderMismatchErrorErrorCode {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value
             .parse::<i64>()
             .map_err(|e| ::std::string::ToString::to_string(&e).into())
@@ -2452,7 +2547,9 @@ impl ::std::str::FromStr for HeaderMismatchErrorErrorCode {
 }
 impl ::std::convert::TryFrom<i64> for HeaderMismatchErrorErrorCode {
     type Error = self::error::ConversionError;
-    fn try_from(value: i64) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: i64,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         if ![-32020_i64].contains(&value) {
             Err("invalid value".into())
         } else {
@@ -2466,7 +2563,7 @@ impl<'de> ::serde::Deserialize<'de> for HeaderMismatchErrorErrorCode {
         D: ::serde::Deserializer<'de>,
     {
         Self::try_from(<i64>::deserialize(deserializer)?)
-            .map_err(|e| <D::Error as ::serde::de::Error>::custom(e.to_string()))
+            .map_err(|e| { <D::Error as ::serde::de::Error>::custom(e.to_string()) })
     }
 }
 ///`HeaderMismatchErrorJsonrpc`
@@ -2480,7 +2577,7 @@ impl<'de> ::serde::Deserialize<'de> for HeaderMismatchErrorErrorCode {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum HeaderMismatchErrorJsonrpc {
     #[serde(rename = "2.0")]
@@ -2495,7 +2592,9 @@ impl ::std::fmt::Display for HeaderMismatchErrorJsonrpc {
 }
 impl ::std::str::FromStr for HeaderMismatchErrorJsonrpc {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "2.0" => Ok(Self::X20),
             _ => Err("invalid value".into()),
@@ -2504,7 +2603,9 @@ impl ::std::str::FromStr for HeaderMismatchErrorJsonrpc {
 }
 impl ::std::convert::TryFrom<&str> for HeaderMismatchErrorJsonrpc {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -2520,32 +2621,29 @@ impl ::std::convert::TryFrom<::std::string::String> for HeaderMismatchErrorJsonr
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 pub struct Icon {
     /**Optional MIME type override if the source MIME type is missing or generic.
-    For example: `"image/png"`, `"image/jpeg"`, or `"image/svg+xml"`.*/
-    #[serde(
-        rename = "mimeType",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+For example: `"image/png"`, `"image/jpeg"`, or `"image/svg+xml"`.*/
+    #[serde(rename = "mimeType", skip_serializing_if = "::std::option::Option::is_none")]
     pub mime_type: ::std::option::Option<::std::string::String>,
     /**Optional array of strings that specify sizes at which the icon can be used.
-    Each string should be in WxH format (e.g., `"48x48"`, `"96x96"`) or `"any"` for scalable formats like SVG.
+Each string should be in WxH format (e.g., `"48x48"`, `"96x96"`) or `"any"` for scalable formats like SVG.
 
-    If not provided, the client should assume that the icon can be used at any size.*/
+If not provided, the client should assume that the icon can be used at any size.*/
     #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
     pub sizes: ::std::vec::Vec<::std::string::String>,
     /**A standard URI pointing to an icon resource. May be an HTTP/HTTPS URL or a
-    `data:` URI with Base64-encoded image data.
+`data:` URI with Base64-encoded image data.
 
-    Consumers SHOULD take steps to ensure URLs serving icons are from the
-    same domain as the client/server or a trusted domain.
+Consumers SHOULD take steps to ensure URLs serving icons are from the
+same domain as the client/server or a trusted domain.
 
-    Consumers SHOULD take appropriate precautions when consuming SVGs as they can contain
-    executable JavaScript.*/
+Consumers SHOULD take appropriate precautions when consuming SVGs as they can contain
+executable JavaScript.*/
     pub src: ::std::string::String,
     /**Optional specifier for the theme this icon is designed for. `"light"` indicates
-    the icon is designed to be used with a light background, and `"dark"` indicates
-    the icon is designed to be used with a dark background.
+the icon is designed to be used with a light background, and `"dark"` indicates
+the icon is designed to be used with a dark background.
 
-    If not provided, the client should assume the icon can be used with any theme.*/
+If not provided, the client should assume the icon can be used with any theme.*/
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub theme: ::std::option::Option<IconTheme>,
 }
@@ -2564,7 +2662,7 @@ If not provided, the client should assume the icon can be used with any theme.*/
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum IconTheme {
     #[serde(rename = "dark")]
@@ -2582,7 +2680,9 @@ impl ::std::fmt::Display for IconTheme {
 }
 impl ::std::str::FromStr for IconTheme {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "dark" => Ok(Self::Dark),
             "light" => Ok(Self::Light),
@@ -2592,7 +2692,9 @@ impl ::std::str::FromStr for IconTheme {
 }
 impl ::std::convert::TryFrom<&str> for IconTheme {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -2609,13 +2711,13 @@ impl ::std::convert::TryFrom<::std::string::String> for IconTheme {
 pub struct Icons {
     /**Optional set of sized icons that the client can display in a user interface.
 
-    Clients that support rendering icons MUST support at least the following MIME types:
-    - `image/png` - PNG images (safe, universal compatibility)
-    - `image/jpeg` (and `image/jpg`) - JPEG images (safe, universal compatibility)
+Clients that support rendering icons MUST support at least the following MIME types:
+- `image/png` - PNG images (safe, universal compatibility)
+- `image/jpeg` (and `image/jpg`) - JPEG images (safe, universal compatibility)
 
-    Clients that support rendering icons SHOULD also support:
-    - `image/svg+xml` - SVG images (scalable but requires security precautions)
-    - `image/webp` - WebP images (modern, efficient format)*/
+Clients that support rendering icons SHOULD also support:
+- `image/svg+xml` - SVG images (scalable but requires security precautions)
+- `image/webp` - WebP images (modern, efficient format)*/
     #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
     pub icons: ::std::vec::Vec<Icon>,
 }
@@ -2627,10 +2729,7 @@ pub struct ImageContent {
     pub annotations: ::std::option::Option<Annotations>,
     ///The base64-encoded image data.
     pub data: ::std::string::String,
-    #[serde(
-        rename = "_meta",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "_meta", skip_serializing_if = "::std::option::Option::is_none")]
     pub meta: ::std::option::Option<MetaObject>,
     ///The MIME type of the image. Different providers may support different image types.
     #[serde(rename = "mimeType")]
@@ -2649,7 +2748,7 @@ pub struct ImageContent {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum ImageContentType {
     #[serde(rename = "image")]
@@ -2664,7 +2763,9 @@ impl ::std::fmt::Display for ImageContentType {
 }
 impl ::std::str::FromStr for ImageContentType {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "image" => Ok(Self::Image),
             _ => Err("invalid value".into()),
@@ -2673,7 +2774,9 @@ impl ::std::str::FromStr for ImageContentType {
 }
 impl ::std::convert::TryFrom<&str> for ImageContentType {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -2690,30 +2793,30 @@ impl ::std::convert::TryFrom<::std::string::String> for ImageContentType {
 pub struct Implementation {
     /**An optional human-readable description of what this implementation does.
 
-    This can be used by clients or servers to provide context about their purpose
-    and capabilities. For example, a server might describe the types of resources
-    or tools it provides, while a client might describe its intended use case.*/
+This can be used by clients or servers to provide context about their purpose
+and capabilities. For example, a server might describe the types of resources
+or tools it provides, while a client might describe its intended use case.*/
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub description: ::std::option::Option<::std::string::String>,
     /**Optional set of sized icons that the client can display in a user interface.
 
-    Clients that support rendering icons MUST support at least the following MIME types:
-    - `image/png` - PNG images (safe, universal compatibility)
-    - `image/jpeg` (and `image/jpg`) - JPEG images (safe, universal compatibility)
+Clients that support rendering icons MUST support at least the following MIME types:
+- `image/png` - PNG images (safe, universal compatibility)
+- `image/jpeg` (and `image/jpg`) - JPEG images (safe, universal compatibility)
 
-    Clients that support rendering icons SHOULD also support:
-    - `image/svg+xml` - SVG images (scalable but requires security precautions)
-    - `image/webp` - WebP images (modern, efficient format)*/
+Clients that support rendering icons SHOULD also support:
+- `image/svg+xml` - SVG images (scalable but requires security precautions)
+- `image/webp` - WebP images (modern, efficient format)*/
     #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
     pub icons: ::std::vec::Vec<Icon>,
     ///Intended for programmatic or logical use, but used as a display name in past specs or fallback (if title isn't present).
     pub name: ::std::string::String,
     /**Intended for UI and end-user contexts — optimized to be human-readable and easily understood,
-    even by those unfamiliar with domain-specific terminology.
+even by those unfamiliar with domain-specific terminology.
 
-    If not provided, the name should be used for display (except for {@link Tool},
-    where `annotations.title` should be given precedence over using `name`,
-    if present).*/
+If not provided, the name should be used for display (except for {@link Tool},
+where `annotations.title` should be given precedence over using `name`,
+if present).*/
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub title: ::std::option::Option<::std::string::String>,
     ///The version of this implementation.
@@ -2752,24 +2855,29 @@ impl ::std::convert::From<ElicitRequest> for InputRequest {
 Keys are server-assigned identifiers; values are the request objects.*/
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[serde(transparent)]
-pub struct InputRequests(pub ::std::collections::HashMap<::std::string::String, InputRequest>);
+pub struct InputRequests(
+    pub ::std::collections::HashMap<::std::string::String, InputRequest>,
+);
 impl ::std::ops::Deref for InputRequests {
     type Target = ::std::collections::HashMap<::std::string::String, InputRequest>;
-    fn deref(&self) -> &::std::collections::HashMap<::std::string::String, InputRequest> {
+    fn deref(
+        &self,
+    ) -> &::std::collections::HashMap<::std::string::String, InputRequest> {
         &self.0
     }
 }
 impl ::std::convert::From<InputRequests>
-    for ::std::collections::HashMap<::std::string::String, InputRequest>
-{
+for ::std::collections::HashMap<::std::string::String, InputRequest> {
     fn from(value: InputRequests) -> Self {
         value.0
     }
 }
-impl ::std::convert::From<::std::collections::HashMap<::std::string::String, InputRequest>>
-    for InputRequests
-{
-    fn from(value: ::std::collections::HashMap<::std::string::String, InputRequest>) -> Self {
+impl ::std::convert::From<
+    ::std::collections::HashMap<::std::string::String, InputRequest>,
+> for InputRequests {
+    fn from(
+        value: ::std::collections::HashMap<::std::string::String, InputRequest>,
+    ) -> Self {
         Self(value)
     }
 }
@@ -2784,10 +2892,7 @@ pub struct InputRequiredResult {
         skip_serializing_if = "::std::option::Option::is_none"
     )]
     pub input_requests: ::std::option::Option<InputRequests>,
-    #[serde(
-        rename = "_meta",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "_meta", skip_serializing_if = "::std::option::Option::is_none")]
     pub meta: ::std::option::Option<ResultMetaObject>,
     #[serde(
         rename = "requestState",
@@ -2795,12 +2900,12 @@ pub struct InputRequiredResult {
     )]
     pub request_state: ::std::option::Option<::std::string::String>,
     /**Indicates the type of the result, which allows the client to determine
-    how to parse the result object.
+how to parse the result object.
 
-    Servers implementing this protocol version MUST include this field.
-    For backward compatibility, when a client receives a result from a
-    server implementing an earlier protocol version (which does not include
-    `resultType`), the client MUST treat the absent field as `"complete"`.*/
+Servers implementing this protocol version MUST include this field.
+For backward compatibility, when a client receives a result from a
+server implementing an earlier protocol version (which does not include
+`resultType`), the client MUST treat the absent field as `"complete"`.*/
     #[serde(rename = "resultType")]
     pub result_type: ::std::string::String,
 }
@@ -2848,24 +2953,29 @@ Keys correspond to the keys in the {@link InputRequests} map;
 values are the client's result for each request.*/
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[serde(transparent)]
-pub struct InputResponses(pub ::std::collections::HashMap<::std::string::String, InputResponse>);
+pub struct InputResponses(
+    pub ::std::collections::HashMap<::std::string::String, InputResponse>,
+);
 impl ::std::ops::Deref for InputResponses {
     type Target = ::std::collections::HashMap<::std::string::String, InputResponse>;
-    fn deref(&self) -> &::std::collections::HashMap<::std::string::String, InputResponse> {
+    fn deref(
+        &self,
+    ) -> &::std::collections::HashMap<::std::string::String, InputResponse> {
         &self.0
     }
 }
 impl ::std::convert::From<InputResponses>
-    for ::std::collections::HashMap<::std::string::String, InputResponse>
-{
+for ::std::collections::HashMap<::std::string::String, InputResponse> {
     fn from(value: InputResponses) -> Self {
         value.0
     }
 }
-impl ::std::convert::From<::std::collections::HashMap<::std::string::String, InputResponse>>
-    for InputResponses
-{
-    fn from(value: ::std::collections::HashMap<::std::string::String, InputResponse>) -> Self {
+impl ::std::convert::From<
+    ::std::collections::HashMap<::std::string::String, InputResponse>,
+> for InputResponses {
+    fn from(
+        value: ::std::collections::HashMap<::std::string::String, InputResponse>,
+    ) -> Self {
         Self(value)
     }
 }
@@ -2897,7 +3007,9 @@ impl ::std::convert::From<InternalErrorCode> for i64 {
 }
 impl ::std::str::FromStr for InternalErrorCode {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value
             .parse::<i64>()
             .map_err(|e| ::std::string::ToString::to_string(&e).into())
@@ -2906,7 +3018,9 @@ impl ::std::str::FromStr for InternalErrorCode {
 }
 impl ::std::convert::TryFrom<i64> for InternalErrorCode {
     type Error = self::error::ConversionError;
-    fn try_from(value: i64) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: i64,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         if ![-32603_i64].contains(&value) {
             Err("invalid value".into())
         } else {
@@ -2920,7 +3034,7 @@ impl<'de> ::serde::Deserialize<'de> for InternalErrorCode {
         D: ::serde::Deserializer<'de>,
     {
         Self::try_from(<i64>::deserialize(deserializer)?)
-            .map_err(|e| <D::Error as ::serde::de::Error>::custom(e.to_string()))
+            .map_err(|e| { <D::Error as ::serde::de::Error>::custom(e.to_string()) })
     }
 }
 /**A JSON-RPC error indicating that the method parameters are invalid or malformed.
@@ -2960,7 +3074,9 @@ impl ::std::convert::From<InvalidParamsErrorCode> for i64 {
 }
 impl ::std::str::FromStr for InvalidParamsErrorCode {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value
             .parse::<i64>()
             .map_err(|e| ::std::string::ToString::to_string(&e).into())
@@ -2969,7 +3085,9 @@ impl ::std::str::FromStr for InvalidParamsErrorCode {
 }
 impl ::std::convert::TryFrom<i64> for InvalidParamsErrorCode {
     type Error = self::error::ConversionError;
-    fn try_from(value: i64) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: i64,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         if ![-32602_i64].contains(&value) {
             Err("invalid value".into())
         } else {
@@ -2983,7 +3101,7 @@ impl<'de> ::serde::Deserialize<'de> for InvalidParamsErrorCode {
         D: ::serde::Deserializer<'de>,
     {
         Self::try_from(<i64>::deserialize(deserializer)?)
-            .map_err(|e| <D::Error as ::serde::de::Error>::custom(e.to_string()))
+            .map_err(|e| { <D::Error as ::serde::de::Error>::custom(e.to_string()) })
     }
 }
 ///A JSON-RPC error indicating that the request is not a valid request object. This error is returned when the message structure does not conform to the JSON-RPC 2.0 specification requirements for a request (e.g., missing required fields like `jsonrpc` or `method`, or using invalid types for these fields).
@@ -3014,7 +3132,9 @@ impl ::std::convert::From<InvalidRequestErrorCode> for i64 {
 }
 impl ::std::str::FromStr for InvalidRequestErrorCode {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value
             .parse::<i64>()
             .map_err(|e| ::std::string::ToString::to_string(&e).into())
@@ -3023,7 +3143,9 @@ impl ::std::str::FromStr for InvalidRequestErrorCode {
 }
 impl ::std::convert::TryFrom<i64> for InvalidRequestErrorCode {
     type Error = self::error::ConversionError;
-    fn try_from(value: i64) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: i64,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         if ![-32600_i64].contains(&value) {
             Err("invalid value".into())
         } else {
@@ -3037,7 +3159,7 @@ impl<'de> ::serde::Deserialize<'de> for InvalidRequestErrorCode {
         D: ::serde::Deserializer<'de>,
     {
         Self::try_from(<i64>::deserialize(deserializer)?)
-            .map_err(|e| <D::Error as ::serde::de::Error>::custom(e.to_string()))
+            .map_err(|e| { <D::Error as ::serde::de::Error>::custom(e.to_string()) })
     }
 }
 ///`JsonArray`
@@ -3071,16 +3193,16 @@ impl ::std::ops::Deref for JsonObject {
     }
 }
 impl ::std::convert::From<JsonObject>
-    for ::std::collections::HashMap<::std::string::String, JsonValue>
-{
+for ::std::collections::HashMap<::std::string::String, JsonValue> {
     fn from(value: JsonObject) -> Self {
         value.0
     }
 }
 impl ::std::convert::From<::std::collections::HashMap<::std::string::String, JsonValue>>
-    for JsonObject
-{
-    fn from(value: ::std::collections::HashMap<::std::string::String, JsonValue>) -> Self {
+for JsonObject {
+    fn from(
+        value: ::std::collections::HashMap<::std::string::String, JsonValue>,
+    ) -> Self {
         Self(value)
     }
 }
@@ -3153,7 +3275,7 @@ pub struct JsonrpcErrorResponse {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum JsonrpcErrorResponseJsonrpc {
     #[serde(rename = "2.0")]
@@ -3168,7 +3290,9 @@ impl ::std::fmt::Display for JsonrpcErrorResponseJsonrpc {
 }
 impl ::std::str::FromStr for JsonrpcErrorResponseJsonrpc {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "2.0" => Ok(Self::X20),
             _ => Err("invalid value".into()),
@@ -3177,7 +3301,9 @@ impl ::std::str::FromStr for JsonrpcErrorResponseJsonrpc {
 }
 impl ::std::convert::TryFrom<&str> for JsonrpcErrorResponseJsonrpc {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -3237,7 +3363,7 @@ pub struct JsonrpcNotification {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum JsonrpcNotificationJsonrpc {
     #[serde(rename = "2.0")]
@@ -3252,7 +3378,9 @@ impl ::std::fmt::Display for JsonrpcNotificationJsonrpc {
 }
 impl ::std::str::FromStr for JsonrpcNotificationJsonrpc {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "2.0" => Ok(Self::X20),
             _ => Err("invalid value".into()),
@@ -3261,7 +3389,9 @@ impl ::std::str::FromStr for JsonrpcNotificationJsonrpc {
 }
 impl ::std::convert::TryFrom<&str> for JsonrpcNotificationJsonrpc {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -3293,7 +3423,7 @@ pub struct JsonrpcRequest {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum JsonrpcRequestJsonrpc {
     #[serde(rename = "2.0")]
@@ -3308,7 +3438,9 @@ impl ::std::fmt::Display for JsonrpcRequestJsonrpc {
 }
 impl ::std::str::FromStr for JsonrpcRequestJsonrpc {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "2.0" => Ok(Self::X20),
             _ => Err("invalid value".into()),
@@ -3317,7 +3449,9 @@ impl ::std::str::FromStr for JsonrpcRequestJsonrpc {
 }
 impl ::std::convert::TryFrom<&str> for JsonrpcRequestJsonrpc {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -3364,7 +3498,7 @@ pub struct JsonrpcResultResponse {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum JsonrpcResultResponseJsonrpc {
     #[serde(rename = "2.0")]
@@ -3379,7 +3513,9 @@ impl ::std::fmt::Display for JsonrpcResultResponseJsonrpc {
 }
 impl ::std::str::FromStr for JsonrpcResultResponseJsonrpc {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "2.0" => Ok(Self::X20),
             _ => Err("invalid value".into()),
@@ -3388,7 +3524,9 @@ impl ::std::str::FromStr for JsonrpcResultResponseJsonrpc {
 }
 impl ::std::convert::TryFrom<&str> for JsonrpcResultResponseJsonrpc {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -3411,7 +3549,7 @@ pub struct LegacyTitledEnumSchema {
     #[serde(rename = "enum")]
     pub enum_: ::std::vec::Vec<::std::string::String>,
     /**(Legacy) Display names for enum values.
-    Non-standard according to JSON schema 2020-12.*/
+Non-standard according to JSON schema 2020-12.*/
     #[serde(
         rename = "enumNames",
         default,
@@ -3434,7 +3572,7 @@ pub struct LegacyTitledEnumSchema {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum LegacyTitledEnumSchemaType {
     #[serde(rename = "string")]
@@ -3449,7 +3587,9 @@ impl ::std::fmt::Display for LegacyTitledEnumSchemaType {
 }
 impl ::std::str::FromStr for LegacyTitledEnumSchemaType {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "string" => Ok(Self::String),
             _ => Err("invalid value".into()),
@@ -3458,7 +3598,9 @@ impl ::std::str::FromStr for LegacyTitledEnumSchemaType {
 }
 impl ::std::convert::TryFrom<&str> for LegacyTitledEnumSchemaType {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -3489,7 +3631,7 @@ pub struct ListPromptsRequest {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum ListPromptsRequestJsonrpc {
     #[serde(rename = "2.0")]
@@ -3504,7 +3646,9 @@ impl ::std::fmt::Display for ListPromptsRequestJsonrpc {
 }
 impl ::std::str::FromStr for ListPromptsRequestJsonrpc {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "2.0" => Ok(Self::X20),
             _ => Err("invalid value".into()),
@@ -3513,7 +3657,9 @@ impl ::std::str::FromStr for ListPromptsRequestJsonrpc {
 }
 impl ::std::convert::TryFrom<&str> for ListPromptsRequestJsonrpc {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -3536,7 +3682,7 @@ impl ::std::convert::TryFrom<::std::string::String> for ListPromptsRequestJsonrp
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum ListPromptsRequestMethod {
     #[serde(rename = "prompts/list")]
@@ -3551,7 +3697,9 @@ impl ::std::fmt::Display for ListPromptsRequestMethod {
 }
 impl ::std::str::FromStr for ListPromptsRequestMethod {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "prompts/list" => Ok(Self::PromptsList),
             _ => Err("invalid value".into()),
@@ -3560,7 +3708,9 @@ impl ::std::str::FromStr for ListPromptsRequestMethod {
 }
 impl ::std::convert::TryFrom<&str> for ListPromptsRequestMethod {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -3576,24 +3726,21 @@ impl ::std::convert::TryFrom<::std::string::String> for ListPromptsRequestMethod
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 pub struct ListPromptsResult {
     /**Indicates the intended scope of the cached response, analogous to HTTP
-    `Cache-Control: public` vs `Cache-Control: private`.
+`Cache-Control: public` vs `Cache-Control: private`.
 
-    - `"public"`: The response does not contain user-specific data. Any
-      client or intermediary (e.g., shared gateway, caching proxy) MAY cache
-      the response and serve it across authorization contexts.
-    - `"private"`: The response MAY be cached and reused only within the
-      same authorization context. Caches MUST NOT be shared across
-      authorization contexts (e.g., a different access token requires a
-      different cache).*/
+- `"public"`: The response does not contain user-specific data. Any
+  client or intermediary (e.g., shared gateway, caching proxy) MAY cache
+  the response and serve it across authorization contexts.
+- `"private"`: The response MAY be cached and reused only within the
+  same authorization context. Caches MUST NOT be shared across
+  authorization contexts (e.g., a different access token requires a
+  different cache).*/
     #[serde(rename = "cacheScope")]
     pub cache_scope: ListPromptsResultCacheScope,
-    #[serde(
-        rename = "_meta",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "_meta", skip_serializing_if = "::std::option::Option::is_none")]
     pub meta: ::std::option::Option<ResultMetaObject>,
     /**An opaque token representing the pagination position after the last returned result.
-    If present, there may be more results available.*/
+If present, there may be more results available.*/
     #[serde(
         rename = "nextCursor",
         skip_serializing_if = "::std::option::Option::is_none"
@@ -3601,22 +3748,22 @@ pub struct ListPromptsResult {
     pub next_cursor: ::std::option::Option<::std::string::String>,
     pub prompts: ::std::vec::Vec<Prompt>,
     /**Indicates the type of the result, which allows the client to determine
-    how to parse the result object.
+how to parse the result object.
 
-    Servers implementing this protocol version MUST include this field.
-    For backward compatibility, when a client receives a result from a
-    server implementing an earlier protocol version (which does not include
-    `resultType`), the client MUST treat the absent field as `"complete"`.*/
+Servers implementing this protocol version MUST include this field.
+For backward compatibility, when a client receives a result from a
+server implementing an earlier protocol version (which does not include
+`resultType`), the client MUST treat the absent field as `"complete"`.*/
     #[serde(rename = "resultType")]
     pub result_type: ::std::string::String,
     /**A hint from the server indicating how long (in milliseconds) the
-    client MAY cache this response before re-fetching. Semantics are
-    analogous to HTTP Cache-Control max-age.
+client MAY cache this response before re-fetching. Semantics are
+analogous to HTTP Cache-Control max-age.
 
-    - If 0, The response SHOULD be considered immediately stale,
-      The client MAY re-fetch every time the result is needed.
-    - If positive, the client SHOULD consider the result fresh for this many
-      milliseconds after receiving the response.*/
+- If 0, The response SHOULD be considered immediately stale,
+  The client MAY re-fetch every time the result is needed.
+- If positive, the client SHOULD consider the result fresh for this many
+  milliseconds after receiving the response.*/
     #[serde(rename = "ttlMs")]
     pub ttl_ms: u64,
 }
@@ -3640,7 +3787,7 @@ pub struct ListPromptsResult {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum ListPromptsResultCacheScope {
     #[serde(rename = "private")]
@@ -3658,7 +3805,9 @@ impl ::std::fmt::Display for ListPromptsResultCacheScope {
 }
 impl ::std::str::FromStr for ListPromptsResultCacheScope {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "private" => Ok(Self::Private),
             "public" => Ok(Self::Public),
@@ -3668,7 +3817,9 @@ impl ::std::str::FromStr for ListPromptsResultCacheScope {
 }
 impl ::std::convert::TryFrom<&str> for ListPromptsResultCacheScope {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -3698,7 +3849,7 @@ pub struct ListPromptsResultResponse {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum ListPromptsResultResponseJsonrpc {
     #[serde(rename = "2.0")]
@@ -3713,7 +3864,9 @@ impl ::std::fmt::Display for ListPromptsResultResponseJsonrpc {
 }
 impl ::std::str::FromStr for ListPromptsResultResponseJsonrpc {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "2.0" => Ok(Self::X20),
             _ => Err("invalid value".into()),
@@ -3722,11 +3875,14 @@ impl ::std::str::FromStr for ListPromptsResultResponseJsonrpc {
 }
 impl ::std::convert::TryFrom<&str> for ListPromptsResultResponseJsonrpc {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
-impl ::std::convert::TryFrom<::std::string::String> for ListPromptsResultResponseJsonrpc {
+impl ::std::convert::TryFrom<::std::string::String>
+for ListPromptsResultResponseJsonrpc {
     type Error = self::error::ConversionError;
     fn try_from(
         value: ::std::string::String,
@@ -3753,7 +3909,7 @@ pub struct ListResourceTemplatesRequest {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum ListResourceTemplatesRequestJsonrpc {
     #[serde(rename = "2.0")]
@@ -3768,7 +3924,9 @@ impl ::std::fmt::Display for ListResourceTemplatesRequestJsonrpc {
 }
 impl ::std::str::FromStr for ListResourceTemplatesRequestJsonrpc {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "2.0" => Ok(Self::X20),
             _ => Err("invalid value".into()),
@@ -3777,11 +3935,14 @@ impl ::std::str::FromStr for ListResourceTemplatesRequestJsonrpc {
 }
 impl ::std::convert::TryFrom<&str> for ListResourceTemplatesRequestJsonrpc {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
-impl ::std::convert::TryFrom<::std::string::String> for ListResourceTemplatesRequestJsonrpc {
+impl ::std::convert::TryFrom<::std::string::String>
+for ListResourceTemplatesRequestJsonrpc {
     type Error = self::error::ConversionError;
     fn try_from(
         value: ::std::string::String,
@@ -3800,7 +3961,7 @@ impl ::std::convert::TryFrom<::std::string::String> for ListResourceTemplatesReq
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum ListResourceTemplatesRequestMethod {
     #[serde(rename = "resources/templates/list")]
@@ -3815,7 +3976,9 @@ impl ::std::fmt::Display for ListResourceTemplatesRequestMethod {
 }
 impl ::std::str::FromStr for ListResourceTemplatesRequestMethod {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "resources/templates/list" => Ok(Self::ResourcesTemplatesList),
             _ => Err("invalid value".into()),
@@ -3824,11 +3987,14 @@ impl ::std::str::FromStr for ListResourceTemplatesRequestMethod {
 }
 impl ::std::convert::TryFrom<&str> for ListResourceTemplatesRequestMethod {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
-impl ::std::convert::TryFrom<::std::string::String> for ListResourceTemplatesRequestMethod {
+impl ::std::convert::TryFrom<::std::string::String>
+for ListResourceTemplatesRequestMethod {
     type Error = self::error::ConversionError;
     fn try_from(
         value: ::std::string::String,
@@ -3840,24 +4006,21 @@ impl ::std::convert::TryFrom<::std::string::String> for ListResourceTemplatesReq
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 pub struct ListResourceTemplatesResult {
     /**Indicates the intended scope of the cached response, analogous to HTTP
-    `Cache-Control: public` vs `Cache-Control: private`.
+`Cache-Control: public` vs `Cache-Control: private`.
 
-    - `"public"`: The response does not contain user-specific data. Any
-      client or intermediary (e.g., shared gateway, caching proxy) MAY cache
-      the response and serve it across authorization contexts.
-    - `"private"`: The response MAY be cached and reused only within the
-      same authorization context. Caches MUST NOT be shared across
-      authorization contexts (e.g., a different access token requires a
-      different cache).*/
+- `"public"`: The response does not contain user-specific data. Any
+  client or intermediary (e.g., shared gateway, caching proxy) MAY cache
+  the response and serve it across authorization contexts.
+- `"private"`: The response MAY be cached and reused only within the
+  same authorization context. Caches MUST NOT be shared across
+  authorization contexts (e.g., a different access token requires a
+  different cache).*/
     #[serde(rename = "cacheScope")]
     pub cache_scope: ListResourceTemplatesResultCacheScope,
-    #[serde(
-        rename = "_meta",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "_meta", skip_serializing_if = "::std::option::Option::is_none")]
     pub meta: ::std::option::Option<ResultMetaObject>,
     /**An opaque token representing the pagination position after the last returned result.
-    If present, there may be more results available.*/
+If present, there may be more results available.*/
     #[serde(
         rename = "nextCursor",
         skip_serializing_if = "::std::option::Option::is_none"
@@ -3866,22 +4029,22 @@ pub struct ListResourceTemplatesResult {
     #[serde(rename = "resourceTemplates")]
     pub resource_templates: ::std::vec::Vec<ResourceTemplate>,
     /**Indicates the type of the result, which allows the client to determine
-    how to parse the result object.
+how to parse the result object.
 
-    Servers implementing this protocol version MUST include this field.
-    For backward compatibility, when a client receives a result from a
-    server implementing an earlier protocol version (which does not include
-    `resultType`), the client MUST treat the absent field as `"complete"`.*/
+Servers implementing this protocol version MUST include this field.
+For backward compatibility, when a client receives a result from a
+server implementing an earlier protocol version (which does not include
+`resultType`), the client MUST treat the absent field as `"complete"`.*/
     #[serde(rename = "resultType")]
     pub result_type: ::std::string::String,
     /**A hint from the server indicating how long (in milliseconds) the
-    client MAY cache this response before re-fetching. Semantics are
-    analogous to HTTP Cache-Control max-age.
+client MAY cache this response before re-fetching. Semantics are
+analogous to HTTP Cache-Control max-age.
 
-    - If 0, The response SHOULD be considered immediately stale,
-      The client MAY re-fetch every time the result is needed.
-    - If positive, the client SHOULD consider the result fresh for this many
-      milliseconds after receiving the response.*/
+- If 0, The response SHOULD be considered immediately stale,
+  The client MAY re-fetch every time the result is needed.
+- If positive, the client SHOULD consider the result fresh for this many
+  milliseconds after receiving the response.*/
     #[serde(rename = "ttlMs")]
     pub ttl_ms: u64,
 }
@@ -3905,7 +4068,7 @@ pub struct ListResourceTemplatesResult {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum ListResourceTemplatesResultCacheScope {
     #[serde(rename = "private")]
@@ -3923,7 +4086,9 @@ impl ::std::fmt::Display for ListResourceTemplatesResultCacheScope {
 }
 impl ::std::str::FromStr for ListResourceTemplatesResultCacheScope {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "private" => Ok(Self::Private),
             "public" => Ok(Self::Public),
@@ -3933,11 +4098,14 @@ impl ::std::str::FromStr for ListResourceTemplatesResultCacheScope {
 }
 impl ::std::convert::TryFrom<&str> for ListResourceTemplatesResultCacheScope {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
-impl ::std::convert::TryFrom<::std::string::String> for ListResourceTemplatesResultCacheScope {
+impl ::std::convert::TryFrom<::std::string::String>
+for ListResourceTemplatesResultCacheScope {
     type Error = self::error::ConversionError;
     fn try_from(
         value: ::std::string::String,
@@ -3963,7 +4131,7 @@ pub struct ListResourceTemplatesResultResponse {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum ListResourceTemplatesResultResponseJsonrpc {
     #[serde(rename = "2.0")]
@@ -3978,7 +4146,9 @@ impl ::std::fmt::Display for ListResourceTemplatesResultResponseJsonrpc {
 }
 impl ::std::str::FromStr for ListResourceTemplatesResultResponseJsonrpc {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "2.0" => Ok(Self::X20),
             _ => Err("invalid value".into()),
@@ -3987,11 +4157,14 @@ impl ::std::str::FromStr for ListResourceTemplatesResultResponseJsonrpc {
 }
 impl ::std::convert::TryFrom<&str> for ListResourceTemplatesResultResponseJsonrpc {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
-impl ::std::convert::TryFrom<::std::string::String> for ListResourceTemplatesResultResponseJsonrpc {
+impl ::std::convert::TryFrom<::std::string::String>
+for ListResourceTemplatesResultResponseJsonrpc {
     type Error = self::error::ConversionError;
     fn try_from(
         value: ::std::string::String,
@@ -4018,7 +4191,7 @@ pub struct ListResourcesRequest {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum ListResourcesRequestJsonrpc {
     #[serde(rename = "2.0")]
@@ -4033,7 +4206,9 @@ impl ::std::fmt::Display for ListResourcesRequestJsonrpc {
 }
 impl ::std::str::FromStr for ListResourcesRequestJsonrpc {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "2.0" => Ok(Self::X20),
             _ => Err("invalid value".into()),
@@ -4042,7 +4217,9 @@ impl ::std::str::FromStr for ListResourcesRequestJsonrpc {
 }
 impl ::std::convert::TryFrom<&str> for ListResourcesRequestJsonrpc {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -4065,7 +4242,7 @@ impl ::std::convert::TryFrom<::std::string::String> for ListResourcesRequestJson
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum ListResourcesRequestMethod {
     #[serde(rename = "resources/list")]
@@ -4080,7 +4257,9 @@ impl ::std::fmt::Display for ListResourcesRequestMethod {
 }
 impl ::std::str::FromStr for ListResourcesRequestMethod {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "resources/list" => Ok(Self::ResourcesList),
             _ => Err("invalid value".into()),
@@ -4089,7 +4268,9 @@ impl ::std::str::FromStr for ListResourcesRequestMethod {
 }
 impl ::std::convert::TryFrom<&str> for ListResourcesRequestMethod {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -4105,24 +4286,21 @@ impl ::std::convert::TryFrom<::std::string::String> for ListResourcesRequestMeth
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 pub struct ListResourcesResult {
     /**Indicates the intended scope of the cached response, analogous to HTTP
-    `Cache-Control: public` vs `Cache-Control: private`.
+`Cache-Control: public` vs `Cache-Control: private`.
 
-    - `"public"`: The response does not contain user-specific data. Any
-      client or intermediary (e.g., shared gateway, caching proxy) MAY cache
-      the response and serve it across authorization contexts.
-    - `"private"`: The response MAY be cached and reused only within the
-      same authorization context. Caches MUST NOT be shared across
-      authorization contexts (e.g., a different access token requires a
-      different cache).*/
+- `"public"`: The response does not contain user-specific data. Any
+  client or intermediary (e.g., shared gateway, caching proxy) MAY cache
+  the response and serve it across authorization contexts.
+- `"private"`: The response MAY be cached and reused only within the
+  same authorization context. Caches MUST NOT be shared across
+  authorization contexts (e.g., a different access token requires a
+  different cache).*/
     #[serde(rename = "cacheScope")]
     pub cache_scope: ListResourcesResultCacheScope,
-    #[serde(
-        rename = "_meta",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "_meta", skip_serializing_if = "::std::option::Option::is_none")]
     pub meta: ::std::option::Option<ResultMetaObject>,
     /**An opaque token representing the pagination position after the last returned result.
-    If present, there may be more results available.*/
+If present, there may be more results available.*/
     #[serde(
         rename = "nextCursor",
         skip_serializing_if = "::std::option::Option::is_none"
@@ -4130,22 +4308,22 @@ pub struct ListResourcesResult {
     pub next_cursor: ::std::option::Option<::std::string::String>,
     pub resources: ::std::vec::Vec<Resource>,
     /**Indicates the type of the result, which allows the client to determine
-    how to parse the result object.
+how to parse the result object.
 
-    Servers implementing this protocol version MUST include this field.
-    For backward compatibility, when a client receives a result from a
-    server implementing an earlier protocol version (which does not include
-    `resultType`), the client MUST treat the absent field as `"complete"`.*/
+Servers implementing this protocol version MUST include this field.
+For backward compatibility, when a client receives a result from a
+server implementing an earlier protocol version (which does not include
+`resultType`), the client MUST treat the absent field as `"complete"`.*/
     #[serde(rename = "resultType")]
     pub result_type: ::std::string::String,
     /**A hint from the server indicating how long (in milliseconds) the
-    client MAY cache this response before re-fetching. Semantics are
-    analogous to HTTP Cache-Control max-age.
+client MAY cache this response before re-fetching. Semantics are
+analogous to HTTP Cache-Control max-age.
 
-    - If 0, The response SHOULD be considered immediately stale,
-      The client MAY re-fetch every time the result is needed.
-    - If positive, the client SHOULD consider the result fresh for this many
-      milliseconds after receiving the response.*/
+- If 0, The response SHOULD be considered immediately stale,
+  The client MAY re-fetch every time the result is needed.
+- If positive, the client SHOULD consider the result fresh for this many
+  milliseconds after receiving the response.*/
     #[serde(rename = "ttlMs")]
     pub ttl_ms: u64,
 }
@@ -4169,7 +4347,7 @@ pub struct ListResourcesResult {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum ListResourcesResultCacheScope {
     #[serde(rename = "private")]
@@ -4187,7 +4365,9 @@ impl ::std::fmt::Display for ListResourcesResultCacheScope {
 }
 impl ::std::str::FromStr for ListResourcesResultCacheScope {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "private" => Ok(Self::Private),
             "public" => Ok(Self::Public),
@@ -4197,7 +4377,9 @@ impl ::std::str::FromStr for ListResourcesResultCacheScope {
 }
 impl ::std::convert::TryFrom<&str> for ListResourcesResultCacheScope {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -4227,7 +4409,7 @@ pub struct ListResourcesResultResponse {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum ListResourcesResultResponseJsonrpc {
     #[serde(rename = "2.0")]
@@ -4242,7 +4424,9 @@ impl ::std::fmt::Display for ListResourcesResultResponseJsonrpc {
 }
 impl ::std::str::FromStr for ListResourcesResultResponseJsonrpc {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "2.0" => Ok(Self::X20),
             _ => Err("invalid value".into()),
@@ -4251,11 +4435,14 @@ impl ::std::str::FromStr for ListResourcesResultResponseJsonrpc {
 }
 impl ::std::convert::TryFrom<&str> for ListResourcesResultResponseJsonrpc {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
-impl ::std::convert::TryFrom<::std::string::String> for ListResourcesResultResponseJsonrpc {
+impl ::std::convert::TryFrom<::std::string::String>
+for ListResourcesResultResponseJsonrpc {
     type Error = self::error::ConversionError;
     fn try_from(
         value: ::std::string::String,
@@ -4287,7 +4474,7 @@ pub struct ListRootsRequest {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum ListRootsRequestMethod {
     #[serde(rename = "roots/list")]
@@ -4302,7 +4489,9 @@ impl ::std::fmt::Display for ListRootsRequestMethod {
 }
 impl ::std::str::FromStr for ListRootsRequestMethod {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "roots/list" => Ok(Self::RootsList),
             _ => Err("invalid value".into()),
@@ -4311,7 +4500,9 @@ impl ::std::str::FromStr for ListRootsRequestMethod {
 }
 impl ::std::convert::TryFrom<&str> for ListRootsRequestMethod {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -4326,10 +4517,7 @@ impl ::std::convert::TryFrom<::std::string::String> for ListRootsRequestMethod {
 ///`ListRootsRequestParams`
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Default)]
 pub struct ListRootsRequestParams {
-    #[serde(
-        rename = "_meta",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "_meta", skip_serializing_if = "::std::option::Option::is_none")]
     pub meta: ::std::option::Option<MetaObject>,
 }
 /**The result returned by the client for a {@link ListRootsRequestroots/list} request.
@@ -4358,7 +4546,7 @@ pub struct ListToolsRequest {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum ListToolsRequestJsonrpc {
     #[serde(rename = "2.0")]
@@ -4373,7 +4561,9 @@ impl ::std::fmt::Display for ListToolsRequestJsonrpc {
 }
 impl ::std::str::FromStr for ListToolsRequestJsonrpc {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "2.0" => Ok(Self::X20),
             _ => Err("invalid value".into()),
@@ -4382,7 +4572,9 @@ impl ::std::str::FromStr for ListToolsRequestJsonrpc {
 }
 impl ::std::convert::TryFrom<&str> for ListToolsRequestJsonrpc {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -4405,7 +4597,7 @@ impl ::std::convert::TryFrom<::std::string::String> for ListToolsRequestJsonrpc 
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum ListToolsRequestMethod {
     #[serde(rename = "tools/list")]
@@ -4420,7 +4612,9 @@ impl ::std::fmt::Display for ListToolsRequestMethod {
 }
 impl ::std::str::FromStr for ListToolsRequestMethod {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "tools/list" => Ok(Self::ToolsList),
             _ => Err("invalid value".into()),
@@ -4429,7 +4623,9 @@ impl ::std::str::FromStr for ListToolsRequestMethod {
 }
 impl ::std::convert::TryFrom<&str> for ListToolsRequestMethod {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -4445,47 +4641,44 @@ impl ::std::convert::TryFrom<::std::string::String> for ListToolsRequestMethod {
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 pub struct ListToolsResult {
     /**Indicates the intended scope of the cached response, analogous to HTTP
-    `Cache-Control: public` vs `Cache-Control: private`.
+`Cache-Control: public` vs `Cache-Control: private`.
 
-    - `"public"`: The response does not contain user-specific data. Any
-      client or intermediary (e.g., shared gateway, caching proxy) MAY cache
-      the response and serve it across authorization contexts.
-    - `"private"`: The response MAY be cached and reused only within the
-      same authorization context. Caches MUST NOT be shared across
-      authorization contexts (e.g., a different access token requires a
-      different cache).*/
+- `"public"`: The response does not contain user-specific data. Any
+  client or intermediary (e.g., shared gateway, caching proxy) MAY cache
+  the response and serve it across authorization contexts.
+- `"private"`: The response MAY be cached and reused only within the
+  same authorization context. Caches MUST NOT be shared across
+  authorization contexts (e.g., a different access token requires a
+  different cache).*/
     #[serde(rename = "cacheScope")]
     pub cache_scope: ListToolsResultCacheScope,
-    #[serde(
-        rename = "_meta",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "_meta", skip_serializing_if = "::std::option::Option::is_none")]
     pub meta: ::std::option::Option<ResultMetaObject>,
     /**An opaque token representing the pagination position after the last returned result.
-    If present, there may be more results available.*/
+If present, there may be more results available.*/
     #[serde(
         rename = "nextCursor",
         skip_serializing_if = "::std::option::Option::is_none"
     )]
     pub next_cursor: ::std::option::Option<::std::string::String>,
     /**Indicates the type of the result, which allows the client to determine
-    how to parse the result object.
+how to parse the result object.
 
-    Servers implementing this protocol version MUST include this field.
-    For backward compatibility, when a client receives a result from a
-    server implementing an earlier protocol version (which does not include
-    `resultType`), the client MUST treat the absent field as `"complete"`.*/
+Servers implementing this protocol version MUST include this field.
+For backward compatibility, when a client receives a result from a
+server implementing an earlier protocol version (which does not include
+`resultType`), the client MUST treat the absent field as `"complete"`.*/
     #[serde(rename = "resultType")]
     pub result_type: ::std::string::String,
     pub tools: ::std::vec::Vec<Tool>,
     /**A hint from the server indicating how long (in milliseconds) the
-    client MAY cache this response before re-fetching. Semantics are
-    analogous to HTTP Cache-Control max-age.
+client MAY cache this response before re-fetching. Semantics are
+analogous to HTTP Cache-Control max-age.
 
-    - If 0, The response SHOULD be considered immediately stale,
-      The client MAY re-fetch every time the result is needed.
-    - If positive, the client SHOULD consider the result fresh for this many
-      milliseconds after receiving the response.*/
+- If 0, The response SHOULD be considered immediately stale,
+  The client MAY re-fetch every time the result is needed.
+- If positive, the client SHOULD consider the result fresh for this many
+  milliseconds after receiving the response.*/
     #[serde(rename = "ttlMs")]
     pub ttl_ms: u64,
 }
@@ -4509,7 +4702,7 @@ pub struct ListToolsResult {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum ListToolsResultCacheScope {
     #[serde(rename = "private")]
@@ -4527,7 +4720,9 @@ impl ::std::fmt::Display for ListToolsResultCacheScope {
 }
 impl ::std::str::FromStr for ListToolsResultCacheScope {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "private" => Ok(Self::Private),
             "public" => Ok(Self::Public),
@@ -4537,7 +4732,9 @@ impl ::std::str::FromStr for ListToolsResultCacheScope {
 }
 impl ::std::convert::TryFrom<&str> for ListToolsResultCacheScope {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -4567,7 +4764,7 @@ pub struct ListToolsResultResponse {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum ListToolsResultResponseJsonrpc {
     #[serde(rename = "2.0")]
@@ -4582,7 +4779,9 @@ impl ::std::fmt::Display for ListToolsResultResponseJsonrpc {
 }
 impl ::std::str::FromStr for ListToolsResultResponseJsonrpc {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "2.0" => Ok(Self::X20),
             _ => Err("invalid value".into()),
@@ -4591,7 +4790,9 @@ impl ::std::str::FromStr for ListToolsResultResponseJsonrpc {
 }
 impl ::std::convert::TryFrom<&str> for ListToolsResultResponseJsonrpc {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -4617,7 +4818,7 @@ https://datatracker.ietf.org/doc/html/rfc5424#section-6.2.1*/
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum LoggingLevel {
     #[serde(rename = "alert")]
@@ -4653,7 +4854,9 @@ impl ::std::fmt::Display for LoggingLevel {
 }
 impl ::std::str::FromStr for LoggingLevel {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "alert" => Ok(Self::Alert),
             "critical" => Ok(Self::Critical),
@@ -4669,7 +4872,9 @@ impl ::std::str::FromStr for LoggingLevel {
 }
 impl ::std::convert::TryFrom<&str> for LoggingLevel {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -4699,7 +4904,7 @@ pub struct LoggingMessageNotification {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum LoggingMessageNotificationJsonrpc {
     #[serde(rename = "2.0")]
@@ -4714,7 +4919,9 @@ impl ::std::fmt::Display for LoggingMessageNotificationJsonrpc {
 }
 impl ::std::str::FromStr for LoggingMessageNotificationJsonrpc {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "2.0" => Ok(Self::X20),
             _ => Err("invalid value".into()),
@@ -4723,11 +4930,14 @@ impl ::std::str::FromStr for LoggingMessageNotificationJsonrpc {
 }
 impl ::std::convert::TryFrom<&str> for LoggingMessageNotificationJsonrpc {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
-impl ::std::convert::TryFrom<::std::string::String> for LoggingMessageNotificationJsonrpc {
+impl ::std::convert::TryFrom<::std::string::String>
+for LoggingMessageNotificationJsonrpc {
     type Error = self::error::ConversionError;
     fn try_from(
         value: ::std::string::String,
@@ -4746,7 +4956,7 @@ impl ::std::convert::TryFrom<::std::string::String> for LoggingMessageNotificati
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum LoggingMessageNotificationMethod {
     #[serde(rename = "notifications/message")]
@@ -4761,7 +4971,9 @@ impl ::std::fmt::Display for LoggingMessageNotificationMethod {
 }
 impl ::std::str::FromStr for LoggingMessageNotificationMethod {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "notifications/message" => Ok(Self::NotificationsMessage),
             _ => Err("invalid value".into()),
@@ -4770,11 +4982,14 @@ impl ::std::str::FromStr for LoggingMessageNotificationMethod {
 }
 impl ::std::convert::TryFrom<&str> for LoggingMessageNotificationMethod {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
-impl ::std::convert::TryFrom<::std::string::String> for LoggingMessageNotificationMethod {
+impl ::std::convert::TryFrom<::std::string::String>
+for LoggingMessageNotificationMethod {
     type Error = self::error::ConversionError;
     fn try_from(
         value: ::std::string::String,
@@ -4792,10 +5007,7 @@ pub struct LoggingMessageNotificationParams {
     ///An optional name of the logger issuing this message.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub logger: ::std::option::Option<::std::string::String>,
-    #[serde(
-        rename = "_meta",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "_meta", skip_serializing_if = "::std::option::Option::is_none")]
     pub meta: ::std::option::Option<NotificationMetaObject>,
 }
 /**Represents the contents of a `_meta` field, which clients and servers use to attach additional metadata to their interactions.
@@ -4823,16 +5035,16 @@ impl ::std::ops::Deref for MetaObject {
     }
 }
 impl ::std::convert::From<MetaObject>
-    for ::serde_json::Map<::std::string::String, ::serde_json::Value>
-{
+for ::serde_json::Map<::std::string::String, ::serde_json::Value> {
     fn from(value: MetaObject) -> Self {
         value.0
     }
 }
 impl ::std::convert::From<::serde_json::Map<::std::string::String, ::serde_json::Value>>
-    for MetaObject
-{
-    fn from(value: ::serde_json::Map<::std::string::String, ::serde_json::Value>) -> Self {
+for MetaObject {
+    fn from(
+        value: ::serde_json::Map<::std::string::String, ::serde_json::Value>,
+    ) -> Self {
         Self(value)
     }
 }
@@ -4868,7 +5080,9 @@ impl ::std::convert::From<MethodNotFoundErrorCode> for i64 {
 }
 impl ::std::str::FromStr for MethodNotFoundErrorCode {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value
             .parse::<i64>()
             .map_err(|e| ::std::string::ToString::to_string(&e).into())
@@ -4877,7 +5091,9 @@ impl ::std::str::FromStr for MethodNotFoundErrorCode {
 }
 impl ::std::convert::TryFrom<i64> for MethodNotFoundErrorCode {
     type Error = self::error::ConversionError;
-    fn try_from(value: i64) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: i64,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         if ![-32601_i64].contains(&value) {
             Err("invalid value".into())
         } else {
@@ -4891,7 +5107,7 @@ impl<'de> ::serde::Deserialize<'de> for MethodNotFoundErrorCode {
         D: ::serde::Deserializer<'de>,
     {
         Self::try_from(<i64>::deserialize(deserializer)?)
-            .map_err(|e| <D::Error as ::serde::de::Error>::custom(e.to_string()))
+            .map_err(|e| { <D::Error as ::serde::de::Error>::custom(e.to_string()) })
     }
 }
 /**Returned when processing a request requires a capability the client did not
@@ -4929,7 +5145,9 @@ impl ::std::convert::From<MissingRequiredClientCapabilityErrorErrorCode> for i64
 }
 impl ::std::str::FromStr for MissingRequiredClientCapabilityErrorErrorCode {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value
             .parse::<i64>()
             .map_err(|e| ::std::string::ToString::to_string(&e).into())
@@ -4938,7 +5156,9 @@ impl ::std::str::FromStr for MissingRequiredClientCapabilityErrorErrorCode {
 }
 impl ::std::convert::TryFrom<i64> for MissingRequiredClientCapabilityErrorErrorCode {
     type Error = self::error::ConversionError;
-    fn try_from(value: i64) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: i64,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         if ![-32021_i64].contains(&value) {
             Err("invalid value".into())
         } else {
@@ -4952,7 +5172,7 @@ impl<'de> ::serde::Deserialize<'de> for MissingRequiredClientCapabilityErrorErro
         D: ::serde::Deserializer<'de>,
     {
         Self::try_from(<i64>::deserialize(deserializer)?)
-            .map_err(|e| <D::Error as ::serde::de::Error>::custom(e.to_string()))
+            .map_err(|e| { <D::Error as ::serde::de::Error>::custom(e.to_string()) })
     }
 }
 ///`MissingRequiredClientCapabilityErrorErrorData`
@@ -4973,7 +5193,7 @@ pub struct MissingRequiredClientCapabilityErrorErrorData {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum MissingRequiredClientCapabilityErrorJsonrpc {
     #[serde(rename = "2.0")]
@@ -4988,7 +5208,9 @@ impl ::std::fmt::Display for MissingRequiredClientCapabilityErrorJsonrpc {
 }
 impl ::std::str::FromStr for MissingRequiredClientCapabilityErrorJsonrpc {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "2.0" => Ok(Self::X20),
             _ => Err("invalid value".into()),
@@ -4997,13 +5219,14 @@ impl ::std::str::FromStr for MissingRequiredClientCapabilityErrorJsonrpc {
 }
 impl ::std::convert::TryFrom<&str> for MissingRequiredClientCapabilityErrorJsonrpc {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
 impl ::std::convert::TryFrom<::std::string::String>
-    for MissingRequiredClientCapabilityErrorJsonrpc
-{
+for MissingRequiredClientCapabilityErrorJsonrpc {
     type Error = self::error::ConversionError;
     fn try_from(
         value: ::std::string::String,
@@ -5019,13 +5242,13 @@ to the client to interpret.*/
 pub struct ModelHint {
     /**A hint for a model name.
 
-    The client SHOULD treat this as a substring of a model name; for example:
-     - `claude-3-5-sonnet` should match `claude-3-5-sonnet-20241022`
-     - `sonnet` should match `claude-3-5-sonnet-20241022`, `claude-3-sonnet-20240229`, etc.
-     - `claude` should match any Claude model
+The client SHOULD treat this as a substring of a model name; for example:
+ - `claude-3-5-sonnet` should match `claude-3-5-sonnet-20241022`
+ - `sonnet` should match `claude-3-5-sonnet-20241022`, `claude-3-sonnet-20240229`, etc.
+ - `claude` should match any Claude model
 
-    The client MAY also map the string to a different provider's model name or a different model family, as long as it fills a similar niche; for example:
-     - `gemini-1.5-flash` could match `claude-3-haiku-20240307`*/
+The client MAY also map the string to a different provider's model name or a different model family, as long as it fills a similar niche; for example:
+ - `gemini-1.5-flash` could match `claude-3-haiku-20240307`*/
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub name: ::std::option::Option<::std::string::String>,
 }
@@ -5043,8 +5266,8 @@ balance them against other considerations.*/
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Default)]
 pub struct ModelPreferences {
     /**How much to prioritize cost when selecting a model. A value of 0 means cost
-    is not important, while a value of 1 means cost is the most important
-    factor.*/
+is not important, while a value of 1 means cost is the most important
+factor.*/
     #[serde(
         rename = "costPriority",
         skip_serializing_if = "::std::option::Option::is_none"
@@ -5052,24 +5275,24 @@ pub struct ModelPreferences {
     pub cost_priority: ::std::option::Option<f64>,
     /**Optional hints to use for model selection.
 
-    If multiple hints are specified, the client MUST evaluate them in order
-    (such that the first match is taken).
+If multiple hints are specified, the client MUST evaluate them in order
+(such that the first match is taken).
 
-    The client SHOULD prioritize these hints over the numeric priorities, but
-    MAY still use the priorities to select from ambiguous matches.*/
+The client SHOULD prioritize these hints over the numeric priorities, but
+MAY still use the priorities to select from ambiguous matches.*/
     #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
     pub hints: ::std::vec::Vec<ModelHint>,
     /**How much to prioritize intelligence and capabilities when selecting a
-    model. A value of 0 means intelligence is not important, while a value of 1
-    means intelligence is the most important factor.*/
+model. A value of 0 means intelligence is not important, while a value of 1
+means intelligence is the most important factor.*/
     #[serde(
         rename = "intelligencePriority",
         skip_serializing_if = "::std::option::Option::is_none"
     )]
     pub intelligence_priority: ::std::option::Option<f64>,
     /**How much to prioritize sampling speed (latency) when selecting a model. A
-    value of 0 means speed is not important, while a value of 1 means speed is
-    the most important factor.*/
+value of 0 means speed is not important, while a value of 1 means speed is
+the most important factor.*/
     #[serde(
         rename = "speedPriority",
         skip_serializing_if = "::std::option::Option::is_none"
@@ -5095,15 +5318,15 @@ pub struct Notification {
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Default)]
 pub struct NotificationMetaObject {
     /**Identifies the subscription stream a notification was delivered on. The
-    server MUST include this key on every notification delivered via a
-    {@link SubscriptionsListenRequestsubscriptions/listen} stream, so the
-    client can correlate the notification with the originating subscription.
-    The key is absent on notifications not delivered via a subscription
-    stream (e.g. progress notifications for an in-flight request), which is
-    why it is optional here.
+server MUST include this key on every notification delivered via a
+{@link SubscriptionsListenRequestsubscriptions/listen} stream, so the
+client can correlate the notification with the originating subscription.
+The key is absent on notifications not delivered via a subscription
+stream (e.g. progress notifications for an in-flight request), which is
+why it is optional here.
 
-    The value is the JSON-RPC ID of the `subscriptions/listen` request that
-    opened the stream.*/
+The value is the JSON-RPC ID of the `subscriptions/listen` request that
+opened the stream.*/
     #[serde(
         rename = "io.modelcontextprotocol/subscriptionId",
         skip_serializing_if = "::std::option::Option::is_none"
@@ -5113,10 +5336,7 @@ pub struct NotificationMetaObject {
 ///Common params for any notification.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Default)]
 pub struct NotificationParams {
-    #[serde(
-        rename = "_meta",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "_meta", skip_serializing_if = "::std::option::Option::is_none")]
     pub meta: ::std::option::Option<NotificationMetaObject>,
 }
 ///`NumberSchema`
@@ -5146,7 +5366,7 @@ pub struct NumberSchema {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum NumberSchemaType {
     #[serde(rename = "integer")]
@@ -5164,7 +5384,9 @@ impl ::std::fmt::Display for NumberSchemaType {
 }
 impl ::std::str::FromStr for NumberSchemaType {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "integer" => Ok(Self::Integer),
             "number" => Ok(Self::Number),
@@ -5174,7 +5396,9 @@ impl ::std::str::FromStr for NumberSchemaType {
 }
 impl ::std::convert::TryFrom<&str> for NumberSchemaType {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -5205,7 +5429,7 @@ pub struct PaginatedRequest {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum PaginatedRequestJsonrpc {
     #[serde(rename = "2.0")]
@@ -5220,7 +5444,9 @@ impl ::std::fmt::Display for PaginatedRequestJsonrpc {
 }
 impl ::std::str::FromStr for PaginatedRequestJsonrpc {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "2.0" => Ok(Self::X20),
             _ => Err("invalid value".into()),
@@ -5229,7 +5455,9 @@ impl ::std::str::FromStr for PaginatedRequestJsonrpc {
 }
 impl ::std::convert::TryFrom<&str> for PaginatedRequestJsonrpc {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -5245,7 +5473,7 @@ impl ::std::convert::TryFrom<::std::string::String> for PaginatedRequestJsonrpc 
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 pub struct PaginatedRequestParams {
     /**An opaque token representing the current pagination position.
-    If provided, the server should return results starting after this cursor.*/
+If provided, the server should return results starting after this cursor.*/
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub cursor: ::std::option::Option<::std::string::String>,
     #[serde(rename = "_meta")]
@@ -5254,25 +5482,22 @@ pub struct PaginatedRequestParams {
 ///`PaginatedResult`
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 pub struct PaginatedResult {
-    #[serde(
-        rename = "_meta",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "_meta", skip_serializing_if = "::std::option::Option::is_none")]
     pub meta: ::std::option::Option<ResultMetaObject>,
     /**An opaque token representing the pagination position after the last returned result.
-    If present, there may be more results available.*/
+If present, there may be more results available.*/
     #[serde(
         rename = "nextCursor",
         skip_serializing_if = "::std::option::Option::is_none"
     )]
     pub next_cursor: ::std::option::Option<::std::string::String>,
     /**Indicates the type of the result, which allows the client to determine
-    how to parse the result object.
+how to parse the result object.
 
-    Servers implementing this protocol version MUST include this field.
-    For backward compatibility, when a client receives a result from a
-    server implementing an earlier protocol version (which does not include
-    `resultType`), the client MUST treat the absent field as `"complete"`.*/
+Servers implementing this protocol version MUST include this field.
+For backward compatibility, when a client receives a result from a
+server implementing an earlier protocol version (which does not include
+`resultType`), the client MUST treat the absent field as `"complete"`.*/
     #[serde(rename = "resultType")]
     pub result_type: ::std::string::String,
 }
@@ -5304,7 +5529,9 @@ impl ::std::convert::From<ParseErrorCode> for i64 {
 }
 impl ::std::str::FromStr for ParseErrorCode {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value
             .parse::<i64>()
             .map_err(|e| ::std::string::ToString::to_string(&e).into())
@@ -5313,7 +5540,9 @@ impl ::std::str::FromStr for ParseErrorCode {
 }
 impl ::std::convert::TryFrom<i64> for ParseErrorCode {
     type Error = self::error::ConversionError;
-    fn try_from(value: i64) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: i64,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         if ![-32700_i64].contains(&value) {
             Err("invalid value".into())
         } else {
@@ -5327,7 +5556,7 @@ impl<'de> ::serde::Deserialize<'de> for ParseErrorCode {
         D: ::serde::Deserializer<'de>,
     {
         Self::try_from(<i64>::deserialize(deserializer)?)
-            .map_err(|e| <D::Error as ::serde::de::Error>::custom(e.to_string()))
+            .map_err(|e| { <D::Error as ::serde::de::Error>::custom(e.to_string()) })
     }
 }
 /**Restricted schema definitions for strings, numbers, booleans, and enums,
@@ -5369,7 +5598,7 @@ pub struct ProgressNotification {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum ProgressNotificationJsonrpc {
     #[serde(rename = "2.0")]
@@ -5384,7 +5613,9 @@ impl ::std::fmt::Display for ProgressNotificationJsonrpc {
 }
 impl ::std::str::FromStr for ProgressNotificationJsonrpc {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "2.0" => Ok(Self::X20),
             _ => Err("invalid value".into()),
@@ -5393,7 +5624,9 @@ impl ::std::str::FromStr for ProgressNotificationJsonrpc {
 }
 impl ::std::convert::TryFrom<&str> for ProgressNotificationJsonrpc {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -5416,7 +5649,7 @@ impl ::std::convert::TryFrom<::std::string::String> for ProgressNotificationJson
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum ProgressNotificationMethod {
     #[serde(rename = "notifications/progress")]
@@ -5431,7 +5664,9 @@ impl ::std::fmt::Display for ProgressNotificationMethod {
 }
 impl ::std::str::FromStr for ProgressNotificationMethod {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "notifications/progress" => Ok(Self::NotificationsProgress),
             _ => Err("invalid value".into()),
@@ -5440,7 +5675,9 @@ impl ::std::str::FromStr for ProgressNotificationMethod {
 }
 impl ::std::convert::TryFrom<&str> for ProgressNotificationMethod {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -5458,10 +5695,7 @@ pub struct ProgressNotificationParams {
     ///An optional message describing the current progress.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub message: ::std::option::Option<::std::string::String>,
-    #[serde(
-        rename = "_meta",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "_meta", skip_serializing_if = "::std::option::Option::is_none")]
     pub meta: ::std::option::Option<NotificationMetaObject>,
     ///The progress thus far. This should increase every time progress is made, even if the total is unknown.
     pub progress: f64,
@@ -5503,28 +5737,25 @@ pub struct Prompt {
     pub description: ::std::option::Option<::std::string::String>,
     /**Optional set of sized icons that the client can display in a user interface.
 
-    Clients that support rendering icons MUST support at least the following MIME types:
-    - `image/png` - PNG images (safe, universal compatibility)
-    - `image/jpeg` (and `image/jpg`) - JPEG images (safe, universal compatibility)
+Clients that support rendering icons MUST support at least the following MIME types:
+- `image/png` - PNG images (safe, universal compatibility)
+- `image/jpeg` (and `image/jpg`) - JPEG images (safe, universal compatibility)
 
-    Clients that support rendering icons SHOULD also support:
-    - `image/svg+xml` - SVG images (scalable but requires security precautions)
-    - `image/webp` - WebP images (modern, efficient format)*/
+Clients that support rendering icons SHOULD also support:
+- `image/svg+xml` - SVG images (scalable but requires security precautions)
+- `image/webp` - WebP images (modern, efficient format)*/
     #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
     pub icons: ::std::vec::Vec<Icon>,
-    #[serde(
-        rename = "_meta",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "_meta", skip_serializing_if = "::std::option::Option::is_none")]
     pub meta: ::std::option::Option<MetaObject>,
     ///Intended for programmatic or logical use, but used as a display name in past specs or fallback (if title isn't present).
     pub name: ::std::string::String,
     /**Intended for UI and end-user contexts — optimized to be human-readable and easily understood,
-    even by those unfamiliar with domain-specific terminology.
+even by those unfamiliar with domain-specific terminology.
 
-    If not provided, the name should be used for display (except for {@link Tool},
-    where `annotations.title` should be given precedence over using `name`,
-    if present).*/
+If not provided, the name should be used for display (except for {@link Tool},
+where `annotations.title` should be given precedence over using `name`,
+if present).*/
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub title: ::std::option::Option<::std::string::String>,
 }
@@ -5540,11 +5771,11 @@ pub struct PromptArgument {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub required: ::std::option::Option<bool>,
     /**Intended for UI and end-user contexts — optimized to be human-readable and easily understood,
-    even by those unfamiliar with domain-specific terminology.
+even by those unfamiliar with domain-specific terminology.
 
-    If not provided, the name should be used for display (except for {@link Tool},
-    where `annotations.title` should be given precedence over using `name`,
-    if present).*/
+If not provided, the name should be used for display (except for {@link Tool},
+where `annotations.title` should be given precedence over using `name`,
+if present).*/
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub title: ::std::option::Option<::std::string::String>,
 }
@@ -5567,7 +5798,7 @@ pub struct PromptListChangedNotification {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum PromptListChangedNotificationJsonrpc {
     #[serde(rename = "2.0")]
@@ -5582,7 +5813,9 @@ impl ::std::fmt::Display for PromptListChangedNotificationJsonrpc {
 }
 impl ::std::str::FromStr for PromptListChangedNotificationJsonrpc {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "2.0" => Ok(Self::X20),
             _ => Err("invalid value".into()),
@@ -5591,11 +5824,14 @@ impl ::std::str::FromStr for PromptListChangedNotificationJsonrpc {
 }
 impl ::std::convert::TryFrom<&str> for PromptListChangedNotificationJsonrpc {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
-impl ::std::convert::TryFrom<::std::string::String> for PromptListChangedNotificationJsonrpc {
+impl ::std::convert::TryFrom<::std::string::String>
+for PromptListChangedNotificationJsonrpc {
     type Error = self::error::ConversionError;
     fn try_from(
         value: ::std::string::String,
@@ -5614,7 +5850,7 @@ impl ::std::convert::TryFrom<::std::string::String> for PromptListChangedNotific
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum PromptListChangedNotificationMethod {
     #[serde(rename = "notifications/prompts/list_changed")]
@@ -5631,20 +5867,27 @@ impl ::std::fmt::Display for PromptListChangedNotificationMethod {
 }
 impl ::std::str::FromStr for PromptListChangedNotificationMethod {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
-            "notifications/prompts/list_changed" => Ok(Self::NotificationsPromptsListChanged),
+            "notifications/prompts/list_changed" => {
+                Ok(Self::NotificationsPromptsListChanged)
+            }
             _ => Err("invalid value".into()),
         }
     }
 }
 impl ::std::convert::TryFrom<&str> for PromptListChangedNotificationMethod {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
-impl ::std::convert::TryFrom<::std::string::String> for PromptListChangedNotificationMethod {
+impl ::std::convert::TryFrom<::std::string::String>
+for PromptListChangedNotificationMethod {
     type Error = self::error::ConversionError;
     fn try_from(
         value: ::std::string::String,
@@ -5667,11 +5910,11 @@ pub struct PromptReference {
     ///Intended for programmatic or logical use, but used as a display name in past specs or fallback (if title isn't present).
     pub name: ::std::string::String,
     /**Intended for UI and end-user contexts — optimized to be human-readable and easily understood,
-    even by those unfamiliar with domain-specific terminology.
+even by those unfamiliar with domain-specific terminology.
 
-    If not provided, the name should be used for display (except for {@link Tool},
-    where `annotations.title` should be given precedence over using `name`,
-    if present).*/
+If not provided, the name should be used for display (except for {@link Tool},
+where `annotations.title` should be given precedence over using `name`,
+if present).*/
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub title: ::std::option::Option<::std::string::String>,
     #[serde(rename = "type")]
@@ -5688,7 +5931,7 @@ pub struct PromptReference {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum PromptReferenceType {
     #[serde(rename = "ref/prompt")]
@@ -5703,7 +5946,9 @@ impl ::std::fmt::Display for PromptReferenceType {
 }
 impl ::std::str::FromStr for PromptReferenceType {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "ref/prompt" => Ok(Self::RefPrompt),
             _ => Err("invalid value".into()),
@@ -5712,7 +5957,9 @@ impl ::std::str::FromStr for PromptReferenceType {
 }
 impl ::std::convert::TryFrom<&str> for PromptReferenceType {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -5743,7 +5990,7 @@ pub struct ReadResourceRequest {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum ReadResourceRequestJsonrpc {
     #[serde(rename = "2.0")]
@@ -5758,7 +6005,9 @@ impl ::std::fmt::Display for ReadResourceRequestJsonrpc {
 }
 impl ::std::str::FromStr for ReadResourceRequestJsonrpc {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "2.0" => Ok(Self::X20),
             _ => Err("invalid value".into()),
@@ -5767,7 +6016,9 @@ impl ::std::str::FromStr for ReadResourceRequestJsonrpc {
 }
 impl ::std::convert::TryFrom<&str> for ReadResourceRequestJsonrpc {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -5790,7 +6041,7 @@ impl ::std::convert::TryFrom<::std::string::String> for ReadResourceRequestJsonr
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum ReadResourceRequestMethod {
     #[serde(rename = "resources/read")]
@@ -5805,7 +6056,9 @@ impl ::std::fmt::Display for ReadResourceRequestMethod {
 }
 impl ::std::str::FromStr for ReadResourceRequestMethod {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "resources/read" => Ok(Self::ResourcesRead),
             _ => Err("invalid value".into()),
@@ -5814,7 +6067,9 @@ impl ::std::str::FromStr for ReadResourceRequestMethod {
 }
 impl ::std::convert::TryFrom<&str> for ReadResourceRequestMethod {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -5848,40 +6103,37 @@ pub struct ReadResourceRequestParams {
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 pub struct ReadResourceResult {
     /**Indicates the intended scope of the cached response, analogous to HTTP
-    `Cache-Control: public` vs `Cache-Control: private`.
+`Cache-Control: public` vs `Cache-Control: private`.
 
-    - `"public"`: The response does not contain user-specific data. Any
-      client or intermediary (e.g., shared gateway, caching proxy) MAY cache
-      the response and serve it across authorization contexts.
-    - `"private"`: The response MAY be cached and reused only within the
-      same authorization context. Caches MUST NOT be shared across
-      authorization contexts (e.g., a different access token requires a
-      different cache).*/
+- `"public"`: The response does not contain user-specific data. Any
+  client or intermediary (e.g., shared gateway, caching proxy) MAY cache
+  the response and serve it across authorization contexts.
+- `"private"`: The response MAY be cached and reused only within the
+  same authorization context. Caches MUST NOT be shared across
+  authorization contexts (e.g., a different access token requires a
+  different cache).*/
     #[serde(rename = "cacheScope")]
     pub cache_scope: ReadResourceResultCacheScope,
     pub contents: ::std::vec::Vec<ReadResourceResultContentsItem>,
-    #[serde(
-        rename = "_meta",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "_meta", skip_serializing_if = "::std::option::Option::is_none")]
     pub meta: ::std::option::Option<ResultMetaObject>,
     /**Indicates the type of the result, which allows the client to determine
-    how to parse the result object.
+how to parse the result object.
 
-    Servers implementing this protocol version MUST include this field.
-    For backward compatibility, when a client receives a result from a
-    server implementing an earlier protocol version (which does not include
-    `resultType`), the client MUST treat the absent field as `"complete"`.*/
+Servers implementing this protocol version MUST include this field.
+For backward compatibility, when a client receives a result from a
+server implementing an earlier protocol version (which does not include
+`resultType`), the client MUST treat the absent field as `"complete"`.*/
     #[serde(rename = "resultType")]
     pub result_type: ::std::string::String,
     /**A hint from the server indicating how long (in milliseconds) the
-    client MAY cache this response before re-fetching. Semantics are
-    analogous to HTTP Cache-Control max-age.
+client MAY cache this response before re-fetching. Semantics are
+analogous to HTTP Cache-Control max-age.
 
-    - If 0, The response SHOULD be considered immediately stale,
-      The client MAY re-fetch every time the result is needed.
-    - If positive, the client SHOULD consider the result fresh for this many
-      milliseconds after receiving the response.*/
+- If 0, The response SHOULD be considered immediately stale,
+  The client MAY re-fetch every time the result is needed.
+- If positive, the client SHOULD consider the result fresh for this many
+  milliseconds after receiving the response.*/
     #[serde(rename = "ttlMs")]
     pub ttl_ms: u64,
 }
@@ -5905,7 +6157,7 @@ pub struct ReadResourceResult {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum ReadResourceResultCacheScope {
     #[serde(rename = "private")]
@@ -5923,7 +6175,9 @@ impl ::std::fmt::Display for ReadResourceResultCacheScope {
 }
 impl ::std::str::FromStr for ReadResourceResultCacheScope {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "private" => Ok(Self::Private),
             "public" => Ok(Self::Public),
@@ -5933,7 +6187,9 @@ impl ::std::str::FromStr for ReadResourceResultCacheScope {
 }
 impl ::std::convert::TryFrom<&str> for ReadResourceResultCacheScope {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -5980,7 +6236,7 @@ pub struct ReadResourceResultResponse {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum ReadResourceResultResponseJsonrpc {
     #[serde(rename = "2.0")]
@@ -5995,7 +6251,9 @@ impl ::std::fmt::Display for ReadResourceResultResponseJsonrpc {
 }
 impl ::std::str::FromStr for ReadResourceResultResponseJsonrpc {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "2.0" => Ok(Self::X20),
             _ => Err("invalid value".into()),
@@ -6004,11 +6262,14 @@ impl ::std::str::FromStr for ReadResourceResultResponseJsonrpc {
 }
 impl ::std::convert::TryFrom<&str> for ReadResourceResultResponseJsonrpc {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
-impl ::std::convert::TryFrom<::std::string::String> for ReadResourceResultResponseJsonrpc {
+impl ::std::convert::TryFrom<::std::string::String>
+for ReadResourceResultResponseJsonrpc {
     type Error = self::error::ConversionError;
     fn try_from(
         value: ::std::string::String,
@@ -6065,22 +6326,22 @@ impl ::std::convert::From<i64> for RequestId {
 pub struct RequestMetaObject {
     /**The client's capabilities for this specific request. Required.
 
-    Capabilities are declared per-request rather than once at initialization;
-    an empty object means the client supports no optional capabilities.
-    Servers MUST NOT infer capabilities from prior requests.*/
+Capabilities are declared per-request rather than once at initialization;
+an empty object means the client supports no optional capabilities.
+Servers MUST NOT infer capabilities from prior requests.*/
     #[serde(rename = "io.modelcontextprotocol/clientCapabilities")]
     pub io_modelcontextprotocol_client_capabilities: ClientCapabilities,
     /**Identifies the client software making the request. Clients SHOULD
-    include this field on every request unless specifically configured not
-    to do so.
+include this field on every request unless specifically configured not
+to do so.
 
-    The {@link Implementation} schema requires `name` and `version`; other
-    fields are optional.
+The {@link Implementation} schema requires `name` and `version`; other
+fields are optional.
 
-    The value is self-reported by the client and is not verified by the
-    protocol. It is intended for display, logging, and debugging. Servers
-    SHOULD NOT use it to change their behavior, and SHOULD NOT rely on it for
-    security decisions.*/
+The value is self-reported by the client and is not verified by the
+protocol. It is intended for display, logging, and debugging. Servers
+SHOULD NOT use it to change their behavior, and SHOULD NOT rely on it for
+security decisions.*/
     #[serde(
         rename = "io.modelcontextprotocol/clientInfo",
         skip_serializing_if = "::std::option::Option::is_none"
@@ -6088,9 +6349,9 @@ pub struct RequestMetaObject {
     pub io_modelcontextprotocol_client_info: ::std::option::Option<Implementation>,
     /**The desired log level for this request. Optional.
 
-    If absent, the server MUST NOT send any {@link LoggingMessageNotificationnotifications/message}
-    notifications for this request. The client opts in to log messages by
-    explicitly setting a level. Replaces the former `logging/setLevel` RPC.*/
+If absent, the server MUST NOT send any {@link LoggingMessageNotificationnotifications/message}
+notifications for this request. The client opts in to log messages by
+explicitly setting a level. Replaces the former `logging/setLevel` RPC.*/
     #[serde(
         rename = "io.modelcontextprotocol/logLevel",
         skip_serializing_if = "::std::option::Option::is_none"
@@ -6098,10 +6359,10 @@ pub struct RequestMetaObject {
     pub io_modelcontextprotocol_log_level: ::std::option::Option<LoggingLevel>,
     /**The MCP Protocol Version being used for this request. Required.
 
-    For the HTTP transport, this value MUST match the `MCP-Protocol-Version`
-    header; otherwise the server MUST return a `400 Bad Request`. If the
-    server does not support the requested version, it MUST return an
-    {@link UnsupportedProtocolVersionError}.*/
+For the HTTP transport, this value MUST match the `MCP-Protocol-Version`
+header; otherwise the server MUST return a `400 Bad Request`. If the
+server does not support the requested version, it MUST return an
+{@link UnsupportedProtocolVersionError}.*/
     #[serde(rename = "io.modelcontextprotocol/protocolVersion")]
     pub io_modelcontextprotocol_protocol_version: ::std::string::String,
     ///If specified, the caller is requesting out-of-band progress notifications for this request (as represented by {@link ProgressNotificationnotifications/progress}). The value of this parameter is an opaque token that will be attached to any subsequent notifications. The receiver is not obligated to provide these notifications.
@@ -6125,44 +6386,38 @@ pub struct Resource {
     pub annotations: ::std::option::Option<Annotations>,
     /**A description of what this resource represents.
 
-    This can be used by clients to improve the LLM's understanding of available resources. It can be thought of like a "hint" to the model.*/
+This can be used by clients to improve the LLM's understanding of available resources. It can be thought of like a "hint" to the model.*/
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub description: ::std::option::Option<::std::string::String>,
     /**Optional set of sized icons that the client can display in a user interface.
 
-    Clients that support rendering icons MUST support at least the following MIME types:
-    - `image/png` - PNG images (safe, universal compatibility)
-    - `image/jpeg` (and `image/jpg`) - JPEG images (safe, universal compatibility)
+Clients that support rendering icons MUST support at least the following MIME types:
+- `image/png` - PNG images (safe, universal compatibility)
+- `image/jpeg` (and `image/jpg`) - JPEG images (safe, universal compatibility)
 
-    Clients that support rendering icons SHOULD also support:
-    - `image/svg+xml` - SVG images (scalable but requires security precautions)
-    - `image/webp` - WebP images (modern, efficient format)*/
+Clients that support rendering icons SHOULD also support:
+- `image/svg+xml` - SVG images (scalable but requires security precautions)
+- `image/webp` - WebP images (modern, efficient format)*/
     #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
     pub icons: ::std::vec::Vec<Icon>,
-    #[serde(
-        rename = "_meta",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "_meta", skip_serializing_if = "::std::option::Option::is_none")]
     pub meta: ::std::option::Option<MetaObject>,
     ///The MIME type of this resource, if known.
-    #[serde(
-        rename = "mimeType",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "mimeType", skip_serializing_if = "::std::option::Option::is_none")]
     pub mime_type: ::std::option::Option<::std::string::String>,
     ///Intended for programmatic or logical use, but used as a display name in past specs or fallback (if title isn't present).
     pub name: ::std::string::String,
     /**The size of the raw resource content, in bytes (i.e., before base64 encoding or any tokenization), if known.
 
-    This can be used by Hosts to display file sizes and estimate context window usage.*/
+This can be used by Hosts to display file sizes and estimate context window usage.*/
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub size: ::std::option::Option<i64>,
     /**Intended for UI and end-user contexts — optimized to be human-readable and easily understood,
-    even by those unfamiliar with domain-specific terminology.
+even by those unfamiliar with domain-specific terminology.
 
-    If not provided, the name should be used for display (except for {@link Tool},
-    where `annotations.title` should be given precedence over using `name`,
-    if present).*/
+If not provided, the name should be used for display (except for {@link Tool},
+where `annotations.title` should be given precedence over using `name`,
+if present).*/
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub title: ::std::option::Option<::std::string::String>,
     ///The URI of this resource.
@@ -6171,16 +6426,10 @@ pub struct Resource {
 ///The contents of a specific resource or sub-resource.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 pub struct ResourceContents {
-    #[serde(
-        rename = "_meta",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "_meta", skip_serializing_if = "::std::option::Option::is_none")]
     pub meta: ::std::option::Option<MetaObject>,
     ///The MIME type of this resource, if known.
-    #[serde(
-        rename = "mimeType",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "mimeType", skip_serializing_if = "::std::option::Option::is_none")]
     pub mime_type: ::std::option::Option<::std::string::String>,
     ///The URI of this resource.
     pub uri: ::std::string::String,
@@ -6195,44 +6444,38 @@ pub struct ResourceLink {
     pub annotations: ::std::option::Option<Annotations>,
     /**A description of what this resource represents.
 
-    This can be used by clients to improve the LLM's understanding of available resources. It can be thought of like a "hint" to the model.*/
+This can be used by clients to improve the LLM's understanding of available resources. It can be thought of like a "hint" to the model.*/
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub description: ::std::option::Option<::std::string::String>,
     /**Optional set of sized icons that the client can display in a user interface.
 
-    Clients that support rendering icons MUST support at least the following MIME types:
-    - `image/png` - PNG images (safe, universal compatibility)
-    - `image/jpeg` (and `image/jpg`) - JPEG images (safe, universal compatibility)
+Clients that support rendering icons MUST support at least the following MIME types:
+- `image/png` - PNG images (safe, universal compatibility)
+- `image/jpeg` (and `image/jpg`) - JPEG images (safe, universal compatibility)
 
-    Clients that support rendering icons SHOULD also support:
-    - `image/svg+xml` - SVG images (scalable but requires security precautions)
-    - `image/webp` - WebP images (modern, efficient format)*/
+Clients that support rendering icons SHOULD also support:
+- `image/svg+xml` - SVG images (scalable but requires security precautions)
+- `image/webp` - WebP images (modern, efficient format)*/
     #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
     pub icons: ::std::vec::Vec<Icon>,
-    #[serde(
-        rename = "_meta",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "_meta", skip_serializing_if = "::std::option::Option::is_none")]
     pub meta: ::std::option::Option<MetaObject>,
     ///The MIME type of this resource, if known.
-    #[serde(
-        rename = "mimeType",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "mimeType", skip_serializing_if = "::std::option::Option::is_none")]
     pub mime_type: ::std::option::Option<::std::string::String>,
     ///Intended for programmatic or logical use, but used as a display name in past specs or fallback (if title isn't present).
     pub name: ::std::string::String,
     /**The size of the raw resource content, in bytes (i.e., before base64 encoding or any tokenization), if known.
 
-    This can be used by Hosts to display file sizes and estimate context window usage.*/
+This can be used by Hosts to display file sizes and estimate context window usage.*/
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub size: ::std::option::Option<i64>,
     /**Intended for UI and end-user contexts — optimized to be human-readable and easily understood,
-    even by those unfamiliar with domain-specific terminology.
+even by those unfamiliar with domain-specific terminology.
 
-    If not provided, the name should be used for display (except for {@link Tool},
-    where `annotations.title` should be given precedence over using `name`,
-    if present).*/
+If not provided, the name should be used for display (except for {@link Tool},
+where `annotations.title` should be given precedence over using `name`,
+if present).*/
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub title: ::std::option::Option<::std::string::String>,
     #[serde(rename = "type")]
@@ -6251,7 +6494,7 @@ pub struct ResourceLink {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum ResourceLinkType {
     #[serde(rename = "resource_link")]
@@ -6266,7 +6509,9 @@ impl ::std::fmt::Display for ResourceLinkType {
 }
 impl ::std::str::FromStr for ResourceLinkType {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "resource_link" => Ok(Self::ResourceLink),
             _ => Err("invalid value".into()),
@@ -6275,7 +6520,9 @@ impl ::std::str::FromStr for ResourceLinkType {
 }
 impl ::std::convert::TryFrom<&str> for ResourceLinkType {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -6306,7 +6553,7 @@ pub struct ResourceListChangedNotification {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum ResourceListChangedNotificationJsonrpc {
     #[serde(rename = "2.0")]
@@ -6321,7 +6568,9 @@ impl ::std::fmt::Display for ResourceListChangedNotificationJsonrpc {
 }
 impl ::std::str::FromStr for ResourceListChangedNotificationJsonrpc {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "2.0" => Ok(Self::X20),
             _ => Err("invalid value".into()),
@@ -6330,11 +6579,14 @@ impl ::std::str::FromStr for ResourceListChangedNotificationJsonrpc {
 }
 impl ::std::convert::TryFrom<&str> for ResourceListChangedNotificationJsonrpc {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
-impl ::std::convert::TryFrom<::std::string::String> for ResourceListChangedNotificationJsonrpc {
+impl ::std::convert::TryFrom<::std::string::String>
+for ResourceListChangedNotificationJsonrpc {
     type Error = self::error::ConversionError;
     fn try_from(
         value: ::std::string::String,
@@ -6353,7 +6605,7 @@ impl ::std::convert::TryFrom<::std::string::String> for ResourceListChangedNotif
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum ResourceListChangedNotificationMethod {
     #[serde(rename = "notifications/resources/list_changed")]
@@ -6370,20 +6622,27 @@ impl ::std::fmt::Display for ResourceListChangedNotificationMethod {
 }
 impl ::std::str::FromStr for ResourceListChangedNotificationMethod {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
-            "notifications/resources/list_changed" => Ok(Self::NotificationsResourcesListChanged),
+            "notifications/resources/list_changed" => {
+                Ok(Self::NotificationsResourcesListChanged)
+            }
             _ => Err("invalid value".into()),
         }
     }
 }
 impl ::std::convert::TryFrom<&str> for ResourceListChangedNotificationMethod {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
-impl ::std::convert::TryFrom<::std::string::String> for ResourceListChangedNotificationMethod {
+impl ::std::convert::TryFrom<::std::string::String>
+for ResourceListChangedNotificationMethod {
     type Error = self::error::ConversionError;
     fn try_from(
         value: ::std::string::String,
@@ -6407,39 +6666,33 @@ pub struct ResourceTemplate {
     pub annotations: ::std::option::Option<Annotations>,
     /**A description of what this template is for.
 
-    This can be used by clients to improve the LLM's understanding of available resources. It can be thought of like a "hint" to the model.*/
+This can be used by clients to improve the LLM's understanding of available resources. It can be thought of like a "hint" to the model.*/
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub description: ::std::option::Option<::std::string::String>,
     /**Optional set of sized icons that the client can display in a user interface.
 
-    Clients that support rendering icons MUST support at least the following MIME types:
-    - `image/png` - PNG images (safe, universal compatibility)
-    - `image/jpeg` (and `image/jpg`) - JPEG images (safe, universal compatibility)
+Clients that support rendering icons MUST support at least the following MIME types:
+- `image/png` - PNG images (safe, universal compatibility)
+- `image/jpeg` (and `image/jpg`) - JPEG images (safe, universal compatibility)
 
-    Clients that support rendering icons SHOULD also support:
-    - `image/svg+xml` - SVG images (scalable but requires security precautions)
-    - `image/webp` - WebP images (modern, efficient format)*/
+Clients that support rendering icons SHOULD also support:
+- `image/svg+xml` - SVG images (scalable but requires security precautions)
+- `image/webp` - WebP images (modern, efficient format)*/
     #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
     pub icons: ::std::vec::Vec<Icon>,
-    #[serde(
-        rename = "_meta",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "_meta", skip_serializing_if = "::std::option::Option::is_none")]
     pub meta: ::std::option::Option<MetaObject>,
     ///The MIME type for all resources that match this template. This should only be included if all resources matching this template have the same type.
-    #[serde(
-        rename = "mimeType",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "mimeType", skip_serializing_if = "::std::option::Option::is_none")]
     pub mime_type: ::std::option::Option<::std::string::String>,
     ///Intended for programmatic or logical use, but used as a display name in past specs or fallback (if title isn't present).
     pub name: ::std::string::String,
     /**Intended for UI and end-user contexts — optimized to be human-readable and easily understood,
-    even by those unfamiliar with domain-specific terminology.
+even by those unfamiliar with domain-specific terminology.
 
-    If not provided, the name should be used for display (except for {@link Tool},
-    where `annotations.title` should be given precedence over using `name`,
-    if present).*/
+If not provided, the name should be used for display (except for {@link Tool},
+where `annotations.title` should be given precedence over using `name`,
+if present).*/
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub title: ::std::option::Option<::std::string::String>,
     ///A URI template (according to RFC 6570) that can be used to construct resource URIs.
@@ -6465,7 +6718,7 @@ pub struct ResourceTemplateReference {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum ResourceTemplateReferenceType {
     #[serde(rename = "ref/resource")]
@@ -6480,7 +6733,9 @@ impl ::std::fmt::Display for ResourceTemplateReferenceType {
 }
 impl ::std::str::FromStr for ResourceTemplateReferenceType {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "ref/resource" => Ok(Self::RefResource),
             _ => Err("invalid value".into()),
@@ -6489,7 +6744,9 @@ impl ::std::str::FromStr for ResourceTemplateReferenceType {
 }
 impl ::std::convert::TryFrom<&str> for ResourceTemplateReferenceType {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -6519,7 +6776,7 @@ pub struct ResourceUpdatedNotification {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum ResourceUpdatedNotificationJsonrpc {
     #[serde(rename = "2.0")]
@@ -6534,7 +6791,9 @@ impl ::std::fmt::Display for ResourceUpdatedNotificationJsonrpc {
 }
 impl ::std::str::FromStr for ResourceUpdatedNotificationJsonrpc {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "2.0" => Ok(Self::X20),
             _ => Err("invalid value".into()),
@@ -6543,11 +6802,14 @@ impl ::std::str::FromStr for ResourceUpdatedNotificationJsonrpc {
 }
 impl ::std::convert::TryFrom<&str> for ResourceUpdatedNotificationJsonrpc {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
-impl ::std::convert::TryFrom<::std::string::String> for ResourceUpdatedNotificationJsonrpc {
+impl ::std::convert::TryFrom<::std::string::String>
+for ResourceUpdatedNotificationJsonrpc {
     type Error = self::error::ConversionError;
     fn try_from(
         value: ::std::string::String,
@@ -6566,7 +6828,7 @@ impl ::std::convert::TryFrom<::std::string::String> for ResourceUpdatedNotificat
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum ResourceUpdatedNotificationMethod {
     #[serde(rename = "notifications/resources/updated")]
@@ -6575,13 +6837,17 @@ pub enum ResourceUpdatedNotificationMethod {
 impl ::std::fmt::Display for ResourceUpdatedNotificationMethod {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
-            Self::NotificationsResourcesUpdated => f.write_str("notifications/resources/updated"),
+            Self::NotificationsResourcesUpdated => {
+                f.write_str("notifications/resources/updated")
+            }
         }
     }
 }
 impl ::std::str::FromStr for ResourceUpdatedNotificationMethod {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "notifications/resources/updated" => Ok(Self::NotificationsResourcesUpdated),
             _ => Err("invalid value".into()),
@@ -6590,11 +6856,14 @@ impl ::std::str::FromStr for ResourceUpdatedNotificationMethod {
 }
 impl ::std::convert::TryFrom<&str> for ResourceUpdatedNotificationMethod {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
-impl ::std::convert::TryFrom<::std::string::String> for ResourceUpdatedNotificationMethod {
+impl ::std::convert::TryFrom<::std::string::String>
+for ResourceUpdatedNotificationMethod {
     type Error = self::error::ConversionError;
     fn try_from(
         value: ::std::string::String,
@@ -6605,10 +6874,7 @@ impl ::std::convert::TryFrom<::std::string::String> for ResourceUpdatedNotificat
 ///Parameters for a `notifications/resources/updated` notification.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 pub struct ResourceUpdatedNotificationParams {
-    #[serde(
-        rename = "_meta",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "_meta", skip_serializing_if = "::std::option::Option::is_none")]
     pub meta: ::std::option::Option<NotificationMetaObject>,
     ///The URI of the resource that has been updated. This might be a sub-resource of the one that the client actually subscribed to.
     pub uri: ::std::string::String,
@@ -6616,18 +6882,15 @@ pub struct ResourceUpdatedNotificationParams {
 ///Common result fields.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 pub struct Result {
-    #[serde(
-        rename = "_meta",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "_meta", skip_serializing_if = "::std::option::Option::is_none")]
     pub meta: ::std::option::Option<ResultMetaObject>,
     /**Indicates the type of the result, which allows the client to determine
-    how to parse the result object.
+how to parse the result object.
 
-    Servers implementing this protocol version MUST include this field.
-    For backward compatibility, when a client receives a result from a
-    server implementing an earlier protocol version (which does not include
-    `resultType`), the client MUST treat the absent field as `"complete"`.*/
+Servers implementing this protocol version MUST include this field.
+For backward compatibility, when a client receives a result from a
+server implementing an earlier protocol version (which does not include
+`resultType`), the client MUST treat the absent field as `"complete"`.*/
     #[serde(rename = "resultType")]
     pub result_type: ::std::string::String,
     #[serde(flatten)]
@@ -6637,16 +6900,16 @@ pub struct Result {
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Default)]
 pub struct ResultMetaObject {
     /**Identifies the server software producing the response. Servers SHOULD
-    include this field on every response unless specifically configured not
-    to do so.
+include this field on every response unless specifically configured not
+to do so.
 
-    The {@link Implementation} schema requires `name` and `version`; other
-    fields are optional.
+The {@link Implementation} schema requires `name` and `version`; other
+fields are optional.
 
-    The value is self-reported by the server and is not verified by the
-    protocol. It is intended for display, logging, and debugging. Clients
-    SHOULD NOT use it to change their behavior, and SHOULD NOT rely on it for
-    security decisions.*/
+The value is self-reported by the server and is not verified by the
+protocol. It is intended for display, logging, and debugging. Clients
+SHOULD NOT use it to change their behavior, and SHOULD NOT rely on it for
+security decisions.*/
     #[serde(
         rename = "io.modelcontextprotocol/serverInfo",
         skip_serializing_if = "::std::option::Option::is_none"
@@ -6659,7 +6922,15 @@ determine how to parse the response.
 complete - the request completed successfully and the result contains the final content.
 input_required - the request requires additional input and the result contains an {@link InputRequiredResult} object with instructions for the client to provide additional input before retrying the original request.*/
 #[derive(
-    ::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd
 )]
 #[serde(transparent)]
 pub struct ResultType(pub ::std::string::String);
@@ -6701,7 +6972,7 @@ impl ::std::str::FromStr for ResultType {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum Role {
     #[serde(rename = "assistant")]
@@ -6719,7 +6990,9 @@ impl ::std::fmt::Display for Role {
 }
 impl ::std::str::FromStr for Role {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "assistant" => Ok(Self::Assistant),
             "user" => Ok(Self::User),
@@ -6729,7 +7002,9 @@ impl ::std::str::FromStr for Role {
 }
 impl ::std::convert::TryFrom<&str> for Role {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -6744,29 +7019,23 @@ impl ::std::convert::TryFrom<::std::string::String> for Role {
 ///Represents a root directory or file that the server can operate on.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 pub struct Root {
-    #[serde(
-        rename = "_meta",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "_meta", skip_serializing_if = "::std::option::Option::is_none")]
     pub meta: ::std::option::Option<MetaObject>,
     /**An optional name for the root. This can be used to provide a human-readable
-    identifier for the root, which may be useful for display purposes or for
-    referencing the root in other parts of the application.*/
+identifier for the root, which may be useful for display purposes or for
+referencing the root in other parts of the application.*/
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub name: ::std::option::Option<::std::string::String>,
     /**The URI identifying the root. This *must* start with `file://` for now.
-    This restriction may be relaxed in future versions of the protocol to allow
-    other URI schemes.*/
+This restriction may be relaxed in future versions of the protocol to allow
+other URI schemes.*/
     pub uri: ::std::string::String,
 }
 ///Describes a message issued to or received from an LLM API.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 pub struct SamplingMessage {
     pub content: SamplingMessageContent,
-    #[serde(
-        rename = "_meta",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "_meta", skip_serializing_if = "::std::option::Option::is_none")]
     pub meta: ::std::option::Option<MetaObject>,
     pub role: Role,
 }
@@ -6806,7 +7075,8 @@ impl ::std::convert::From<ToolResultContent> for SamplingMessageContent {
         Self::ToolResultContent(value)
     }
 }
-impl ::std::convert::From<::std::vec::Vec<SamplingMessageContentBlock>> for SamplingMessageContent {
+impl ::std::convert::From<::std::vec::Vec<SamplingMessageContentBlock>>
+for SamplingMessageContent {
     fn from(value: ::std::vec::Vec<SamplingMessageContentBlock>) -> Self {
         Self::Array(value)
     }
@@ -6856,11 +7126,11 @@ pub struct ServerCapabilities {
     #[serde(default, skip_serializing_if = "::std::collections::HashMap::is_empty")]
     pub experimental: ::std::collections::HashMap<::std::string::String, JsonObject>,
     /**Optional MCP extensions that the server supports. Keys are extension identifiers
-    (e.g., "io.modelcontextprotocol/tasks"), and values are per-extension settings
-    objects. An empty object indicates support with no settings.
+(e.g., "io.modelcontextprotocol/tasks"), and values are per-extension settings
+objects. An empty object indicates support with no settings.
 
-    Keys MUST follow the {@link MetaObject`_meta` key naming rules}, with a
-    mandatory prefix.*/
+Keys MUST follow the {@link MetaObject`_meta` key naming rules}, with a
+mandatory prefix.*/
     #[serde(default, skip_serializing_if = "::std::collections::HashMap::is_empty")]
     pub extensions: ::std::collections::HashMap<::std::string::String, JsonObject>,
     ///Present if the server supports sending log messages to the client.
@@ -7039,7 +7309,7 @@ pub struct StringSchema {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum StringSchemaFormat {
     #[serde(rename = "date")]
@@ -7063,7 +7333,9 @@ impl ::std::fmt::Display for StringSchemaFormat {
 }
 impl ::std::str::FromStr for StringSchemaFormat {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "date" => Ok(Self::Date),
             "date-time" => Ok(Self::DateTime),
@@ -7075,7 +7347,9 @@ impl ::std::str::FromStr for StringSchemaFormat {
 }
 impl ::std::convert::TryFrom<&str> for StringSchemaFormat {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -7098,7 +7372,7 @@ impl ::std::convert::TryFrom<::std::string::String> for StringSchemaFormat {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum StringSchemaType {
     #[serde(rename = "string")]
@@ -7113,7 +7387,9 @@ impl ::std::fmt::Display for StringSchemaType {
 }
 impl ::std::str::FromStr for StringSchemaType {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "string" => Ok(Self::String),
             _ => Err("invalid value".into()),
@@ -7122,7 +7398,9 @@ impl ::std::str::FromStr for StringSchemaType {
 }
 impl ::std::convert::TryFrom<&str> for StringSchemaType {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -7148,7 +7426,7 @@ pub struct SubscriptionFilter {
     )]
     pub prompts_list_changed: ::std::option::Option<bool>,
     /**Subscribe to {@link ResourceUpdatedNotificationnotifications/resources/updated} for these resource URIs.
-    Replaces the former `resources/subscribe` RPC.*/
+Replaces the former `resources/subscribe` RPC.*/
     #[serde(
         rename = "resourceSubscriptions",
         default,
@@ -7195,7 +7473,7 @@ pub struct SubscriptionsAcknowledgedNotification {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum SubscriptionsAcknowledgedNotificationJsonrpc {
     #[serde(rename = "2.0")]
@@ -7210,7 +7488,9 @@ impl ::std::fmt::Display for SubscriptionsAcknowledgedNotificationJsonrpc {
 }
 impl ::std::str::FromStr for SubscriptionsAcknowledgedNotificationJsonrpc {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "2.0" => Ok(Self::X20),
             _ => Err("invalid value".into()),
@@ -7219,13 +7499,14 @@ impl ::std::str::FromStr for SubscriptionsAcknowledgedNotificationJsonrpc {
 }
 impl ::std::convert::TryFrom<&str> for SubscriptionsAcknowledgedNotificationJsonrpc {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
 impl ::std::convert::TryFrom<::std::string::String>
-    for SubscriptionsAcknowledgedNotificationJsonrpc
-{
+for SubscriptionsAcknowledgedNotificationJsonrpc {
     type Error = self::error::ConversionError;
     fn try_from(
         value: ::std::string::String,
@@ -7244,7 +7525,7 @@ impl ::std::convert::TryFrom<::std::string::String>
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum SubscriptionsAcknowledgedNotificationMethod {
     #[serde(rename = "notifications/subscriptions/acknowledged")]
@@ -7261,7 +7542,9 @@ impl ::std::fmt::Display for SubscriptionsAcknowledgedNotificationMethod {
 }
 impl ::std::str::FromStr for SubscriptionsAcknowledgedNotificationMethod {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "notifications/subscriptions/acknowledged" => {
                 Ok(Self::NotificationsSubscriptionsAcknowledged)
@@ -7272,13 +7555,14 @@ impl ::std::str::FromStr for SubscriptionsAcknowledgedNotificationMethod {
 }
 impl ::std::convert::TryFrom<&str> for SubscriptionsAcknowledgedNotificationMethod {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
 impl ::std::convert::TryFrom<::std::string::String>
-    for SubscriptionsAcknowledgedNotificationMethod
-{
+for SubscriptionsAcknowledgedNotificationMethod {
     type Error = self::error::ConversionError;
     fn try_from(
         value: ::std::string::String,
@@ -7289,15 +7573,12 @@ impl ::std::convert::TryFrom<::std::string::String>
 ///Parameters for a {@link SubscriptionsAcknowledgedNotificationnotifications/subscriptions/acknowledged} notification.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 pub struct SubscriptionsAcknowledgedNotificationParams {
-    #[serde(
-        rename = "_meta",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "_meta", skip_serializing_if = "::std::option::Option::is_none")]
     pub meta: ::std::option::Option<NotificationMetaObject>,
     /**The subset of requested notification types the server agreed to honor.
-    Only includes notification types the server actually supports; if the
-    client requested an unsupported type (e.g., `promptsListChanged` when
-    the server has no prompts), it is omitted from this set.*/
+Only includes notification types the server actually supports; if the
+client requested an unsupported type (e.g., `promptsListChanged` when
+the server has no prompts), it is omitted from this set.*/
     pub notifications: SubscriptionFilter,
 }
 /**Sent from the client to open a long-lived channel for receiving notifications
@@ -7321,7 +7602,7 @@ pub struct SubscriptionsListenRequest {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum SubscriptionsListenRequestJsonrpc {
     #[serde(rename = "2.0")]
@@ -7336,7 +7617,9 @@ impl ::std::fmt::Display for SubscriptionsListenRequestJsonrpc {
 }
 impl ::std::str::FromStr for SubscriptionsListenRequestJsonrpc {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "2.0" => Ok(Self::X20),
             _ => Err("invalid value".into()),
@@ -7345,11 +7628,14 @@ impl ::std::str::FromStr for SubscriptionsListenRequestJsonrpc {
 }
 impl ::std::convert::TryFrom<&str> for SubscriptionsListenRequestJsonrpc {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
-impl ::std::convert::TryFrom<::std::string::String> for SubscriptionsListenRequestJsonrpc {
+impl ::std::convert::TryFrom<::std::string::String>
+for SubscriptionsListenRequestJsonrpc {
     type Error = self::error::ConversionError;
     fn try_from(
         value: ::std::string::String,
@@ -7368,7 +7654,7 @@ impl ::std::convert::TryFrom<::std::string::String> for SubscriptionsListenReque
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum SubscriptionsListenRequestMethod {
     #[serde(rename = "subscriptions/listen")]
@@ -7383,7 +7669,9 @@ impl ::std::fmt::Display for SubscriptionsListenRequestMethod {
 }
 impl ::std::str::FromStr for SubscriptionsListenRequestMethod {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "subscriptions/listen" => Ok(Self::SubscriptionsListen),
             _ => Err("invalid value".into()),
@@ -7392,11 +7680,14 @@ impl ::std::str::FromStr for SubscriptionsListenRequestMethod {
 }
 impl ::std::convert::TryFrom<&str> for SubscriptionsListenRequestMethod {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
-impl ::std::convert::TryFrom<::std::string::String> for SubscriptionsListenRequestMethod {
+impl ::std::convert::TryFrom<::std::string::String>
+for SubscriptionsListenRequestMethod {
     type Error = self::error::ConversionError;
     fn try_from(
         value: ::std::string::String,
@@ -7410,8 +7701,8 @@ pub struct SubscriptionsListenRequestParams {
     #[serde(rename = "_meta")]
     pub meta: RequestMetaObject,
     /**The notifications the client opts in to on this stream. The server
-    **MUST NOT** send notification types the client has not explicitly
-    requested.*/
+**MUST NOT** send notification types the client has not explicitly
+requested.*/
     pub notifications: SubscriptionFilter,
 }
 /**The response to a {@link SubscriptionsListenRequestsubscriptions/listen}
@@ -7424,12 +7715,12 @@ pub struct SubscriptionsListenResult {
     #[serde(rename = "_meta")]
     pub meta: SubscriptionsListenResultMetaObject,
     /**Indicates the type of the result, which allows the client to determine
-    how to parse the result object.
+how to parse the result object.
 
-    Servers implementing this protocol version MUST include this field.
-    For backward compatibility, when a client receives a result from a
-    server implementing an earlier protocol version (which does not include
-    `resultType`), the client MUST treat the absent field as `"complete"`.*/
+Servers implementing this protocol version MUST include this field.
+For backward compatibility, when a client receives a result from a
+server implementing an earlier protocol version (which does not include
+`resultType`), the client MUST treat the absent field as `"complete"`.*/
     #[serde(rename = "resultType")]
     pub result_type: ::std::string::String,
 }
@@ -7438,26 +7729,26 @@ pub struct SubscriptionsListenResult {
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 pub struct SubscriptionsListenResultMetaObject {
     /**Identifies the server software producing the response. Servers SHOULD
-    include this field on every response unless specifically configured not
-    to do so.
+include this field on every response unless specifically configured not
+to do so.
 
-    The {@link Implementation} schema requires `name` and `version`; other
-    fields are optional.
+The {@link Implementation} schema requires `name` and `version`; other
+fields are optional.
 
-    The value is self-reported by the server and is not verified by the
-    protocol. It is intended for display, logging, and debugging. Clients
-    SHOULD NOT use it to change their behavior, and SHOULD NOT rely on it for
-    security decisions.*/
+The value is self-reported by the server and is not verified by the
+protocol. It is intended for display, logging, and debugging. Clients
+SHOULD NOT use it to change their behavior, and SHOULD NOT rely on it for
+security decisions.*/
     #[serde(
         rename = "io.modelcontextprotocol/serverInfo",
         skip_serializing_if = "::std::option::Option::is_none"
     )]
     pub io_modelcontextprotocol_server_info: ::std::option::Option<Implementation>,
     /**Identifies the subscription stream this response closes, so the client can
-    correlate it with the originating subscription — mirroring the same key on
-    the stream's notifications. The value is the JSON-RPC ID of the
-    `subscriptions/listen` request that opened the stream (and equals this
-    response's `id`).*/
+correlate it with the originating subscription — mirroring the same key on
+the stream's notifications. The value is the JSON-RPC ID of the
+`subscriptions/listen` request that opened the stream (and equals this
+response's `id`).*/
     #[serde(rename = "io.modelcontextprotocol/subscriptionId")]
     pub io_modelcontextprotocol_subscription_id: RequestId,
 }
@@ -7480,7 +7771,7 @@ pub struct SubscriptionsListenResultResponse {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum SubscriptionsListenResultResponseJsonrpc {
     #[serde(rename = "2.0")]
@@ -7495,7 +7786,9 @@ impl ::std::fmt::Display for SubscriptionsListenResultResponseJsonrpc {
 }
 impl ::std::str::FromStr for SubscriptionsListenResultResponseJsonrpc {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "2.0" => Ok(Self::X20),
             _ => Err("invalid value".into()),
@@ -7504,11 +7797,14 @@ impl ::std::str::FromStr for SubscriptionsListenResultResponseJsonrpc {
 }
 impl ::std::convert::TryFrom<&str> for SubscriptionsListenResultResponseJsonrpc {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
-impl ::std::convert::TryFrom<::std::string::String> for SubscriptionsListenResultResponseJsonrpc {
+impl ::std::convert::TryFrom<::std::string::String>
+for SubscriptionsListenResultResponseJsonrpc {
     type Error = self::error::ConversionError;
     fn try_from(
         value: ::std::string::String,
@@ -7522,10 +7818,7 @@ pub struct TextContent {
     ///Optional annotations for the client.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub annotations: ::std::option::Option<Annotations>,
-    #[serde(
-        rename = "_meta",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "_meta", skip_serializing_if = "::std::option::Option::is_none")]
     pub meta: ::std::option::Option<MetaObject>,
     ///The text content of the message.
     pub text: ::std::string::String,
@@ -7543,7 +7836,7 @@ pub struct TextContent {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum TextContentType {
     #[serde(rename = "text")]
@@ -7558,7 +7851,9 @@ impl ::std::fmt::Display for TextContentType {
 }
 impl ::std::str::FromStr for TextContentType {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "text" => Ok(Self::Text),
             _ => Err("invalid value".into()),
@@ -7567,7 +7862,9 @@ impl ::std::str::FromStr for TextContentType {
 }
 impl ::std::convert::TryFrom<&str> for TextContentType {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -7582,16 +7879,10 @@ impl ::std::convert::TryFrom<::std::string::String> for TextContentType {
 ///`TextResourceContents`
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 pub struct TextResourceContents {
-    #[serde(
-        rename = "_meta",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "_meta", skip_serializing_if = "::std::option::Option::is_none")]
     pub meta: ::std::option::Option<MetaObject>,
     ///The MIME type of this resource, if known.
-    #[serde(
-        rename = "mimeType",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "mimeType", skip_serializing_if = "::std::option::Option::is_none")]
     pub mime_type: ::std::option::Option<::std::string::String>,
     ///The text of the item. This must only be set if the item can actually be represented as text (not binary data).
     pub text: ::std::string::String,
@@ -7609,16 +7900,10 @@ pub struct TitledMultiSelectEnumSchema {
     pub description: ::std::option::Option<::std::string::String>,
     pub items: TitledMultiSelectEnumSchemaItems,
     ///Maximum number of items to select.
-    #[serde(
-        rename = "maxItems",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "maxItems", skip_serializing_if = "::std::option::Option::is_none")]
     pub max_items: ::std::option::Option<i64>,
     ///Minimum number of items to select.
-    #[serde(
-        rename = "minItems",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "minItems", skip_serializing_if = "::std::option::Option::is_none")]
     pub min_items: ::std::option::Option<i64>,
     ///Optional title for the enum field.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
@@ -7653,7 +7938,7 @@ pub struct TitledMultiSelectEnumSchemaItemsAnyOfItem {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum TitledMultiSelectEnumSchemaType {
     #[serde(rename = "array")]
@@ -7668,7 +7953,9 @@ impl ::std::fmt::Display for TitledMultiSelectEnumSchemaType {
 }
 impl ::std::str::FromStr for TitledMultiSelectEnumSchemaType {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "array" => Ok(Self::Array),
             _ => Err("invalid value".into()),
@@ -7677,7 +7964,9 @@ impl ::std::str::FromStr for TitledMultiSelectEnumSchemaType {
 }
 impl ::std::convert::TryFrom<&str> for TitledMultiSelectEnumSchemaType {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -7727,7 +8016,7 @@ pub struct TitledSingleSelectEnumSchemaOneOfItem {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum TitledSingleSelectEnumSchemaType {
     #[serde(rename = "string")]
@@ -7742,7 +8031,9 @@ impl ::std::fmt::Display for TitledSingleSelectEnumSchemaType {
 }
 impl ::std::str::FromStr for TitledSingleSelectEnumSchemaType {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "string" => Ok(Self::String),
             _ => Err("invalid value".into()),
@@ -7751,11 +8042,14 @@ impl ::std::str::FromStr for TitledSingleSelectEnumSchemaType {
 }
 impl ::std::convert::TryFrom<&str> for TitledSingleSelectEnumSchemaType {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
-impl ::std::convert::TryFrom<::std::string::String> for TitledSingleSelectEnumSchemaType {
+impl ::std::convert::TryFrom<::std::string::String>
+for TitledSingleSelectEnumSchemaType {
     type Error = self::error::ConversionError;
     fn try_from(
         value: ::std::string::String,
@@ -7768,31 +8062,28 @@ impl ::std::convert::TryFrom<::std::string::String> for TitledSingleSelectEnumSc
 pub struct Tool {
     /**Optional additional tool information.
 
-    Display name precedence order is: `title`, `annotations.title`, then `name`.*/
+Display name precedence order is: `title`, `annotations.title`, then `name`.*/
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub annotations: ::std::option::Option<ToolAnnotations>,
     /**A human-readable description of the tool.
 
-    This can be used by clients to improve the LLM's understanding of available tools. It can be thought of like a "hint" to the model.*/
+This can be used by clients to improve the LLM's understanding of available tools. It can be thought of like a "hint" to the model.*/
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub description: ::std::option::Option<::std::string::String>,
     /**Optional set of sized icons that the client can display in a user interface.
 
-    Clients that support rendering icons MUST support at least the following MIME types:
-    - `image/png` - PNG images (safe, universal compatibility)
-    - `image/jpeg` (and `image/jpg`) - JPEG images (safe, universal compatibility)
+Clients that support rendering icons MUST support at least the following MIME types:
+- `image/png` - PNG images (safe, universal compatibility)
+- `image/jpeg` (and `image/jpg`) - JPEG images (safe, universal compatibility)
 
-    Clients that support rendering icons SHOULD also support:
-    - `image/svg+xml` - SVG images (scalable but requires security precautions)
-    - `image/webp` - WebP images (modern, efficient format)*/
+Clients that support rendering icons SHOULD also support:
+- `image/svg+xml` - SVG images (scalable but requires security precautions)
+- `image/webp` - WebP images (modern, efficient format)*/
     #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
     pub icons: ::std::vec::Vec<Icon>,
     #[serde(rename = "inputSchema")]
     pub input_schema: ToolInputSchema,
-    #[serde(
-        rename = "_meta",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "_meta", skip_serializing_if = "::std::option::Option::is_none")]
     pub meta: ::std::option::Option<MetaObject>,
     ///Intended for programmatic or logical use, but used as a display name in past specs or fallback (if title isn't present).
     pub name: ::std::string::String,
@@ -7802,11 +8093,11 @@ pub struct Tool {
     )]
     pub output_schema: ::std::option::Option<ToolOutputSchema>,
     /**Intended for UI and end-user contexts — optimized to be human-readable and easily understood,
-    even by those unfamiliar with domain-specific terminology.
+even by those unfamiliar with domain-specific terminology.
 
-    If not provided, the name should be used for display (except for {@link Tool},
-    where `annotations.title` should be given precedence over using `name`,
-    if present).*/
+If not provided, the name should be used for display (except for {@link Tool},
+where `annotations.title` should be given precedence over using `name`,
+if present).*/
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub title: ::std::option::Option<::std::string::String>,
 }
@@ -7821,33 +8112,33 @@ received from untrusted servers.*/
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Default)]
 pub struct ToolAnnotations {
     /**If true, the tool may perform destructive updates to its environment.
-    If false, the tool performs only additive updates.
+If false, the tool performs only additive updates.
 
-    (This property is meaningful only when `readOnlyHint == false`)
+(This property is meaningful only when `readOnlyHint == false`)
 
-    Default: true*/
+Default: true*/
     #[serde(
         rename = "destructiveHint",
         skip_serializing_if = "::std::option::Option::is_none"
     )]
     pub destructive_hint: ::std::option::Option<bool>,
     /**If true, calling the tool repeatedly with the same arguments
-    will have no additional effect on its environment.
+will have no additional effect on its environment.
 
-    (This property is meaningful only when `readOnlyHint == false`)
+(This property is meaningful only when `readOnlyHint == false`)
 
-    Default: false*/
+Default: false*/
     #[serde(
         rename = "idempotentHint",
         skip_serializing_if = "::std::option::Option::is_none"
     )]
     pub idempotent_hint: ::std::option::Option<bool>,
     /**If true, this tool may interact with an "open world" of external
-    entities. If false, the tool's domain of interaction is closed.
-    For example, the world of a web search tool is open, whereas that
-    of a memory tool is not.
+entities. If false, the tool's domain of interaction is closed.
+For example, the world of a web search tool is open, whereas that
+of a memory tool is not.
 
-    Default: true*/
+Default: true*/
     #[serde(
         rename = "openWorldHint",
         skip_serializing_if = "::std::option::Option::is_none"
@@ -7855,7 +8146,7 @@ pub struct ToolAnnotations {
     pub open_world_hint: ::std::option::Option<bool>,
     /**If true, the tool does not modify its environment.
 
-    Default: false*/
+Default: false*/
     #[serde(
         rename = "readOnlyHint",
         skip_serializing_if = "::std::option::Option::is_none"
@@ -7869,9 +8160,9 @@ pub struct ToolAnnotations {
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Default)]
 pub struct ToolChoice {
     /**Controls the tool use ability of the model:
-    - `"auto"`: Model decides whether to use tools (default)
-    - `"required"`: Model MUST use at least one tool before completing
-    - `"none"`: Model MUST NOT use any tools*/
+- `"auto"`: Model decides whether to use tools (default)
+- `"required"`: Model MUST use at least one tool before completing
+- `"none"`: Model MUST NOT use any tools*/
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub mode: ::std::option::Option<ToolChoiceMode>,
 }
@@ -7889,7 +8180,7 @@ pub struct ToolChoice {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum ToolChoiceMode {
     #[serde(rename = "auto")]
@@ -7910,7 +8201,9 @@ impl ::std::fmt::Display for ToolChoiceMode {
 }
 impl ::std::str::FromStr for ToolChoiceMode {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "auto" => Ok(Self::Auto),
             "none" => Ok(Self::None),
@@ -7921,7 +8214,9 @@ impl ::std::str::FromStr for ToolChoiceMode {
 }
 impl ::std::convert::TryFrom<&str> for ToolChoiceMode {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -7954,10 +8249,7 @@ extraction rules.
 Defaults to JSON Schema 2020-12 when no explicit `$schema` is provided.*/
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 pub struct ToolInputSchema {
-    #[serde(
-        rename = "$schema",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "$schema", skip_serializing_if = "::std::option::Option::is_none")]
     pub schema: ::std::option::Option<::std::string::String>,
     #[serde(rename = "type")]
     pub type_: ToolInputSchemaType,
@@ -7975,7 +8267,7 @@ pub struct ToolInputSchema {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum ToolInputSchemaType {
     #[serde(rename = "object")]
@@ -7990,7 +8282,9 @@ impl ::std::fmt::Display for ToolInputSchemaType {
 }
 impl ::std::str::FromStr for ToolInputSchemaType {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "object" => Ok(Self::Object),
             _ => Err("invalid value".into()),
@@ -7999,7 +8293,9 @@ impl ::std::str::FromStr for ToolInputSchemaType {
 }
 impl ::std::convert::TryFrom<&str> for ToolInputSchemaType {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -8030,7 +8326,7 @@ pub struct ToolListChangedNotification {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum ToolListChangedNotificationJsonrpc {
     #[serde(rename = "2.0")]
@@ -8045,7 +8341,9 @@ impl ::std::fmt::Display for ToolListChangedNotificationJsonrpc {
 }
 impl ::std::str::FromStr for ToolListChangedNotificationJsonrpc {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "2.0" => Ok(Self::X20),
             _ => Err("invalid value".into()),
@@ -8054,11 +8352,14 @@ impl ::std::str::FromStr for ToolListChangedNotificationJsonrpc {
 }
 impl ::std::convert::TryFrom<&str> for ToolListChangedNotificationJsonrpc {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
-impl ::std::convert::TryFrom<::std::string::String> for ToolListChangedNotificationJsonrpc {
+impl ::std::convert::TryFrom<::std::string::String>
+for ToolListChangedNotificationJsonrpc {
     type Error = self::error::ConversionError;
     fn try_from(
         value: ::std::string::String,
@@ -8077,7 +8378,7 @@ impl ::std::convert::TryFrom<::std::string::String> for ToolListChangedNotificat
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum ToolListChangedNotificationMethod {
     #[serde(rename = "notifications/tools/list_changed")]
@@ -8086,13 +8387,17 @@ pub enum ToolListChangedNotificationMethod {
 impl ::std::fmt::Display for ToolListChangedNotificationMethod {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
-            Self::NotificationsToolsListChanged => f.write_str("notifications/tools/list_changed"),
+            Self::NotificationsToolsListChanged => {
+                f.write_str("notifications/tools/list_changed")
+            }
         }
     }
 }
 impl ::std::str::FromStr for ToolListChangedNotificationMethod {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "notifications/tools/list_changed" => Ok(Self::NotificationsToolsListChanged),
             _ => Err("invalid value".into()),
@@ -8101,11 +8406,14 @@ impl ::std::str::FromStr for ToolListChangedNotificationMethod {
 }
 impl ::std::convert::TryFrom<&str> for ToolListChangedNotificationMethod {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
-impl ::std::convert::TryFrom<::std::string::String> for ToolListChangedNotificationMethod {
+impl ::std::convert::TryFrom<::std::string::String>
+for ToolListChangedNotificationMethod {
     type Error = self::error::ConversionError;
     fn try_from(
         value: ::std::string::String,
@@ -8119,10 +8427,7 @@ the structuredContent field of a {@link CallToolResult}. This can be any valid J
 Defaults to JSON Schema 2020-12 when no explicit `$schema` is provided.*/
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 pub struct ToolOutputSchema {
-    #[serde(
-        rename = "$schema",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "$schema", skip_serializing_if = "::std::option::Option::is_none")]
     pub schema: ::std::option::Option<::std::string::String>,
     #[serde(flatten)]
     pub extra: ::serde_json::Map<::std::string::String, ::serde_json::Value>,
@@ -8132,29 +8437,23 @@ pub struct ToolOutputSchema {
 pub struct ToolResultContent {
     /**The unstructured result content of the tool use.
 
-    This has the same format as {@link CallToolResult.content} and can include text, images,
-    audio, resource links, and embedded resources.*/
+This has the same format as {@link CallToolResult.content} and can include text, images,
+audio, resource links, and embedded resources.*/
     pub content: ::std::vec::Vec<ContentBlock>,
     /**Whether the tool use resulted in an error.
 
-    If true, the content typically describes the error that occurred.
-    Default: false*/
-    #[serde(
-        rename = "isError",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+If true, the content typically describes the error that occurred.
+Default: false*/
+    #[serde(rename = "isError", skip_serializing_if = "::std::option::Option::is_none")]
     pub is_error: ::std::option::Option<bool>,
     /**Optional metadata about the tool result. Clients SHOULD preserve this field when
-    including tool results in subsequent sampling requests to enable caching optimizations.*/
-    #[serde(
-        rename = "_meta",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+including tool results in subsequent sampling requests to enable caching optimizations.*/
+    #[serde(rename = "_meta", skip_serializing_if = "::std::option::Option::is_none")]
     pub meta: ::std::option::Option<MetaObject>,
     /**An optional structured result value.
 
-    This can be any JSON value (object, array, string, number, boolean, or null).
-    If the tool defined an {@link Tool.outputSchema}, this SHOULD conform to that schema.*/
+This can be any JSON value (object, array, string, number, boolean, or null).
+If the tool defined an {@link Tool.outputSchema}, this SHOULD conform to that schema.*/
     #[serde(
         rename = "structuredContent",
         skip_serializing_if = "::std::option::Option::is_none"
@@ -8162,7 +8461,7 @@ pub struct ToolResultContent {
     pub structured_content: ::std::option::Option<::serde_json::Value>,
     /**The ID of the tool use this result corresponds to.
 
-    This MUST match the ID from a previous {@link ToolUseContent}.*/
+This MUST match the ID from a previous {@link ToolUseContent}.*/
     #[serde(rename = "toolUseId")]
     pub tool_use_id: ::std::string::String,
     #[serde(rename = "type")]
@@ -8179,7 +8478,7 @@ pub struct ToolResultContent {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum ToolResultContentType {
     #[serde(rename = "tool_result")]
@@ -8194,7 +8493,9 @@ impl ::std::fmt::Display for ToolResultContentType {
 }
 impl ::std::str::FromStr for ToolResultContentType {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "tool_result" => Ok(Self::ToolResult),
             _ => Err("invalid value".into()),
@@ -8203,7 +8504,9 @@ impl ::std::str::FromStr for ToolResultContentType {
 }
 impl ::std::convert::TryFrom<&str> for ToolResultContentType {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -8220,16 +8523,13 @@ impl ::std::convert::TryFrom<::std::string::String> for ToolResultContentType {
 pub struct ToolUseContent {
     /**A unique identifier for this tool use.
 
-    This ID is used to match tool results to their corresponding tool uses.*/
+This ID is used to match tool results to their corresponding tool uses.*/
     pub id: ::std::string::String,
     ///The arguments to pass to the tool, conforming to the tool's input schema.
     pub input: ::serde_json::Map<::std::string::String, ::serde_json::Value>,
     /**Optional metadata about the tool use. Clients SHOULD preserve this field when
-    including tool uses in subsequent sampling requests to enable caching optimizations.*/
-    #[serde(
-        rename = "_meta",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+including tool uses in subsequent sampling requests to enable caching optimizations.*/
+    #[serde(rename = "_meta", skip_serializing_if = "::std::option::Option::is_none")]
     pub meta: ::std::option::Option<MetaObject>,
     ///The name of the tool to call.
     pub name: ::std::string::String,
@@ -8247,7 +8547,7 @@ pub struct ToolUseContent {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum ToolUseContentType {
     #[serde(rename = "tool_use")]
@@ -8262,7 +8562,9 @@ impl ::std::fmt::Display for ToolUseContentType {
 }
 impl ::std::str::FromStr for ToolUseContentType {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "tool_use" => Ok(Self::ToolUse),
             _ => Err("invalid value".into()),
@@ -8271,7 +8573,9 @@ impl ::std::str::FromStr for ToolUseContentType {
 }
 impl ::std::convert::TryFrom<&str> for ToolUseContentType {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
@@ -8319,7 +8623,9 @@ impl ::std::convert::From<UnsupportedProtocolVersionErrorErrorCode> for i64 {
 }
 impl ::std::str::FromStr for UnsupportedProtocolVersionErrorErrorCode {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value
             .parse::<i64>()
             .map_err(|e| ::std::string::ToString::to_string(&e).into())
@@ -8328,7 +8634,9 @@ impl ::std::str::FromStr for UnsupportedProtocolVersionErrorErrorCode {
 }
 impl ::std::convert::TryFrom<i64> for UnsupportedProtocolVersionErrorErrorCode {
     type Error = self::error::ConversionError;
-    fn try_from(value: i64) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: i64,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         if ![-32022_i64].contains(&value) {
             Err("invalid value".into())
         } else {
@@ -8342,7 +8650,7 @@ impl<'de> ::serde::Deserialize<'de> for UnsupportedProtocolVersionErrorErrorCode
         D: ::serde::Deserializer<'de>,
     {
         Self::try_from(<i64>::deserialize(deserializer)?)
-            .map_err(|e| <D::Error as ::serde::de::Error>::custom(e.to_string()))
+            .map_err(|e| { <D::Error as ::serde::de::Error>::custom(e.to_string()) })
     }
 }
 ///`UnsupportedProtocolVersionErrorErrorData`
@@ -8351,7 +8659,7 @@ pub struct UnsupportedProtocolVersionErrorErrorData {
     ///The protocol version that was requested by the client.
     pub requested: ::std::string::String,
     /**Protocol versions the server supports. The client should choose a
-    mutually supported version from this list and retry.*/
+mutually supported version from this list and retry.*/
     pub supported: ::std::vec::Vec<::std::string::String>,
 }
 ///`UnsupportedProtocolVersionErrorJsonrpc`
@@ -8365,7 +8673,7 @@ pub struct UnsupportedProtocolVersionErrorErrorData {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum UnsupportedProtocolVersionErrorJsonrpc {
     #[serde(rename = "2.0")]
@@ -8380,7 +8688,9 @@ impl ::std::fmt::Display for UnsupportedProtocolVersionErrorJsonrpc {
 }
 impl ::std::str::FromStr for UnsupportedProtocolVersionErrorJsonrpc {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "2.0" => Ok(Self::X20),
             _ => Err("invalid value".into()),
@@ -8389,11 +8699,14 @@ impl ::std::str::FromStr for UnsupportedProtocolVersionErrorJsonrpc {
 }
 impl ::std::convert::TryFrom<&str> for UnsupportedProtocolVersionErrorJsonrpc {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
-impl ::std::convert::TryFrom<::std::string::String> for UnsupportedProtocolVersionErrorJsonrpc {
+impl ::std::convert::TryFrom<::std::string::String>
+for UnsupportedProtocolVersionErrorJsonrpc {
     type Error = self::error::ConversionError;
     fn try_from(
         value: ::std::string::String,
@@ -8412,16 +8725,10 @@ pub struct UntitledMultiSelectEnumSchema {
     pub description: ::std::option::Option<::std::string::String>,
     pub items: UntitledMultiSelectEnumSchemaItems,
     ///Maximum number of items to select.
-    #[serde(
-        rename = "maxItems",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "maxItems", skip_serializing_if = "::std::option::Option::is_none")]
     pub max_items: ::std::option::Option<i64>,
     ///Minimum number of items to select.
-    #[serde(
-        rename = "minItems",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
+    #[serde(rename = "minItems", skip_serializing_if = "::std::option::Option::is_none")]
     pub min_items: ::std::option::Option<i64>,
     ///Optional title for the enum field.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
@@ -8449,7 +8756,7 @@ pub struct UntitledMultiSelectEnumSchemaItems {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum UntitledMultiSelectEnumSchemaItemsType {
     #[serde(rename = "string")]
@@ -8464,7 +8771,9 @@ impl ::std::fmt::Display for UntitledMultiSelectEnumSchemaItemsType {
 }
 impl ::std::str::FromStr for UntitledMultiSelectEnumSchemaItemsType {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "string" => Ok(Self::String),
             _ => Err("invalid value".into()),
@@ -8473,11 +8782,14 @@ impl ::std::str::FromStr for UntitledMultiSelectEnumSchemaItemsType {
 }
 impl ::std::convert::TryFrom<&str> for UntitledMultiSelectEnumSchemaItemsType {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
-impl ::std::convert::TryFrom<::std::string::String> for UntitledMultiSelectEnumSchemaItemsType {
+impl ::std::convert::TryFrom<::std::string::String>
+for UntitledMultiSelectEnumSchemaItemsType {
     type Error = self::error::ConversionError;
     fn try_from(
         value: ::std::string::String,
@@ -8496,7 +8808,7 @@ impl ::std::convert::TryFrom<::std::string::String> for UntitledMultiSelectEnumS
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum UntitledMultiSelectEnumSchemaType {
     #[serde(rename = "array")]
@@ -8511,7 +8823,9 @@ impl ::std::fmt::Display for UntitledMultiSelectEnumSchemaType {
 }
 impl ::std::str::FromStr for UntitledMultiSelectEnumSchemaType {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "array" => Ok(Self::Array),
             _ => Err("invalid value".into()),
@@ -8520,11 +8834,14 @@ impl ::std::str::FromStr for UntitledMultiSelectEnumSchemaType {
 }
 impl ::std::convert::TryFrom<&str> for UntitledMultiSelectEnumSchemaType {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
-impl ::std::convert::TryFrom<::std::string::String> for UntitledMultiSelectEnumSchemaType {
+impl ::std::convert::TryFrom<::std::string::String>
+for UntitledMultiSelectEnumSchemaType {
     type Error = self::error::ConversionError;
     fn try_from(
         value: ::std::string::String,
@@ -8561,7 +8878,7 @@ pub struct UntitledSingleSelectEnumSchema {
     Hash,
     Ord,
     PartialEq,
-    PartialOrd,
+    PartialOrd
 )]
 pub enum UntitledSingleSelectEnumSchemaType {
     #[serde(rename = "string")]
@@ -8576,7 +8893,9 @@ impl ::std::fmt::Display for UntitledSingleSelectEnumSchemaType {
 }
 impl ::std::str::FromStr for UntitledSingleSelectEnumSchemaType {
     type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "string" => Ok(Self::String),
             _ => Err("invalid value".into()),
@@ -8585,11 +8904,14 @@ impl ::std::str::FromStr for UntitledSingleSelectEnumSchemaType {
 }
 impl ::std::convert::TryFrom<&str> for UntitledSingleSelectEnumSchemaType {
     type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
     }
 }
-impl ::std::convert::TryFrom<::std::string::String> for UntitledSingleSelectEnumSchemaType {
+impl ::std::convert::TryFrom<::std::string::String>
+for UntitledSingleSelectEnumSchemaType {
     type Error = self::error::ConversionError;
     fn try_from(
         value: ::std::string::String,
@@ -8603,12 +8925,18 @@ pub mod error {
     pub struct ConversionError(::std::borrow::Cow<'static, str>);
     impl ::std::error::Error for ConversionError {}
     impl ::std::fmt::Display for ConversionError {
-        fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> Result<(), ::std::fmt::Error> {
+        fn fmt(
+            &self,
+            f: &mut ::std::fmt::Formatter<'_>,
+        ) -> Result<(), ::std::fmt::Error> {
             ::std::fmt::Display::fmt(&self.0, f)
         }
     }
     impl ::std::fmt::Debug for ConversionError {
-        fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> Result<(), ::std::fmt::Error> {
+        fn fmt(
+            &self,
+            f: &mut ::std::fmt::Formatter<'_>,
+        ) -> Result<(), ::std::fmt::Error> {
             ::std::fmt::Debug::fmt(&self.0, f)
         }
     }
