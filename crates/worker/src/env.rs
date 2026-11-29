@@ -5,10 +5,10 @@ use worker::{Env, Error, Result};
 use yugate_core::{
     access_jwt::AccessConfig,
     admin::AdminConfig,
-    connection::Connection,
     as_server::{AsConfig, AsEnv, Profile},
     b64,
     client::{self, Allowlist},
+    connection::Connection,
     grant_token::TokenKeys,
     metadata::Urls,
 };
@@ -117,7 +117,9 @@ impl WorkerEnv {
             seal_keys,
             outbound: Outbound {
                 blocked,
-                test_origin: test.then(|| var(env, "TEST_UPSTREAM_ORIGIN").ok()).flatten(),
+                test_origin: test
+                    .then(|| var(env, "TEST_UPSTREAM_ORIGIN").ok())
+                    .flatten(),
             },
             cfg: AsConfig {
                 urls: Urls::new(&gateway),

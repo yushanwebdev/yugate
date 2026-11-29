@@ -4,6 +4,8 @@
 // (requires `worker-build --release --panic-unwind` to have produced build/).
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
+import https from 'node:https';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { generateKeyPairSync, createSign, createHash, randomBytes } from 'node:crypto';
 import { writeFileSync, rmSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -60,6 +62,7 @@ const upstream = createServer((req, res) => {
   req.on('end', () => {
     let rpc = {};
     try { rpc = JSON.parse(raw); } catch {}
+    if (rpc.method === 'server/discover') { res.setHeader('content-type', 'application/json'); return res.end(JSON.stringify({ jsonrpc: '2.0', id: rpc.id, result: { supportedVersions: ['2026-07-28'], capabilities: {}, serverInfo: { name: 'fake', version: '1' } } })); }
     upstreamLog.push({ path: req.url, tool: rpc.params?.name, args: rpc.params?.arguments, headers: req.headers });
     const reply = (result) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ jsonrpc: '2.0', id: rpc.id, result })); };
     const text = (t) => reply({ content: [{ type: 'text', text: t }] });
@@ -80,10 +83,57 @@ const upstream = createServer((req, res) => {
   });
 }).listen(8791, '127.0.0.1');
 
+// A fake authorization server and OAuth-protected MCP server for the M4 tests, reached through
+// the Worker's test origin rewrite: https://mcp.fakeup.dev/x is served at /mcp.fakeup.dev/x here.
+const fake = { accessToken: null, refreshToken: null, n: 0, refreshes: 0, expiresIn: 3600, rejectRefresh: false, revoked: new Set(), registrations: 0, calls: [], tokenForms: [] };
+const fakeJson = (res, status, body, headers = {}) => { res.statusCode = status; res.setHeader('content-type', 'application/json'); for (const [k, v] of Object.entries(headers)) res.setHeader(k, v); res.end(JSON.stringify(body)); };
+const issue = () => { fake.n++; fake.accessToken = `at-${fake.n}`; fake.refreshToken = `rt-${fake.n}`; return { access_token: fake.accessToken, refresh_token: fake.refreshToken, token_type: 'Bearer', expires_in: fake.expiresIn }; };
+const fakeAs = createServer((req, res) => {
+  let raw = '';
+  req.on('data', (d) => (raw += d));
+  req.on('end', async () => {
+    const u = req.url;
+    if (u === '/mcp.fakeup.dev/.well-known/oauth-protected-resource/mcp') return fakeJson(res, 200, { resource: 'https://mcp.fakeup.dev/mcp', authorization_servers: ['https://mcp.fakeup.dev'] });
+    if (u === '/mcp.fakeup.dev/.well-known/oauth-authorization-server') return fakeJson(res, 200, { issuer: 'https://mcp.fakeup.dev', authorization_endpoint: 'https://mcp.fakeup.dev/authorize', token_endpoint: 'https://mcp.fakeup.dev/token', registration_endpoint: 'https://mcp.fakeup.dev/register', code_challenge_methods_supported: ['S256'], authorization_response_iss_parameter_supported: true, token_endpoint_auth_methods_supported: ['none'] });
+    if (u === '/mcp.fakeup.dev/register') { fake.registrations++; return fakeJson(res, 201, { client_id: 'dcr-1' }); }
+    if (u === '/mcp.fakeup.dev/token') {
+      const f = new URLSearchParams(raw);
+      fake.tokenForms.push(Object.fromEntries(f));
+      if (f.get('grant_type') === 'authorization_code') {
+        const ok = f.get('code') === 'code-1' && f.get('client_id') === 'dcr-1' && (f.get('code_verifier') || '').length >= 43 && f.get('resource') === 'https://mcp.fakeup.dev/mcp' && (f.get('redirect_uri') || '').startsWith(`https://admin.${GW}/oauth/upstream/callback/`);
+        return ok ? fakeJson(res, 200, issue()) : fakeJson(res, 400, { error: 'invalid_grant' });
+      }
+      if (f.get('grant_type') === 'refresh_token') {
+        await new Promise((r) => setTimeout(r, 300));
+        if (fake.rejectRefresh || f.get('refresh_token') !== fake.refreshToken) return fakeJson(res, 400, { error: 'invalid_grant' });
+        fake.refreshes++;
+        return fakeJson(res, 200, issue());
+      }
+      return fakeJson(res, 400, { error: 'unsupported_grant_type' });
+    }
+    if (u === '/mcp.fakeup.dev/mcp') {
+      let rpc = {};
+      try { rpc = JSON.parse(raw); } catch {}
+      const auth = req.headers.authorization;
+      if (auth !== `Bearer ${fake.accessToken}` || fake.revoked.has(fake.accessToken)) return fakeJson(res, 401, { error: 'invalid_token' }, { 'www-authenticate': 'Bearer error="invalid_token"' });
+      if (rpc.method !== 'server/discover') fake.calls.push({ method: rpc.method, name: rpc.params?.name, auth, mcpName: req.headers['mcp-name'] });
+      const ok = (result) => fakeJson(res, 200, { jsonrpc: '2.0', id: rpc.id, result });
+      if (rpc.method === 'server/discover') return ok({ supportedVersions: ['2026-07-28'], capabilities: {}, serverInfo: { name: 'fake-oauth', version: '1' } });
+      if (rpc.method === 'tools/list') return ok({ tools: [
+        { name: 'echo', description: 'Echo text', inputSchema: { type: 'object', properties: { text: { type: 'string' } } } },
+        { name: 'whoami', description: 'Who am I', inputSchema: { type: 'object' } },
+        { name: 'bad name!', description: 'Not a valid tool name', inputSchema: { type: 'object' } }], resultType: 'complete' });
+      if (rpc.method === 'tools/call') return ok({ content: [{ type: 'text', text: `echo:${rpc.params.arguments?.text ?? ''}` }], resultType: 'complete' });
+    }
+    res.statusCode = 404; res.end();
+  });
+}).listen(8793, '127.0.0.1');
+
 const keys = JSON.stringify({ active: 'k1', keys: { k1: b64u(randomBytes(32)) } });
 writeFileSync(path.join(root, '.dev.vars'), [
   `TOKEN_KEYS=${keys}`, `CSRF_KEY=${b64u(randomBytes(32))}`,
   'ENVIRONMENT=test', 'ACCESS_CERTS_URL=http://127.0.0.1:8790/certs', 'TEST_CIMD_ORIGIN=http://127.0.0.1:8790',
+  `UPSTREAM_KEYS=${JSON.stringify({ active: 'u1', keys: { u1: b64u(randomBytes(32)) } })}`, 'ACCESS_AUD_ADMIN=aud-admin-test', 'TEST_UPSTREAM_ORIGIN=http://127.0.0.1:8793',
   `GATEWAY_HOST=${GW}`, `ADMIN_HOST=admin.${GW}`, `ACCESS_TEAM_DOMAIN=${TEAM}`, `ACCESS_AUD_CONSENT=${AUD}`, `OWNER_EMAIL=${OWNER}`,
 ].join('\n'));
 
@@ -116,7 +166,7 @@ const dev = spawn(WRANGLER, ['dev', '--local', '--local-protocol', 'https', '--p
 let devLog = '';
 dev.stdout.on('data', (d) => (devLog += d));
 dev.stderr.on('data', (d) => (devLog += d));
-const cleanup = () => { dev.kill('SIGKILL'); aux.close(); upstream.close(); rmSync(path.join(root, '.dev.vars'), { force: true }); };
+const cleanup = () => { dev.kill('SIGKILL'); aux.close(); upstream.close(); fakeAs.close(); rmSync(path.join(root, '.dev.vars'), { force: true }); };
 process.on('exit', cleanup);
 
 async function until(fn, ms = 90000) {
@@ -610,6 +660,196 @@ if (chromium) {
 
   await browser.close();
 }
+
+
+// ---------------------------------------------------------------- M4: upstream connections
+const ADMIN_HOST = `admin.${GW}`;
+const ADMIN_AUD = 'aud-admin-test';
+const adminJwt = (extra = {}) => jwt({ aud: ADMIN_AUD, ...extra });
+function adminReq(method, p, { body, token = adminJwt(), origin = `https://${ADMIN_HOST}`, header = true, ct = 'application/json' } = {}) {
+  return new Promise((resolve, reject) => {
+    const data = body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body);
+    const headers = { host: ADMIN_HOST };
+    if (token) headers['cf-access-jwt-assertion'] = token;
+    if (method !== 'GET') {
+      if (header) headers['x-yugate-admin'] = '1';
+      if (origin) headers.origin = origin;
+      if (ct) headers['content-type'] = ct;
+    }
+    if (data !== undefined) headers['content-length'] = Buffer.byteLength(data);
+    const r = https.request({ host: '127.0.0.1', port: 8787, method, path: p, headers, servername: 'admin.localhost', rejectUnauthorized: false }, (res) => {
+      let b = '';
+      res.on('data', (d) => (b += d));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, text: b, json: () => JSON.parse(b) }));
+    });
+    r.on('error', reject);
+    if (data !== undefined) r.write(data);
+    r.end();
+  });
+}
+const conn = (id, action, body = {}) => adminReq('POST', `/api/admin/connections/${id}/${action}`, { body });
+const callTool = async (name, args = {}) => (await (await modern(W, 'tools/call', { name, arguments: args })).json()).result;
+const sealedFiles = () => {
+  const out = [];
+  const walk = (d) => { for (const f of readdirSync(d)) { const p = path.join(d, f); statSync(p).isDirectory() ? walk(p) : out.push(p); } };
+  walk(persist);
+  return out;
+};
+let FID;
+
+await t('admin API: owner only, through the admin application, with header, origin and JSON', async () => {
+  assert.equal((await adminReq('GET', '/api/admin/connections', { token: null })).status, 403);
+  assert.equal((await adminReq('GET', '/api/admin/connections', { token: jwt() })).status, 403, 'a consent-application assertion is not an admin one');
+  assert.equal((await adminReq('GET', '/api/admin/connections', { token: adminJwt({ email: 'other@example.invalid' }) })).status, 403);
+  const list = await adminReq('GET', '/api/admin/connections');
+  assert.equal(list.status, 200);
+  assert.deepEqual(list.json().connections.map((c) => c.alias).sort(), ['notion', 'other'], 'hand-seeded connections are listed');
+  const body = { alias: 'x', url: 'https://mcp.fakeup.dev/mcp', auth: 'none' };
+  assert.equal((await adminReq('POST', '/api/admin/connections', { body, header: false })).status, 403);
+  assert.equal((await adminReq('POST', '/api/admin/connections', { body, origin: 'https://evil.example' })).status, 403);
+  assert.equal((await adminReq('POST', '/api/admin/connections', { body, origin: null })).status, 403);
+  assert.equal((await adminReq('POST', '/api/admin/connections', { body, ct: 'text/plain' })).status, 415);
+  assert.equal((await fetch(`${ORIGIN}/api/admin/connections`, { headers: { 'cf-access-jwt-assertion': adminJwt() } })).status, 404, 'not served on the gateway host');
+  assert.equal((await adminReq('OPTIONS', '/api/admin/connections')).status, 405, 'no CORS preflight');
+});
+
+await t('connections: URLs that point at the gateway, plain http or inside are refused; aliases are unique', async () => {
+  for (const url of [`https://${GW}/mcp`, `https://${ADMIN_HOST}/x`, 'https://localhost/mcp', 'http://mcp.fakeup.dev/mcp', 'https://127.0.0.1/mcp', 'https://u:p@mcp.fakeup.dev/mcp']) {
+    const r = await adminReq('POST', '/api/admin/connections', { body: { alias: 'bad', url, auth: 'none' } });
+    assert.equal(r.status, 400, url);
+  }
+  assert.equal((await adminReq('POST', '/api/admin/connections', { body: { alias: 'notion', url: 'https://mcp.fakeup.dev/mcp', auth: 'none' } })).status, 409);
+  assert.equal((await adminReq('POST', '/api/admin/connections', { body: { alias: 'x', url: 'https://mcp.fakeup.dev/mcp', auth: 'cimd' } })).status, 400);
+});
+
+await t('connections: create, pin, authorize and finish the upstream OAuth flow', async () => {
+  fake.expiresIn = 30;
+  const c = await adminReq('POST', '/api/admin/connections', { body: { alias: 'fake', url: 'https://mcp.fakeup.dev/mcp', auth: 'dcr', trust: 'untrusted' } });
+  assert.equal(c.status, 201, c.text);
+  FID = c.json().connection.id;
+  assert.equal(c.json().connection.pin.issuer, 'https://mcp.fakeup.dev');
+  assert.equal(c.json().typed_confirmation, null, 'the resource is its own issuer');
+  assert.equal((await conn(FID, 'authorize')).status, 409, 'not confirmed yet');
+  assert.equal((await conn(FID, 'confirm')).status, 200);
+  const a = await conn(FID, 'authorize');
+  assert.equal(a.status, 200, a.text);
+  const au = new URL(a.json().authorization_url);
+  assert.equal(au.origin + au.pathname, 'https://mcp.fakeup.dev/authorize');
+  assert.equal(au.searchParams.get('code_challenge_method'), 'S256');
+  assert.equal(au.searchParams.get('resource'), 'https://mcp.fakeup.dev/mcp');
+  assert.equal(au.searchParams.get('client_id'), 'dcr-1');
+  const state = au.searchParams.get('state');
+  assert.equal((await conn(FID, 'authorize')).status, 409, 'one flow at a time');
+  const cb = (query, token) => adminReq('GET', `/oauth/upstream/callback/${FID}?${query}`, { token });
+  const good = `code=code-1&state=${state}&iss=${encodeURIComponent('https://mcp.fakeup.dev')}`;
+  for (const [query, token, why] of [
+    [good, adminJwt({ exp: Math.floor(Date.now() / 1000) + 601 }), 'another Access session'],
+    [`code=code-1&state=wrong&iss=${encodeURIComponent('https://mcp.fakeup.dev')}`, adminJwt(), 'bad state'],
+    [`code=code-1&state=${state}&iss=${encodeURIComponent('https://evil.example')}`, adminJwt(), 'bad issuer'],
+    [`code=code-1&state=${state}`, adminJwt(), 'issuer missing although advertised'],
+  ]) {
+    const r = await cb(query, token);
+    assert.equal(r.status, 302, why);
+    assert.match(r.headers.location, /\?error=invalid_callback$/, why);
+  }
+  assert.equal(fake.tokenForms.length, 0, 'no code was exchanged by a refused callback');
+  const ok = await cb(good, adminJwt());
+  assert.equal(ok.status, 302);
+  assert.equal(ok.headers.location, `https://${ADMIN_HOST}/admin/connections?connected=${FID}`);
+  assert.equal((await cb(good, adminJwt())).headers.location.endsWith('?error=no_flow'), true, 'a callback works once');
+  const list = (await adminReq('GET', '/api/admin/connections')).json().connections;
+  assert.equal(list.find((x) => x.id === FID).status, 'active');
+  assert.equal(fake.registrations, 1);
+});
+
+await t('connections: sync stores unapproved snapshots; nothing is served until approved and bound', async () => {
+  const s = await conn(FID, 'sync');
+  assert.equal(s.status, 200, s.text);
+  const r = s.json();
+  assert.deepEqual(r.new.map((x) => x.name).sort(), ['echo', 'whoami']);
+  assert.equal(r.rejected.length, 1, 'the invalid tool name is rejected, not stored');
+  assert.equal((await conn(FID, 'sync')).json().unchanged.length, 2);
+  fake.expiresIn = 3600; // the first token (30 s) was refreshed by the sync; later tokens last
+  assert.equal(d1(`SELECT COUNT(*) AS n FROM tool_snapshots WHERE connection_id = '${FID}' AND approved = 0`)[0].n, 2);
+  assert.ok(!names(await (await modern(W, 'tools/list')).json()).includes('fake__echo'));
+  d1(`UPDATE tool_snapshots SET approved = 1 WHERE connection_id = '${FID}'`);
+  const rows = d1(`SELECT hash, json_extract(definition, '$.name') AS name FROM tool_snapshots WHERE connection_id = '${FID}'`);
+  const echo = rows.find((x) => x.name === 'echo').hash;
+  d1(`INSERT INTO bindings VALUES ('work', 3, '${FID}'); INSERT INTO binding_tools VALUES ('work', 3, '${FID}', 'echo', '${echo}', '[]')`);
+  assert.ok(names(await (await modern(W, 'tools/list')).json()).includes('fake__echo'));
+  assert.equal(d1(`SELECT json_extract(doc, '$.era') AS era FROM connections WHERE id = '${FID}'`)[0].era, 'modern', 'the era is cached');
+});
+
+await t('upstream calls carry the connection\'s own token, refreshed once however many calls race', async () => {
+  const before = fake.refreshes;
+  const calls = fake.calls.length;
+  const results3 = await Promise.all([1, 2, 3].map((i) => callTool('fake__echo', { text: `p${i}` })));
+  for (const [i, r] of results3.entries()) assert.equal(r.content[0].text, `echo:p${i + 1}`, JSON.stringify(r));
+  assert.equal(fake.refreshes - before, 1, 'the first token was about to expire: exactly one refresh for three parallel calls');
+  const made = fake.calls.slice(calls).filter((c) => c.method === 'tools/call');
+  assert.equal(made.length, 3);
+  assert.ok(made.every((c) => c.auth === `Bearer ${fake.accessToken}` && c.mcpName === 'echo'), 'the upstream token, never the downstream one');
+  assert.ok(!made.some((c) => c.auth.includes(W)));
+  assert.equal(fake.tokenForms.filter((f) => f.grant_type === 'refresh_token').every((f) => f.resource === 'https://mcp.fakeup.dev/mcp' && f.client_id === 'dcr-1'), true);
+});
+
+await t('upstream credentials are sealed: no token appears in any stored file', async () => {
+  const needles = [fake.accessToken, fake.refreshToken, 'at-1', 'rt-1'].map((x) => Buffer.from(x));
+  for (const f of sealedFiles()) {
+    const buf = readFileSync(f);
+    for (const n of needles) assert.ok(!buf.includes(n), `${path.basename(f)} holds a plaintext token`);
+  }
+});
+
+await t('a 401 is not repeated: the call reports a renewal and the next call works', async () => {
+  fake.revoked.add(fake.accessToken);
+  const before = fake.refreshes;
+  const seen = fake.calls.length;
+  const r = await callTool('fake__echo', { text: 'x' });
+  assert.equal(r.isError, true);
+  assert.match(r.content[0].text, /try it again/);
+  assert.equal(fake.refreshes - before, 1);
+  assert.equal(fake.calls.slice(seen).filter((c) => c.method === 'tools/call').length, 0, 'the call was not repeated after the refresh');
+  const again = await callTool('fake__echo', { text: 'y' });
+  assert.equal(again.content[0].text, 'echo:y');
+});
+
+await t('a dead refresh token takes the connection out of service until the owner authorizes again', async () => {
+  fake.rejectRefresh = true;
+  fake.revoked.add(fake.accessToken);
+  const r = await callTool('fake__echo', { text: 'x' });
+  assert.equal(r.isError, true);
+  assert.match(r.content[0].text, /authorized again/);
+  const c = (await adminReq('GET', '/api/admin/connections')).json().connections.find((x) => x.id === FID);
+  assert.equal(c.status, 'unauthorized');
+  assert.equal(c.needs_reauth, true);
+  assert.ok(!names(await (await modern(W, 'tools/list')).json()).includes('fake__echo'));
+  fake.rejectRefresh = false;
+  const a = await conn(FID, 'authorize');
+  assert.equal(a.status, 200, a.text);
+  const state = new URL(a.json().authorization_url).searchParams.get('state');
+  const cbr = await adminReq('GET', `/oauth/upstream/callback/${FID}?code=code-1&state=${state}&iss=${encodeURIComponent('https://mcp.fakeup.dev')}`);
+  assert.match(cbr.headers.location, /connected=/);
+  assert.equal(fake.registrations, 1, 'the registered client is reused');
+  assert.ok(names(await (await modern(W, 'tools/list')).json()).includes('fake__echo'));
+  assert.equal((await callTool('fake__echo', { text: 'back' })).content[0].text, 'echo:back');
+});
+
+await t('deleting a connection removes its bindings, snapshots and credentials', async () => {
+  const del = await adminReq('DELETE', `/api/admin/connections/${FID}`);
+  assert.equal(del.status, 200);
+  for (const table of ['connections WHERE id', 'tool_snapshots WHERE connection_id', 'bindings WHERE connection_id', 'binding_tools WHERE connection_id']) {
+    assert.equal(d1(`SELECT COUNT(*) AS n FROM ${table} = '${FID}'`)[0].n, 0, table);
+  }
+  assert.ok(!names(await (await modern(W, 'tools/list')).json()).includes('fake__echo'));
+  // The same alias can be used again, and the new connection holds no credentials.
+  const c = await adminReq('POST', '/api/admin/connections', { body: { alias: 'fake', url: 'https://mcp.fakeup.dev/mcp', auth: 'dcr' } });
+  assert.equal(c.status, 201, c.text);
+  const id2 = c.json().connection.id;
+  await conn(id2, 'confirm');
+  assert.equal((await conn(id2, 'sync')).status, 409, 'not authorized: nothing to sync with');
+  await adminReq('DELETE', `/api/admin/connections/${id2}`);
+});
 
 // ---------------------------------------------------------------- done
 cleanup();

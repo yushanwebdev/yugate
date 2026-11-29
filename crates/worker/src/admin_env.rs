@@ -154,7 +154,9 @@ impl AdminEnv for WorkerEnv {
         let rows = self
             .kv
             .db
-            .prepare("SELECT id, alias, url, trust, ttl_ms, status, doc FROM connections ORDER BY alias")
+            .prepare(
+                "SELECT id, alias, url, trust, ttl_ms, status, doc FROM connections ORDER BY alias",
+            )
             .all()
             .await
             .map_err(|_| ())?
@@ -167,7 +169,9 @@ impl AdminEnv for WorkerEnv {
         let row = self
             .kv
             .db
-            .prepare("SELECT id, alias, url, trust, ttl_ms, status, doc FROM connections WHERE id = ?")
+            .prepare(
+                "SELECT id, alias, url, trust, ttl_ms, status, doc FROM connections WHERE id = ?",
+            )
             .bind(&[id.into()])
             .map_err(|_| ())?
             .first::<Value>(None)

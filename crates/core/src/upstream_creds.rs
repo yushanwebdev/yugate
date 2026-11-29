@@ -173,7 +173,12 @@ impl<'a, S: CasStore, A: Aead, R: Rng, C: Clock, F: Refresher> TokenManager<'a, 
             .await;
     }
 
-    async fn refresh(&self, pin: &Pin, version: u64, old: &TokenSet) -> Result<TokenSet, CredError> {
+    async fn refresh(
+        &self,
+        pin: &Pin,
+        version: u64,
+        old: &TokenSet,
+    ) -> Result<TokenSet, CredError> {
         let Some(rt) = old.refresh_token.as_deref() else {
             return Err(CredError::NeedsReauth);
         };
@@ -188,7 +193,11 @@ impl<'a, S: CasStore, A: Aead, R: Rng, C: Clock, F: Refresher> TokenManager<'a, 
             .map_err(|()| CredError::Unavailable)?;
         match upstream_oauth::parse_token_response(&body, self.clock.now(), Some(rt)) {
             Ok(new) => {
-                match self.creds.write(TOKENS, PURPOSE_TOKENS, Some(version), &new).await? {
+                match self
+                    .creds
+                    .write(TOKENS, PURPOSE_TOKENS, Some(version), &new)
+                    .await?
+                {
                     CasOutcome::Written(_) => Ok(new),
                     // The lease makes this rare; the caller loops and reads the winner's tokens.
                     CasOutcome::Conflict => Err(CredError::Unavailable),
@@ -419,7 +428,10 @@ mod tests {
     fn a_fresh_token_is_used_without_a_refresh() {
         let (s, rng, clock, f, pin) = setup(tokens("a1", NOW + 3_600_000));
         let m = TokenManager::new(store(&s, &rng, "c-1"), Some(&pin), &clock, &f);
-        assert_eq!(block_on_ready(m.bearer(false)).unwrap().as_deref(), Some("a1"));
+        assert_eq!(
+            block_on_ready(m.bearer(false)).unwrap().as_deref(),
+            Some("a1")
+        );
         assert_eq!(f.posts.get(), 0);
     }
 
@@ -433,13 +445,27 @@ mod tests {
     #[test]
     fn an_expiring_token_is_refreshed_once_and_stored_sealed() {
         let (s, rng, clock, f, pin) = setup(tokens("a1", NOW + 30_000));
-        f.responses.borrow_mut().push((200, token_json("a2", Some("rt-2"))));
+        f.responses
+            .borrow_mut()
+            .push((200, token_json("a2", Some("rt-2"))));
         let m = TokenManager::new(store(&s, &rng, "c-1"), Some(&pin), &clock, &f);
-        assert_eq!(block_on_ready(m.bearer(false)).unwrap().as_deref(), Some("a2"));
-        assert_eq!(block_on_ready(m.bearer(false)).unwrap().as_deref(), Some("a2"));
+        assert_eq!(
+            block_on_ready(m.bearer(false)).unwrap().as_deref(),
+            Some("a2")
+        );
+        assert_eq!(
+            block_on_ready(m.bearer(false)).unwrap().as_deref(),
+            Some("a2")
+        );
         assert_eq!(f.posts.get(), 1);
-        let (_, t) = block_on_ready(store(&s, &rng, "c-1").tokens()).unwrap().unwrap();
-        assert_eq!(t.refresh_token.as_deref(), Some("rt-2"), "the rotated refresh token is kept");
+        let (_, t) = block_on_ready(store(&s, &rng, "c-1").tokens())
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            t.refresh_token.as_deref(),
+            Some("rt-2"),
+            "the rotated refresh token is kept"
+        );
         let raw = block_on_ready(s.get(TOKENS)).unwrap().unwrap().value;
         let raw = String::from_utf8(raw).unwrap();
         assert!(raw.starts_with("enc:v1:k1:"));
@@ -454,22 +480,35 @@ mod tests {
         f.responses.borrow_mut().push((200, token_json("a2", None)));
         let m = TokenManager::new(store(&s, &rng, "c-1"), Some(&pin), &clock, &f);
         block_on_ready(m.bearer(false)).unwrap();
-        let (_, t) = block_on_ready(store(&s, &rng, "c-1").tokens()).unwrap().unwrap();
+        let (_, t) = block_on_ready(store(&s, &rng, "c-1").tokens())
+            .unwrap()
+            .unwrap();
         assert_eq!(t.refresh_token.as_deref(), Some("rt-1"));
     }
 
     #[test]
     fn after_a_401_the_token_is_refreshed_unless_someone_else_already_did() {
         let (s, rng, clock, f, pin) = setup(tokens("a1", NOW + 3_600_000));
-        f.responses.borrow_mut().push((200, token_json("a2", Some("rt-2"))));
+        f.responses
+            .borrow_mut()
+            .push((200, token_json("a2", Some("rt-2"))));
         let m = TokenManager::new(store(&s, &rng, "c-1"), Some(&pin), &clock, &f);
-        assert_eq!(block_on_ready(m.bearer(false)).unwrap().as_deref(), Some("a1"));
-        assert_eq!(block_on_ready(m.bearer(true)).unwrap().as_deref(), Some("a2"));
+        assert_eq!(
+            block_on_ready(m.bearer(false)).unwrap().as_deref(),
+            Some("a1")
+        );
+        assert_eq!(
+            block_on_ready(m.bearer(true)).unwrap().as_deref(),
+            Some("a2")
+        );
         assert_eq!(f.posts.get(), 1);
 
         // Another request refreshed after ours handed out a2: the forced call takes theirs.
         block_on_ready(store(&s, &rng, "c-1").put_tokens(&tokens("a3", NOW + 3_600_000))).unwrap();
-        assert_eq!(block_on_ready(m.bearer(true)).unwrap().as_deref(), Some("a3"));
+        assert_eq!(
+            block_on_ready(m.bearer(true)).unwrap().as_deref(),
+            Some("a3")
+        );
         assert_eq!(f.posts.get(), 1, "no second refresh");
     }
 
@@ -521,14 +560,19 @@ mod tests {
         block_on_ready(store(s, rng, "c-1").put_tokens(&tokens("a1", NOW))).unwrap();
         block_on_ready(store(s, rng, "c-1").put_client(&reg())).unwrap();
         // Someone else holds the lease.
-        block_on_ready(s.compare_and_swap(LEASE, None, (NOW + 20_000).to_string().into_bytes())).unwrap();
+        block_on_ready(s.compare_and_swap(LEASE, None, (NOW + 20_000).to_string().into_bytes()))
+            .unwrap();
         *f.on_sleep.borrow_mut() = Some(Box::new(move || {
             // They finish: new tokens, lease released.
-            block_on_ready(store(s, rng, "c-1").put_tokens(&tokens("a2", NOW + 3_600_000))).unwrap();
+            block_on_ready(store(s, rng, "c-1").put_tokens(&tokens("a2", NOW + 3_600_000)))
+                .unwrap();
             block_on_ready(s.compare_and_swap(LEASE, Some(1), b"0".to_vec())).unwrap();
         }));
         let m = TokenManager::new(store(s, rng, "c-1"), Some(&pin), &clock, &f);
-        assert_eq!(block_on_ready(m.bearer(false)).unwrap().as_deref(), Some("a2"));
+        assert_eq!(
+            block_on_ready(m.bearer(false)).unwrap().as_deref(),
+            Some("a2")
+        );
         assert_eq!(f.posts.get(), 0, "the waiter never posts");
         assert_eq!(f.sleeps.get(), 1);
     }
@@ -536,13 +580,20 @@ mod tests {
     #[test]
     fn an_expired_lease_is_taken_over_and_a_stuck_one_gives_up() {
         let (s, rng, clock, f, pin) = setup(tokens("a1", NOW));
-        block_on_ready(s.compare_and_swap(LEASE, None, (NOW - 1).to_string().into_bytes())).unwrap();
-        f.responses.borrow_mut().push((200, token_json("a2", Some("rt-2"))));
+        block_on_ready(s.compare_and_swap(LEASE, None, (NOW - 1).to_string().into_bytes()))
+            .unwrap();
+        f.responses
+            .borrow_mut()
+            .push((200, token_json("a2", Some("rt-2"))));
         let m = TokenManager::new(store(&s, &rng, "c-1"), Some(&pin), &clock, &f);
-        assert_eq!(block_on_ready(m.bearer(false)).unwrap().as_deref(), Some("a2"));
+        assert_eq!(
+            block_on_ready(m.bearer(false)).unwrap().as_deref(),
+            Some("a2")
+        );
 
         let (s, rng, clock, f, pin) = setup(tokens("a1", NOW));
-        block_on_ready(s.compare_and_swap(LEASE, None, (NOW + 20_000).to_string().into_bytes())).unwrap();
+        block_on_ready(s.compare_and_swap(LEASE, None, (NOW + 20_000).to_string().into_bytes()))
+            .unwrap();
         let m = TokenManager::new(store(&s, &rng, "c-1"), Some(&pin), &clock, &f);
         assert_eq!(block_on_ready(m.bearer(false)), Err(CredError::Unavailable));
         assert_eq!(f.sleeps.get() as usize, MAX_WAITS);

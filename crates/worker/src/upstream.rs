@@ -24,7 +24,11 @@ pub struct WorkerTransport {
 }
 
 impl Transport for WorkerTransport {
-    async fn post(&self, headers: &[(String, String)], body: &Value) -> Result<HttpResp, SendError> {
+    async fn post(
+        &self,
+        headers: &[(String, String)],
+        body: &Value,
+    ) -> Result<HttpResp, SendError> {
         outbound::send(
             Method::Post,
             &self.url,

@@ -43,7 +43,13 @@ impl Aead for Keys {
         self.keys
             .get(key_id)
             .ok_or(AeadError)?
-            .encrypt(nonce.into(), Payload { msg: plaintext, aad })
+            .encrypt(
+                nonce.into(),
+                Payload {
+                    msg: plaintext,
+                    aad,
+                },
+            )
             .map_err(|_| AeadError)
     }
 
@@ -57,7 +63,13 @@ impl Aead for Keys {
         self.keys
             .get(key_id)
             .ok_or(AeadError)?
-            .decrypt(nonce.into(), Payload { msg: ciphertext, aad })
+            .decrypt(
+                nonce.into(),
+                Payload {
+                    msg: ciphertext,
+                    aad,
+                },
+            )
             .map_err(|_| AeadError)
     }
 }

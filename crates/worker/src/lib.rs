@@ -69,7 +69,14 @@ mod entry {
 
         // Unknown paths and wrong methods never load configuration or read a body.
         let kind = cfg.classify(&host);
-        let route = match (kind, resolve(kind.unwrap_or(HostKind::Gateway), Method::parse(&method), url.path())) {
+        let route = match (
+            kind,
+            resolve(
+                kind.unwrap_or(HostKind::Gateway),
+                Method::parse(&method),
+                url.path(),
+            ),
+        ) {
             (Some(HostKind::Gateway), Resolution::Route(r)) => Some(r),
             (Some(HostKind::Admin), Resolution::Route(r))
                 if matches!(r.id, RouteId::AdminApi | RouteId::UpstreamCallback) =>

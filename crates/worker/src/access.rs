@@ -41,9 +41,10 @@ impl Access {
         let now_ms = Date::now().as_millis();
         access_jwt::check_claims(&parsed, &self.cfg, (now_ms / 1000) as i64).ok()?;
         let jwk = self.key_for(&parsed.kid, now_ms).await?;
-        let ok = webcrypto::rs256_verify(&parsed.kid, &jwk, &parsed.signing_input, &parsed.signature)
-            .await
-            .unwrap_or(false);
+        let ok =
+            webcrypto::rs256_verify(&parsed.kid, &jwk, &parsed.signing_input, &parsed.signature)
+                .await
+                .unwrap_or(false);
         ok.then(|| parsed.email().map(str::to_owned)).flatten()
     }
 
