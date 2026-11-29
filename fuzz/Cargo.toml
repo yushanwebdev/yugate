@@ -1,0 +1,58 @@
+[package]
+name = "yugate-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+url = "2"
+aes-gcm = "0.10"
+yugate-core = { path = "../crates/core" }
+
+[workspace]
+
+[[bin]]
+name = "pkce"
+path = "fuzz_targets/pkce.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "redirect"
+path = "fuzz_targets/redirect.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "url_policy"
+path = "fuzz_targets/url_policy.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "token"
+path = "fuzz_targets/token.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "authorize"
+path = "fuzz_targets/authorize.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "envelope"
+path = "fuzz_targets/envelope.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "redact"
+path = "fuzz_targets/redact.rs"
+test = false
+doc = false

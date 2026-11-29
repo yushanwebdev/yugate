@@ -11,9 +11,10 @@ retry's response was also lost, the original rule (the previous token is accepte
 spent token, and about 5 minutes later it replayed that token, the family was revoked, and the user had to sign in again.
 
 New rule. Downstream refresh and access tokens are derived, not stored:
-`mac = HMAC-SHA256(K_family, label || family_id || seq || variant || exp)` where
-`K_family = HMAC-SHA256(TOKEN_KEY, "family" || family_id)` and `family_id` is 128 random bits from the CSPRNG.
-Inputs are length-prefixed so the encoding is unambiguous. A token is `kind.kid.family_id.seq.variant[.exp].mac`.
+`mac = HMAC-SHA256(K_family, lp(label) || lp(kid) || lp(family_id) || lp(seq) || lp(variant) || lp(exp))` where
+`label` is the token kind, `K_family = HMAC-SHA256(TOKEN_KEY[kid], "yugate/family/v1" || family_id)` and
+`family_id` is 128 random bits from the CSPRNG; `lp` is a 4-byte length prefix, so the encoding is unambiguous.
+A token is `kind.kid.family_id.seq.variant.exp.mac` with seven parts always; `exp` is `0` for a refresh token.
 The grant's Durable Object holds only `seq`, `variant`, `prev_variant`, `rotated_at` and the revocation state. No token
 material, plaintext or hash, is stored (C31 holds trivially), and a token is valid only if its MAC verifies **and**
 its `(seq, variant)` matches the family's current state, so a leaked `TOKEN_KEY` alone is not enough: the attacker
@@ -40,9 +41,17 @@ the same as in the original rule: one pair, valid until the real client's next r
 `P` variant until `exp`; a dead variant's access token stops working at once. Each response carries a fresh
 `expires_in`.
 
-Key rotation. Tokens carry the key id (`kid`). A retired `TOKEN_KEY` stays accepted for refresh tokens for
-at least 65 minutes (the window plus 5 minutes of margin) and for access tokens for their lifetime. Tokens are
-signed only with the active key.
+Key rotation. Tokens carry the key id (`kid`) and are signed only with the active key. A retired `TOKEN_KEY` must
+stay listed (verify-only) for as long as tokens signed with it can still be presented: access tokens for one hour,
+refresh tokens until the grant's idle or absolute expiry (30 or 90 days). A refresh with an old-key token returns
+tokens signed with the active key, so a grant migrates by being used. Dropping a key early signs out exactly the
+grants that have not refreshed since the rotation. The rotation drill (M6) checks this.
+
+Accepted risk. Parallel refreshes of one token (seen in the claude.ai capture: bursts of four `/mcp` calls, each
+triggering recovery) produce one rotation and several window replays, each with its own variant, and only the last
+variant stays live. A client that keeps an earlier response and later presents it is revoked and signs in again.
+The capture shows claude.ai using the response it receives last, and the alternative (one shared successor) was
+rejected in review because a thief and the client would then hold the same live token.
 
 ## DD2. Consent POST: `Origin: null` is normal
 The consent page sets `Referrer-Policy: no-referrer`, and the consent POST then arrives with `Origin: null` and

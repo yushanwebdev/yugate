@@ -10,9 +10,14 @@ publish.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+hmac.workspace = true
+base64.workspace = true
+subtle.workspace = true
+url.workspace = true
 yugate-mcp-schema.workspace = true
 
 [dev-dependencies]
+aes-gcm.workspace = true
 proptest.workspace = true
 trybuild.workspace = true
 
