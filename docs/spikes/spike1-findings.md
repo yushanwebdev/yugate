@@ -1,31 +1,28 @@
 # Spike 1 findings (first capture, claude.ai only)
 
-Source: `spike1-data/export.json` (129 recordings, tokens and codes sealed). Recorder at `rec-54fe0823b2.yushanweb.dev`.
+Source: `export.json` (129 recordings, tokens and codes sealed). Recorder at `rec-54fe0823b2.yushanweb.dev`.
 
 ## What was captured
-Only one client has connected so far: the Claude connector (claude.ai web, plus Claude Code sessions that reach the server through the same Anthropic backend). Nothing yet from Claude Desktop, ChatGPT, Cursor, VS Code or any other client. Refresh rotation, the D1 window, step-up, SSE progress, the 200-tool list, `x-mcp-header` and the dotted tool name are all untested in the wild (only `echo` was called).
+Only the Claude connector was captured (claude.ai for the OAuth flow, discovery and listing; Claude Code and Cowork sessions for tool calls, through the same backend and grant). Nothing yet from Claude Desktop, ChatGPT, Cursor, VS Code or any other client. Refresh rotation, the D1 window, step-up, SSE progress, the 200-tool list, `x-mcp-header` and the dotted tool name are all untested in the wild (only `echo` was called).
 
 ## Findings that change the gateway design
 1. **claude.ai uses Client ID Metadata Documents, not DCR.** `client_id=https://claude.ai/oauth/mcp-oauth-client-metadata`, a 342-byte JSON document with one redirect URI (`https://claude.ai/api/mcp/auth_callback`), `token_endpoint_auth_method: none`, grant types `authorization_code`, `refresh_token` and `urn:ietf:params:oauth:grant-type:jwt-bearer`. The CIMD fetch path (size cap, no redirects, `client_id` match check) worked. The allowlist can key on this client_id.
-2. **Discovery order.** An unauthenticated `initialize` (protocol 2025-11-25, from `python-httpx`) gets a 401. The client then fetches the path-inserted PRM (`/.well-known/oauth-protected-resource/mcp`) and `/.well-known/oauth-authorization-server`. It did this twice, so the 401 challenge and both documents must stay cheap and idempotent. No `WWW-Authenticate`-only discovery was observed to be needed here, but keep the `resource_metadata` pointer.
+2. **Discovery order.** An unauthenticated `initialize` (protocol 2025-11-25, from `python-httpx`) gets a 401. The client then fetches the path-inserted PRM (`/.well-known/oauth-protected-resource/mcp`) and `/.well-known/oauth-authorization-server`. It ran this discovery four times in the capture, so the 401 challenge and both documents must stay cheap and idempotent. No `WWW-Authenticate`-only discovery was observed to be needed here, but keep the `resource_metadata` pointer.
 3. **`Origin: null` on the consent POST.** The consent form submit from iPhone Safari (embedded browser flow) arrived with `origin: null`. The real consent endpoint must not reject `Origin: null` outright. CSRF defence has to rest on the single-use request id plus the session cookie, with Origin treated as advisory when it is `null`.
 4. **`resource` is sent on both `/authorize` and `/token`**, equal to the `/mcp` URL, with `scope=mcp`. S256 PKCE and `state` are always present. The token request is a public client (no secret, no Basic auth).
 5. **After auth the client speaks the 2026-07-28 modern protocol directly.** It sends `server/discover` then `tools/list` (no `initialize`, no session id, no GET stream), with `MCP-Protocol-Version: 2026-07-28`, `Mcp-Method`, `Mcp-Name` on `tools/call`, and `_meta` carrying protocolVersion, clientInfo and clientCapabilities. Header/body agreement checks passed for every call. The dual-era dispatch (legacy path only when no `_meta` version) behaved correctly.
-6. **Client identities seen in `_meta.clientInfo`:** `Anthropic/ClaudeAI`, `Anthropic/Toolbox`, and `claude-code` 2.1.332. All arrive with `User-Agent: Claude-User` from Anthropic's backend, so egress IPs and User-Agent cannot tell clients apart; `clientInfo` can, but it is self-asserted.
+6. **Client identities seen in `_meta.clientInfo`:** `Anthropic/ClaudeAI`, `Anthropic/Toolbox`, and `claude-code` 2.1.332. All arrive with `User-Agent: Claude-User` from Anthropic's backend, so egress IPs and User-Agent cannot tell clients apart. `x-anthropic-client` (`ClaudeAI`, `ClaudeCode`, `Cowork`) and `clientInfo` can, but both are self-asserted.
 7. **The unlisted hostname is not secret.** About 110 requests from scanners and crawlers (ForestEngine, RecordedFuture, generic Go and browser agents, probes for `.env`, `.git/HEAD`, `CLAUDE.md`, `AGENTS.md`) hit `/` within hours, almost certainly via certificate-transparency logs. They only got 404s, and `/authorize` stayed behind Access. The real gateway must assume its hostname is public from day one, and the 404 path and rate limiting matter.
-
-## Still to collect
-Refresh behaviour (needs a 5-minute wait, then a tool call; fault injection fires on every 3rd refresh), `needs_scope` step-up, `slow_progress` with SSE, `toggle_big_list`, `header_echo`, the dotted tool name, plus Claude Desktop and any other clients you use.
 
 ## Second capture: tool behaviour and refresh faults (claude.ai backend)
 Data: `spike1-data/export-since-129.json` and `export-since-140.json`.
 
-- **Proactive refresh.** claude.ai refreshed the token before the next call (about 13 minutes after sign-in, long after the 300 s expiry) without first getting a 401. Right after the refresh it re-ran `server/discover`.
+- **Refresh on the next call after expiry.** claude.ai refreshed 807 s after sign-in (the token had `expires_in` 300), on the next call and without first getting a 401. It does not refresh ahead of time. Right after the refresh it re-ran `server/discover`.
 - **`x-mcp-header`.** `Mcp-Param-Region` was sent correctly.
 - **Step-up (403 `insufficient_scope`).** The UI says the connector "requires additional permissions" and must be reconnected from connector settings. No automatic `/authorize` followed. Step-up is manual.
 - **Dotted 60-character name.** Called fine, `Mcp-Name` kept the dots. Claude Code shows it with underscores.
 - **SSE.** A 30 s call with 10 progress events completed (11 events) and the result reached the caller.
-- **Tool list change.** After `toggle_big_list`, the existing session did not re-fetch `tools/list` (no new request recorded). A changed list reaches the client only on a new session or chat.
+- **Tool list change.** Within one turn the session did not re-fetch `tools/list`; the next turn did (see the third capture).
 
 ### Refresh under faults (fault on every refresh: delay 65 s, then 503, then dropped response)
 Timeline from the server's view (ms-resolution timestamps, all within about 65 s):

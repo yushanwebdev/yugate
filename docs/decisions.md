@@ -2,47 +2,72 @@
 
 These amend `design.md`. Each one names the evidence.
 
-## DD1. D1 (one-step refresh window) becomes deterministic replay of the same successor
+## DD1. The refresh window (design deviation "D1") mints a new, derivable successor on every replay
+(In this repo "window" means this refresh rule; "D1" alone means the Cloudflare database.)
+
 Evidence: Spike 1, claude.ai (fixtures `fixtures/spike1/claude-ai.jsonl`, notes in `spikes/spike1-findings.md`).
 claude.ai times out a `/token` call after about 30 s and retries with the *same* old refresh token. When the
-retry's response was lost as well, the client was left holding a token whose window was spent and needed a full
-re-login about 5 minutes later. The original D1 mints a *new* pair on every window use, so a lost response
-cannot be recovered.
+retry's response was also lost, the original rule (the previous token is accepted once) left the client holding a
+spent token, and about 5 minutes later it replayed that token, the family was revoked, and the user had to sign in again.
 
-New rule. Refresh and access tokens are derived, not random: `token = base64url(HMAC-SHA256(TOKEN_KEY, label || family_id || seq))`
-with a label per token kind and a monotonic `seq`. Only SHA-256 hashes are stored (C31 unchanged), and nothing is
-stored in plaintext. Because the gateway can recompute the successor, replaying the previous refresh token
-returns **the identical successor pair**, as long as:
+New rule. Downstream refresh and access tokens are derived, not stored:
+`mac = HMAC-SHA256(K_family, label || family_id || seq || variant || exp)` where
+`K_family = HMAC-SHA256(TOKEN_KEY, "family" || family_id)` and `family_id` is 128 random bits from the CSPRNG.
+Inputs are length-prefixed so the encoding is unambiguous. A token is `kind.kid.family_id.seq.variant[.exp].mac`.
+The grant's Durable Object holds only `seq`, `variant`, `prev_variant`, `rotated_at` and the revocation state. No token
+material, plaintext or hash, is stored (C31 holds trivially), and a token is valid only if its MAC verifies **and**
+its `(seq, variant)` matches the family's current state, so a leaked `TOKEN_KEY` alone is not enough: the attacker
+also needs a live `family_id` and its current counters.
 
-1. the presented token is the immediately previous one (`seq == current - 1`),
-2. its successor has never been presented, and
-3. no more than 60 minutes have passed since the rotation.
+Presenting refresh token `(seq, variant)` to a family whose state is `(S, V, prev_variant P, rotated_at T)`:
 
-If the successor is presented first, the previous token is dead and presenting it again revokes the family and the
-grant (C17). A thief who replays the previous token receives the same pair the real client lost, so the first of
-the two to present the successor wins and the other is caught: the real client's next refresh with its dead
-token revokes the family. Security equals D1; robustness to lost responses is better.
-`TOKEN_KEY` is a secret binding with versioned rotation like the KEKs (C30). Rotating it only affects tokens
-that are still in a window, so a rotation drains in 60 minutes.
+1. `seq == S` and `variant == V`: normal rotation. State becomes `(S+1, 0, P := V, T := now)`; the response carries
+   the pair for `(S+1, 0)`.
+2. `seq == S-1`, `variant == P`, and `now < T + 60 min`: **window replay** (the client did not receive the response).
+   State becomes `(S, V+1, P, T)`: a *new variant* of the same successor is issued, and the variant the client
+   (or a thief) may already hold is dead. The first rotation's timestamp `T` is kept, so the window does not
+   extend itself.
+3. Anything else (older sequence, a dead variant, wrong `P`, or the window elapsed): reuse. The family and its grant
+   are revoked (C17).
+4. Revoked, idle for 30 days or past 90 days: `invalid_grant`, and a replay never revives a revoked or expired family.
+
+Why this keeps the original detection. A thief who replays token `S` after the real client rotated, or a client
+who replays after a thief rotated, invalidates the other party's variant. Whoever holds the dead variant is
+caught when it is next presented (rule 3). A client whose response keeps getting lost can retry `S` repeatedly
+for 60 minutes and gets a fresh variant each time; only the last delivered response is live. The thief's gain is
+the same as in the original rule: one pair, valid until the real client's next refresh. Access tokens carry
+`(seq, variant, exp)` and are accepted if their `(seq, variant)` is current, or the previous sequence's
+`P` variant until `exp`; a dead variant's access token stops working at once. Each response carries a fresh
+`expires_in`.
+
+Key rotation. Tokens carry the key id (`kid`). A retired `TOKEN_KEY` stays accepted for refresh tokens for
+at least 65 minutes (the window plus 5 minutes of margin) and for access tokens for their lifetime. Tokens are
+signed only with the active key.
 
 ## DD2. Consent POST: `Origin: null` is normal
-claude.ai's embedded browser sent the consent POST with `Origin: null`. The consent endpoint must not treat a
-`null` Origin as a failure. Its CSRF defence is the single-use request id, the CSRF token and the `__Host-`
-cookie bound to the client_id (C5, C6, C13). For `/authorize/consent` the Origin check (C27) accepts the
-gateway's own origin and `null`, and rejects any other origin. A second POST for the same request id (seen
-0.35 s apart) shows a plain "already handled" page, not an error.
+The consent page sets `Referrer-Policy: no-referrer`, and the consent POST then arrives with `Origin: null` and
+`Sec-Fetch-Site: same-origin` (fixture rows from iPhone Safari and desktop). The consent endpoint's Origin check
+(C27) accepts the gateway's own origin; it accepts `Origin: null` **only** when `Sec-Fetch-Site: same-origin` is present;
+everything else is 403. The CSRF defence stays the single-use request id, the CSRF token and the `__Host-` cookie
+bound to the client_id (C5, C6, C13). A second POST for the same request id (seen 0.35 s apart) shows a plain
+"already handled" page, not an error.
 
 ## DD3. Client behaviour that the endpoints must tolerate
-- claude.ai uses a Client ID Metadata Document (client_id `https://claude.ai/oauth/mcp-oauth-client-metadata`,
-  one redirect URI, auth method `none`); it does not use DCR.
+- The claude.ai connector uses a Client ID Metadata Document (client_id
+  `https://claude.ai/oauth/mcp-oauth-client-metadata`, one redirect URI, auth method `none`); it does not use DCR.
 - It sends `resource` and `scope=mcp` on both `/authorize` and `/token`, and a first unauthenticated `initialize`
-  that must yield a 401 with `resource_metadata`.
-- After a 403 `insufficient_scope` it re-authorises with the scope from the challenge added to `mcp`. Step-up
-  therefore reaches `/authorize` with scopes the metadata does not list; unknown scopes are ignored (E6).
+  that must yield a 401 with `resource_metadata`. Discovery (401, PRM, AS metadata) ran four times in the capture.
+- After a 403 `insufficient_scope` the UI asks the user to reconnect, and the reconnect adds the challenge's scope
+  to `mcp`. Because E6 ignores unknown scopes, **step-up can never succeed**: the second authorisation yields
+  the same token. Capability differences between clients are therefore expressed as separate profiles chosen at
+  consent, never as scopes.
 - After authorisation it speaks 2026-07-28 directly (`server/discover`, then `tools/list`, each turn); no `initialize`.
-- It refreshes before expiry and again after a fresh handshake, in parallel bursts of about four requests.
+- It does not refresh ahead of expiry. The first refresh came 807 s after sign-in with `expires_in` 300, on the next
+  call after expiry, with no 401 first. It runs parallel bursts of about four requests and re-runs `server/discover`
+  after refreshing.
 - A 206-tool, 400 KB `tools/list` is accepted. A changed list is picked up on the next turn.
-- Anthropic backends all send `User-Agent: Claude-User`; only `_meta.clientInfo` tells clients apart.
+- Anthropic backends all send `User-Agent: Claude-User`. `x-anthropic-client` (`ClaudeAI`, `ClaudeCode`, `Cowork`)
+  and `_meta.clientInfo` tell them apart, but both are self-asserted.
 
 ## DD4. Provisional A9 thresholds
 Written before production measurements and reviewed in M6. During A1 and A4, Workers analytics must show:
@@ -53,7 +78,7 @@ Written before production measurements and reviewed in M6. During A1 and A4, Wor
 - zero "exceeded limit" errors, panics or 5xx caused by the gateway.
 
 ## DD5. Result and list byte caps
-From Spike 3: caps apply while streaming. Defaults: tool result 1 MB, `tools/list` page 512 KB, upstream
+From Spike 3 (`spikes/spike3-limits/README.md`): caps apply while streaming. Defaults: tool result 1 MB, `tools/list` page 512 KB, upstream
 metadata documents 64 KB, CIMD documents 5 KB (C26).
 
 ## DD6. The unlisted hostname is public

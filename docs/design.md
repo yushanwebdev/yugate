@@ -1,6 +1,12 @@
 
 # Personal MCP Gateway: evidence-first design
 
+> **Amended by `decisions.md`.** Where the two differ, `decisions.md` wins. In particular DD1 replaces the "mints a
+> fresh pair, invalidates the unused successor" wording in T5, C18, E7, D1, the property-test row and A6 with the
+> derived-variant window described there. In this repo "window" means that refresh rule and "D1" alone means the
+> Cloudflare database, except in the deviation list below where D1 is the deviation id.
+
+
 2026-11-29 · @Yushan Fernando
 
 
