@@ -13,3 +13,4 @@ fuzz/target/
 fuzz/artifacts/
 fuzz/corpus/*/*
 !fuzz/corpus/*/seed-*
+.wrangler-it/
