@@ -14,6 +14,7 @@
 
 pub mod access_jwt;
 pub mod admin;
+pub mod admin_manage;
 pub mod as_server;
 pub mod audit;
 pub mod authorize;

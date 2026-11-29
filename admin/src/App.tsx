@@ -1,27 +1,59 @@
-import { createResource, Show } from "solid-js";
-import { adminFetch, AdminApiError } from "./api";
+import { createSignal, Match, Switch } from "solid-js";
+import Audit from "./views/Audit";
+import Clients from "./views/Clients";
+import Connections from "./views/Connections";
+import Grants from "./views/Grants";
+import Profiles from "./views/Profiles";
+import "./style.css";
 
-type Status = { ok: true } | { ok: false; code: string };
+const TABS = ["connections", "profiles", "clients", "grants", "audit"] as const;
+type Tab = (typeof TABS)[number];
 
-// Placeholder shell. Screens for connections, profiles, bindings, the
-// quarantine diff and grants arrive with their milestones.
+// After the upstream authorization callback the gateway redirects here with
+// ?connected=<id> or ?error=<code>. Show it once and drop it from the URL.
+function takeFlash(): { info?: string; error?: string } {
+  const q = new URLSearchParams(window.location.search);
+  const flash: { info?: string; error?: string } = {};
+  if (/^[A-Za-z0-9_-]{1,64}$/.test(q.get("connected") ?? "")) flash.info = "Connected. Use Sync tools to read its tools.";
+  else if (q.get("error")) {
+    // Only the gateway's own short codes; anything else is a made-up link.
+    const code = q.get("error")!;
+    flash.error = /^[a-z_]{1,32}$/.test(code) ? `Authorization failed: ${code}` : "Authorization failed.";
+  }
+  if (q.has("connected") || q.has("error")) window.history.replaceState(null, "", window.location.pathname);
+  return flash;
+}
+
+function fromPath(): Tab {
+  const seg = window.location.pathname.split("/")[2] ?? "";
+  return (TABS as readonly string[]).includes(seg) ? (seg as Tab) : "connections";
+}
+
 export default function App() {
-  const [status] = createResource<Status>(() =>
-    adminFetch<{ ok: true }>("/api/admin/status").catch((e: unknown): Status => {
-      if (e instanceof AdminApiError) return { ok: false, code: e.code };
-      throw e;
-    }),
-  );
-
-  const label = (s: Status) => (s.ok ? "reachable" : `not ready (${s.code})`);
+  const flash = takeFlash();
+  const [tab, setTab] = createSignal<Tab>(fromPath());
+  const go = (t: Tab) => {
+    window.history.pushState(null, "", `/admin/${t}`);
+    setTab(t);
+  };
+  window.addEventListener("popstate", () => setTab(fromPath()));
 
   return (
-    <main style={{ "font-family": "system-ui, sans-serif", padding: "16px", "max-width": "720px" }}>
-      <h1>yugate admin</h1>
-      <p>Connections, profiles, bindings and grants will live here.</p>
-      <Show when={status()} fallback={<p>Checking the gateway…</p>}>
-        {(s) => <p>Gateway status: {label(s())}</p>}
-      </Show>
+    <main>
+      <nav aria-label="Sections">
+        {TABS.map((t) => (
+          <button aria-current={tab() === t ? "page" : undefined} onClick={() => go(t)}>
+            {t[0]!.toUpperCase() + t.slice(1)}
+          </button>
+        ))}
+      </nav>
+      <Switch>
+        <Match when={tab() === "connections"}><Connections flash={flash} /></Match>
+        <Match when={tab() === "profiles"}><Profiles /></Match>
+        <Match when={tab() === "clients"}><Clients /></Match>
+        <Match when={tab() === "grants"}><Grants /></Match>
+        <Match when={tab() === "audit"}><Audit /></Match>
+      </Switch>
     </main>
   );
 }

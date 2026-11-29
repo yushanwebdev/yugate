@@ -150,10 +150,11 @@ impl WorkerEnv {
                     .map(|h| h.split(':').next().unwrap_or_default().to_owned())
                     .collect(),
             },
-            kv: D1Kv { db },
             grants: DoGrants {
                 ns: env.durable_object("GRANT")?,
+                db: env.d1("DB")?,
             },
+            kv: D1Kv { db },
             access: Access {
                 cfg: AccessConfig {
                     issuer: format!("https://{team}"),
@@ -212,7 +213,7 @@ impl AsEnv for WorkerEnv {
         let rows = self
             .kv
             .db
-            .prepare("SELECT name, version, description FROM profiles WHERE active = 1 AND version = (SELECT MAX(p2.version) FROM profiles p2 WHERE p2.name = profiles.name AND p2.active = 1) ORDER BY name")
+            .prepare("SELECT name, version, description FROM profiles WHERE active = 1 AND version = (SELECT MAX(p2.version) FROM profiles p2 WHERE p2.name = profiles.name) ORDER BY name")
             .all()
             .await
             .map_err(|_| ())?

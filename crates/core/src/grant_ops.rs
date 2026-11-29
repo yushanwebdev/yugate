@@ -26,6 +26,11 @@ const TOUCH_EVERY_SECS: u64 = 5 * 60;
 pub trait GrantStores {
     type Store: CasStore;
     fn for_family(&self, id: &crate::grant_token::FamilyId) -> Self::Store;
+
+    /// Called once after a new family was stored, so the adapter can keep an
+    /// index of grants for the admin screens. Best effort: failures are not reported.
+    #[allow(async_fn_in_trait)]
+    async fn created(&self, _family: &Family) {}
 }
 
 #[derive(Debug)]

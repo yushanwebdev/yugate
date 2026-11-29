@@ -182,6 +182,7 @@ impl DoStore {
 
 pub struct DoGrants {
     pub ns: ObjectNamespace,
+    pub db: worker::D1Database,
 }
 
 impl DoGrants {
@@ -196,6 +197,31 @@ impl DoGrants {
 
 impl GrantStores for DoGrants {
     type Store = DoStore;
+
+    async fn created(&self, f: &yugate_core::family::Family) {
+        // The index only feeds the admin grants screen, so a failure never blocks the
+        // login, but it is retried and logged: an unindexed grant is revocable only by
+        // its token, not from the screen.
+        for _ in 0..3 {
+            let q = self
+                .db
+                .prepare("INSERT OR IGNORE INTO grants (id, client_id, profile, version, created_at) VALUES (?, ?, ?, ?, ?)")
+                .bind(&[
+                    f.id.as_str().into(),
+                    f.client_id.as_str().into(),
+                    f.profile.as_str().into(),
+                    JsValue::from_f64(f64::from(f.profile_version)),
+                    JsValue::from_f64(f.created_at.0 as f64),
+                ]);
+            if let Ok(q) = q
+                && q.run().await.is_ok()
+            {
+                return;
+            }
+        }
+        worker::console_error!("grant index write failed for {}", f.id.as_str());
+    }
+
     fn for_family(&self, id: &FamilyId) -> DoStore {
         DoStore {
             ns: self.ns.clone(),

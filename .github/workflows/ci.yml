@@ -46,6 +46,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Build the admin app (served by the Worker through the assets binding)
+        working-directory: admin
+        run: |
+          npm ci
+          npm run build
       - name: Install wrangler and Playwright
         run: |
           npm install -g wrangler@4 playwright@1
