@@ -8,3 +8,4 @@ dist/
 *.local
 spikes/**/recordings/
 spikes/**/.dev.vars
+spikes/spike2-discovery/out/
