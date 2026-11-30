@@ -4,6 +4,8 @@ name: deploy
 # set the repository variable DEPLOY_ENABLED to "true" (see docs/deploy.md,
 # "Automated deployment"). Secrets that protect your data (TOKEN_KEYS, CSRF_KEY,
 # UPSTREAM_KEYS) are set once in Cloudflare and never pass through GitHub.
+# The Cloudflare credentials come from 1Password at deploy time: GitHub holds only
+# OP_SERVICE_ACCOUNT_TOKEN, a read-only token for the yugate-ci vault.
 on:
   workflow_run:
     workflows: [ci]
@@ -35,8 +37,6 @@ jobs:
     # if you want a manual approval before each deploy.
     environment: production
     env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       GATEWAY_HOST: ${{ vars.GATEWAY_HOST }}
       ADMIN_HOST: ${{ vars.ADMIN_HOST }}
       ACCESS_TEAM_DOMAIN: ${{ vars.ACCESS_TEAM_DOMAIN }}
@@ -88,6 +88,19 @@ jobs:
       - name: Install wrangler
         if: steps.guard.outputs.go == 'true'
         run: npm install -g wrangler@4
+
+      # Loaded only now, after npm ci and cargo install, so their install scripts
+      # never see the Cloudflare token. The Worker build that `wrangler deploy`
+      # runs (worker-build, so every build.rs and proc macro) still does.
+      - name: Load the Cloudflare credentials from 1Password
+        if: steps.guard.outputs.go == 'true'
+        uses: 1password/load-secrets-action@70062d7a876d3eb6334754fa26efd2fbd90c32f2 # v5.0.1
+        with:
+          export-env: true
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          CLOUDFLARE_API_TOKEN: op://yugate-ci/cloudflare-deploy/credential
+          CLOUDFLARE_ACCOUNT_ID: op://yugate-ci/cloudflare-deploy/account_id
 
       - name: Render the deploy config from the template and your variables
         if: steps.guard.outputs.go == 'true'
