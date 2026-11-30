@@ -130,11 +130,11 @@ Upstream access and refresh tokens are not in 1Password: the gateway writes and 
         {id:"UPSTREAM_KEYS", label:"UPSTREAM_KEYS", type:"CONCEALED", value:$u}]}' \
    | op item create --vault yugate-admin
    for s in TOKEN_KEYS CSRF_KEY UPSTREAM_KEYS; do
-     op read "op://yugate-admin/worker-secrets/$s" | wrangler secret put "$s"
+     op read -n "op://yugate-admin/worker-secrets/$s" | wrangler secret put "$s"
    done
    ```
    (`wrangler secret put` needs the wrangler config for the Worker name: run it from `crates/worker`, which has `name = "yugate"`. Use `openssl`, not the 1Password password generator: `UPSTREAM_KEYS` needs exactly 32 random bytes.) Re-run the workflow; it should now pass, smoke tests included. From then on, merges to `main` deploy by themselves.
-5. **Rotating keys**: edit the field in `yugate-admin/worker-secrets` to add a second key and make it `active`, then `op read "op://yugate-admin/worker-secrets/TOKEN_KEYS" | wrangler secret put TOKEN_KEYS` (see the rotation notes above); the daily run's log says when the old key can go. 1Password's item history keeps every earlier value. **Rotating the Cloudflare token**: roll it in Cloudflare and update `yugate-ci/cloudflare-deploy`; GitHub needs no change.
+5. **Rotating keys**: edit the field in `yugate-admin/worker-secrets` to add a second key and make it `active`, then `op read -n "op://yugate-admin/worker-secrets/TOKEN_KEYS" | wrangler secret put TOKEN_KEYS` (see the rotation notes above); the daily run's log says when the old key can go. 1Password's item history keeps every earlier value. **Rotating the Cloudflare token**: roll it in Cloudflare and update `yugate-ci/cloudflare-deploy`; GitHub needs no change.
 
 **What the pipeline never does:** it does not touch your secrets, your Access applications or your data; it does not roll database migrations back (they are additive); and it refuses any commit that is not on `main`.
 
