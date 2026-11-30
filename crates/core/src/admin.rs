@@ -786,14 +786,16 @@ async fn register<E: AdminEnv>(
     let Some(endpoint) = &pin.registration_endpoint else {
         return Err(err(409, "no_registration_endpoint"));
     };
-    let body = json!({
+    let mut body = json!({
         "client_name": "yugate",
         "redirect_uris": [redirect_uri],
         "grant_types": ["authorization_code", "refresh_token"],
         "response_types": ["code"],
         "token_endpoint_auth_method": if pin.auth_methods.iter().any(|m| m == "none") { "none" } else { "client_secret_post" },
-        "scope": pin.scopes.join(" "),
     });
+    if !pin.scopes.is_empty() {
+        body["scope"] = json!(pin.scopes.join(" "));
+    }
     let Ok((status, doc)) = env.post_json(endpoint, &body).await else {
         return Err(err(502, "registration_failed"));
     };
@@ -1039,6 +1041,7 @@ mod tests {
         tools: Vec<Value>,
         snaps: Vec<(String, String)>,
         registrations: u32,
+        registration_scope: Option<Value>,
         forms: Vec<FormRequest>,
         /// Simulate the owner deleting or suspending the connection while the code exchange runs.
         during_exchange: Option<Status>,
@@ -1113,8 +1116,10 @@ mod tests {
             let body = json!({"access_token":"at-1","refresh_token":"rt-1","expires_in":3600,"token_type":"Bearer"});
             Ok((st.token_status, body.to_string().into_bytes()))
         }
-        async fn post_json(&self, _url: &str, _body: &Value) -> Result<(u16, Value), ()> {
-            self.st.borrow_mut().registrations += 1;
+        async fn post_json(&self, _url: &str, body: &Value) -> Result<(u16, Value), ()> {
+            let mut st = self.st.borrow_mut();
+            st.registrations += 1;
+            st.registration_scope = body.get("scope").cloned();
             Ok((201, json!({"client_id":"dcr-client"})))
         }
         async fn client_reg(&self, c: &Connection) -> Result<Option<ClientReg>, ()> {
@@ -1360,6 +1365,30 @@ mod tests {
         let r = run(&env, &get("/api/admin/connections", "", "owner-s1"));
         assert_eq!(r.status, 200);
         assert_eq!(r.header("cache-control"), Some("no-store"));
+    }
+
+    #[test]
+    fn registration_omits_scope_unless_configured() {
+        for (scopes, expected) in [
+            (json!([]), None),
+            (json!(["read", "write"]), Some(json!("read write"))),
+        ] {
+            let env = notion();
+            let mut request = create_body("notion");
+            request["scopes"] = scopes;
+            let r = run(&env, &post("/api/admin/connections", request));
+            assert_eq!(r.status, 201);
+            let connection = body(&r);
+            let id = connection["connection"]["id"].as_str().unwrap();
+            let r = run(
+                &env,
+                &post(&format!("/api/admin/connections/{id}/confirm"), json!({})),
+            );
+            assert_eq!(r.status, 200);
+            let (r, _) = start_flow(&env, id, "owner-s1");
+            assert_eq!(r.status, 200);
+            assert_eq!(env.st.borrow().registration_scope, expected);
+        }
     }
 
     #[test]
