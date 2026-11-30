@@ -1387,7 +1387,9 @@ mod tests {
             assert_eq!(r.status, 200);
             let (r, _) = start_flow(&env, id, "owner-s1");
             assert_eq!(r.status, 200);
-            assert_eq!(env.st.borrow().registration_scope, expected);
+            let state = env.st.borrow();
+            assert_eq!(state.registrations, 1);
+            assert_eq!(state.registration_scope, expected);
         }
     }
 
