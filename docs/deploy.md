@@ -95,26 +95,46 @@ After the upstream's authorization page the gateway sends the browser back to `/
 
 `.github/workflows/deploy.yml` deploys `main` to Cloudflare after the `ci` workflow passes. Each run applies D1 migrations, builds and deploys the Worker, checks that its three secrets exist, and smoke-tests the live hostnames (discovery issuer, `/mcp` answers 401 with the `resource_metadata` challenge, the admin hostname refuses a request with no Access assertion). It deploys only a commit that is on `main` and, for push-triggered runs, only the newest one, so a slow older run cannot overwrite a newer deploy. Nothing happens until you switch it on.
 
-The secrets that protect your data (`TOKEN_KEYS`, `CSRF_KEY`, `UPSTREAM_KEYS`) are **not** stored in GitHub: you set them once in Cloudflare, so a GitHub compromise cannot read them. GitHub holds only a Cloudflare API token and non-secret settings.
+The secrets that protect your data (`TOKEN_KEYS`, `CSRF_KEY`, `UPSTREAM_KEYS`) are **not** stored in GitHub: you set them once in Cloudflare, so a GitHub compromise cannot read them. GitHub holds only a read-only 1Password service account token and non-secret settings; the deploy job reads the Cloudflare API token from 1Password when it needs it.
+
+**Where the credentials live.** 1Password is the source of truth, in two vaults:
+- `yugate-ci`, item `cloudflare-deploy`, fields `credential` (the Cloudflare API token below) and `account_id`. The deploy workflow's service account can read this vault and nothing else.
+- `yugate-admin`, item `worker-secrets`, fields `TOKEN_KEYS`, `CSRF_KEY` and `UPSTREAM_KEYS`, each holding exactly the string given to `wrangler secret put`; and item `google-oauth-client` (`client_id`, `client_secret`) for a pre-registered Google connection. Only you can open this vault; no service account has access, so a GitHub compromise still cannot read it.
+
+Upstream access and refresh tokens are not in 1Password: the gateway writes and refreshes them at runtime, sealed in D1 under `UPSTREAM_KEYS`.
 
 **One-time setup**
 
 1. **Cloudflare resources.** `wrangler d1 create yugate` (note the database id). In Zero Trust, create the two Access applications from steps 2 of the setup above and the M4 section: the consent application on `<gateway-host>/authorize*` and the admin application on `<admin-host>` for `/admin*`, `/api/admin/*` and `/oauth/upstream/callback/*`, each with an Allow policy for your email only. Note both audience tags; they must differ.
-2. **A Cloudflare API token** (My Profile, API Tokens, custom token) for the account and the zone that holds your hostnames: *Account / Workers Scripts / Edit*, *Account / D1 / Edit*, *Zone / Workers Routes / Edit*, *Zone / DNS / Edit* (the deploy creates the two custom domains). If a deploy reports a missing permission, add that one. Also note your account id.
+2. **A Cloudflare API token** (My Profile, API Tokens, custom token) for the account and the zone that holds your hostnames: *Account / Workers Scripts / Edit*, *Account / D1 / Edit*, *Zone / Workers Routes / Edit*, *Zone / DNS / Edit* (the deploy creates the two custom domains). If a deploy reports a missing permission, add that one. Paste the token straight into 1Password as `op://yugate-ci/cloudflare-deploy/credential`, and your account id as `op://yugate-ci/cloudflare-deploy/account_id`.
+   Then create the service account the workflow uses, with read access to that vault only (its vault access cannot be changed later):
+   ```
+   op service-account create yugate-github-deploy --vault yugate-ci:read_items --expires-in 8760h
+   ```
+   1Password shows its token once; it goes into GitHub in the next step. Renew it before it expires.
 3. **GitHub.** In the repository: *Settings, Environments, New environment* named `production`. Optionally add yourself as a required reviewer, which turns every deploy into one click of approval. Add to that environment:
-   - secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`;
+   - secret `OP_SERVICE_ACCOUNT_TOKEN` (the service account token from step 2);
    - variables `GATEWAY_HOST` (for example `gw.yushanweb.dev`), `ADMIN_HOST` (`gw-admin.yushanweb.dev`), `ACCESS_TEAM_DOMAIN` (`<team>.cloudflareaccess.com`), `ACCESS_AUD_CONSENT`, `ACCESS_AUD_ADMIN` (64-character tags), `OWNER_EMAIL` and `D1_DATABASE_ID`.
    Then, under *Settings, Secrets and variables, Actions, Variables*, add the repository variable `DEPLOY_ENABLED` = `true`. Consider a branch protection rule on `main` that requires the CI checks, so only tested code reaches the pipeline.
 4. **First deploy.** Run the *deploy* workflow by hand (*Actions, deploy, Run workflow*). It deploys the Worker and then stops at "The Worker's own secrets are present", because the secrets cannot exist before the Worker does. Generate and set them once, from your own machine:
    ```
    key() { openssl rand -base64 32 | tr '+/' '-_' | tr -d '='; }
    cd crates/worker
-   printf '{"active":"k1","keys":{"k1":"%s"}}' "$(key)" | wrangler secret put TOKEN_KEYS
-   printf '%s' "$(key)" | wrangler secret put CSRF_KEY
-   printf '{"active":"k1","keys":{"k1":"%s"}}' "$(key)" | wrangler secret put UPSTREAM_KEYS
+   # Save the values to 1Password first (over stdin, never in argv), then push them to Cloudflare.
+   jq -n --arg t "$(printf '{"active":"k1","keys":{"k1":"%s"}}' "$(key)")" \
+         --arg c "$(key)" \
+         --arg u "$(printf '{"active":"k1","keys":{"k1":"%s"}}' "$(key)")" \
+     '{title:"worker-secrets", category:"API_CREDENTIAL", fields:[
+        {id:"TOKEN_KEYS",    label:"TOKEN_KEYS",    type:"CONCEALED", value:$t},
+        {id:"CSRF_KEY",      label:"CSRF_KEY",      type:"CONCEALED", value:$c},
+        {id:"UPSTREAM_KEYS", label:"UPSTREAM_KEYS", type:"CONCEALED", value:$u}]}' \
+   | op item create --vault yugate-admin
+   for s in TOKEN_KEYS CSRF_KEY UPSTREAM_KEYS; do
+     op read "op://yugate-admin/worker-secrets/$s" | wrangler secret put "$s"
+   done
    ```
-   (`wrangler secret put` needs the wrangler config for the Worker name: run it from `crates/worker`, which has `name = "yugate"`.) Re-run the workflow; it should now pass, smoke tests included. From then on, merges to `main` deploy by themselves.
-5. **Rotating keys** is the same `wrangler secret put` with a second key added and made `active` (see the rotation notes above); the daily run's log says when the old key can go.
+   (`wrangler secret put` needs the wrangler config for the Worker name: run it from `crates/worker`, which has `name = "yugate"`. Use `openssl`, not the 1Password password generator: `UPSTREAM_KEYS` needs exactly 32 random bytes.) Re-run the workflow; it should now pass, smoke tests included. From then on, merges to `main` deploy by themselves.
+5. **Rotating keys**: edit the field in `yugate-admin/worker-secrets` to add a second key and make it `active`, then `op read "op://yugate-admin/worker-secrets/TOKEN_KEYS" | wrangler secret put TOKEN_KEYS` (see the rotation notes above); the daily run's log says when the old key can go. 1Password's item history keeps every earlier value. **Rotating the Cloudflare token**: roll it in Cloudflare and update `yugate-ci/cloudflare-deploy`; GitHub needs no change.
 
 **What the pipeline never does:** it does not touch your secrets, your Access applications or your data; it does not roll database migrations back (they are additive); and it refuses any commit that is not on `main`.
 
