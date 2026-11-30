@@ -95,7 +95,7 @@ After the upstream's authorization page the gateway sends the browser back to `/
 
 `.github/workflows/deploy.yml` deploys `main` to Cloudflare after the `ci` workflow passes. Each run applies D1 migrations, builds and deploys the Worker, checks that its three secrets exist, and smoke-tests the live hostnames (discovery issuer, `/mcp` answers 401 with the `resource_metadata` challenge, the admin hostname refuses a request with no Access assertion). It deploys only a commit that is on `main` and, for push-triggered runs, only the newest one, so a slow older run cannot overwrite a newer deploy. Nothing happens until you switch it on.
 
-The secrets that protect your data (`TOKEN_KEYS`, `CSRF_KEY`, `UPSTREAM_KEYS`) are **not** stored in GitHub: you set them once in Cloudflare, so a GitHub compromise cannot read them. GitHub holds only a read-only 1Password service account token and non-secret settings; the deploy job reads the Cloudflare API token from 1Password when it needs it.
+The secrets that protect your data (`TOKEN_KEYS`, `CSRF_KEY`, `UPSTREAM_KEYS`) are **not** stored in GitHub: you set them once in Cloudflare, and the service account GitHub uses cannot read the 1Password vault that holds them. GitHub can still *deploy* code, and deployed code receives those secrets and can query D1, so the real gate is the `production` environment: limit its deployment branches to `main` (and optionally require your review), so that a workflow on another branch cannot use its secrets. GitHub holds only a read-only 1Password service account token and non-secret settings; the deploy job reads the Cloudflare API token from 1Password when it needs it.
 
 **Where the credentials live.** 1Password is the source of truth, in two vaults:
 - `yugate-ci`, item `cloudflare-deploy`, fields `credential` (the Cloudflare API token below) and `account_id`. The deploy workflow's service account can read this vault and nothing else.
@@ -106,12 +106,12 @@ Upstream access and refresh tokens are not in 1Password: the gateway writes and 
 **One-time setup**
 
 1. **Cloudflare resources.** `wrangler d1 create yugate` (note the database id). In Zero Trust, create the two Access applications from steps 2 of the setup above and the M4 section: the consent application on `<gateway-host>/authorize*` and the admin application on `<admin-host>` for `/admin*`, `/api/admin/*` and `/oauth/upstream/callback/*`, each with an Allow policy for your email only. Note both audience tags; they must differ.
-2. **A Cloudflare API token** (My Profile, API Tokens, custom token) for the account and the zone that holds your hostnames: *Account / Workers Scripts / Edit*, *Account / D1 / Edit*, *Zone / Workers Routes / Edit*, *Zone / DNS / Edit* (the deploy creates the two custom domains). If a deploy reports a missing permission, add that one. Paste the token straight into 1Password as `op://yugate-ci/cloudflare-deploy/credential`, and your account id as `op://yugate-ci/cloudflare-deploy/account_id`.
+2. **A Cloudflare API token** (My Profile, API Tokens, custom token) for the account and the zone that holds your hostnames: *Account / Workers Scripts / Edit* (deploy, secret list), *Account / D1 / Edit* (migrations) and *Zone / Workers Routes / Edit* scoped to that one zone (the deploy attaches the two custom domains; Cloudflare creates their DNS records itself, so no DNS permission is needed). Give it an expiry (for example one year) and note the date. If a deploy reports a missing permission, add only that one. Paste the token straight into 1Password as `op://yugate-ci/cloudflare-deploy/credential`, and your account id as `op://yugate-ci/cloudflare-deploy/account_id`.
    Then create the service account the workflow uses, with read access to that vault only (its vault access cannot be changed later):
    ```
    op service-account create yugate-github-deploy --vault yugate-ci:read_items --expires-in 2159h
    ```
-   1Password shows its token once; it goes into GitHub in the next step. 1Password caps the expiry at 90 days (`2159h` is the most it accepts), so before it lapses, create a new service account the same way, replace the GitHub secret, then revoke the old one in 1Password (Developer, Service Accounts).
+   1Password shows its token once; it goes into GitHub in the next step. The CLI refuses an expiry of 90 days or more (`2159h` is the most it accepts), and when the token lapses the next deploy fails at its first step. Put a reminder in your calendar for about day 75; then create a new service account the same way, pipe its token into the GitHub secret, and revoke the old one in 1Password (Developer, Service Accounts).
 3. **GitHub.** In the repository: *Settings, Environments, New environment* named `production`. Optionally add yourself as a required reviewer, which turns every deploy into one click of approval. Add to that environment:
    - secret `OP_SERVICE_ACCOUNT_TOKEN` (the service account token from step 2);
    - variables `GATEWAY_HOST` (for example `gw.yushanweb.dev`), `ADMIN_HOST` (`gw-admin.yushanweb.dev`), `ACCESS_TEAM_DOMAIN` (`<team>.cloudflareaccess.com`), `ACCESS_AUD_CONSENT`, `ACCESS_AUD_ADMIN` (64-character tags), `OWNER_EMAIL` and `D1_DATABASE_ID`.
@@ -120,14 +120,15 @@ Upstream access and refresh tokens are not in 1Password: the gateway writes and 
    ```
    key() { openssl rand -base64 32 | tr '+/' '-_' | tr -d '='; }
    cd crates/worker
-   # Save the values to 1Password first (over stdin, never in argv), then push them to Cloudflare.
-   jq -n --arg t "$(printf '{"active":"k1","keys":{"k1":"%s"}}' "$(key)")" \
-         --arg c "$(key)" \
-         --arg u "$(printf '{"active":"k1","keys":{"k1":"%s"}}' "$(key)")" \
-     '{title:"worker-secrets", category:"API_CREDENTIAL", fields:[
-        {id:"TOKEN_KEYS",    label:"TOKEN_KEYS",    type:"CONCEALED", value:$t},
-        {id:"CSRF_KEY",      label:"CSRF_KEY",      type:"CONCEALED", value:$c},
-        {id:"UPSTREAM_KEYS", label:"UPSTREAM_KEYS", type:"CONCEALED", value:$u}]}' \
+   # Save the values to 1Password first, then push them to Cloudflare. The values travel
+   # through jq's environment and op's stdin, never through any command's arguments.
+   T="$(printf '{"active":"k1","keys":{"k1":"%s"}}' "$(key)")" \
+   C="$(key)" \
+   U="$(printf '{"active":"k1","keys":{"k1":"%s"}}' "$(key)")" \
+   jq -n '{title:"worker-secrets", category:"API_CREDENTIAL", fields:[
+        {id:"TOKEN_KEYS",    label:"TOKEN_KEYS",    type:"CONCEALED", value:env.T},
+        {id:"CSRF_KEY",      label:"CSRF_KEY",      type:"CONCEALED", value:env.C},
+        {id:"UPSTREAM_KEYS", label:"UPSTREAM_KEYS", type:"CONCEALED", value:env.U}]}' \
    | op item create --vault yugate-admin
    for s in TOKEN_KEYS CSRF_KEY UPSTREAM_KEYS; do
      op read -n "op://yugate-admin/worker-secrets/$s" | wrangler secret put "$s"
