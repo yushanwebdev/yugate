@@ -114,3 +114,11 @@ jobs:
           cache-dependency-path: admin/package-lock.json
       - run: npm ci
       - run: npm run build
+
+  deploy-scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: The deploy config renderer accepts good input and refuses bad input
+        run: python3 scripts/test_render_wrangler.py
+      - run: bash -n scripts/smoke.sh
