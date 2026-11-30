@@ -14,3 +14,4 @@ fuzz/artifacts/
 fuzz/corpus/*/*
 !fuzz/corpus/*/seed-*
 .wrangler-it/
+crates/worker/wrangler.deploy.toml

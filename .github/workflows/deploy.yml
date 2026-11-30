@@ -1,0 +1,134 @@
+name: deploy
+
+# Deploys to Cloudflare after CI has passed on main. It does nothing until you
+# set the repository variable DEPLOY_ENABLED to "true" (see docs/deploy.md,
+# "Automated deployment"). Secrets that protect your data (TOKEN_KEYS, CSRF_KEY,
+# UPSTREAM_KEYS) are set once in Cloudflare and never pass through GitHub.
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "A commit on main to deploy (default: the tip of main). Use this to roll forward or back."
+        required: false
+
+permissions:
+  contents: read
+
+# One deploy at a time; a newer push waits rather than cancelling one in flight.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: >-
+      vars.DEPLOY_ENABLED == 'true' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    # Variables and secrets live on this environment; add required reviewers to it
+    # if you want a manual approval before each deploy.
+    environment: production
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      GATEWAY_HOST: ${{ vars.GATEWAY_HOST }}
+      ADMIN_HOST: ${{ vars.ADMIN_HOST }}
+      ACCESS_TEAM_DOMAIN: ${{ vars.ACCESS_TEAM_DOMAIN }}
+      ACCESS_AUD_CONSENT: ${{ vars.ACCESS_AUD_CONSENT }}
+      ACCESS_AUD_ADMIN: ${{ vars.ACCESS_AUD_ADMIN }}
+      OWNER_EMAIL: ${{ vars.OWNER_EMAIL }}
+      D1_DATABASE_ID: ${{ vars.D1_DATABASE_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.workflow_run.head_sha || github.event.inputs.ref || 'main' }}
+
+      - name: Only deploy what is on main, and only its newest commit
+        id: guard
+        run: |
+          git fetch --quiet origin main
+          sha="$(git rev-parse HEAD)"
+          if ! git merge-base --is-ancestor "$sha" origin/main; then
+            echo "::error::$sha is not on main; refusing to deploy it."; exit 1
+          fi
+          if [ "${{ github.event_name }}" = "workflow_run" ] && [ "$sha" != "$(git rev-parse origin/main)" ]; then
+            echo "::notice::$sha is no longer the tip of main; a newer deploy will follow."
+            echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          echo "go=true" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Install toolchains (stable from rust-toolchain.toml, nightly for --panic-unwind)
+        if: steps.guard.outputs.go == 'true'
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup toolchain install nightly --profile minimal -c rust-src -t wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        if: steps.guard.outputs.go == 'true'
+      - name: Install worker-build (the version CI tests)
+        if: steps.guard.outputs.go == 'true'
+        run: cargo install worker-build --version 0.9.0 --locked
+      - uses: actions/setup-node@v4
+        if: steps.guard.outputs.go == 'true'
+        with:
+          node-version: 22
+      - name: Build the admin app
+        if: steps.guard.outputs.go == 'true'
+        working-directory: admin
+        run: |
+          npm ci
+          npm run build
+      - name: Install wrangler
+        if: steps.guard.outputs.go == 'true'
+        run: npm install -g wrangler@4
+
+      - name: Render the deploy config from the template and your variables
+        if: steps.guard.outputs.go == 'true'
+        run: python3 scripts/render-wrangler.py crates/worker/wrangler.toml crates/worker/wrangler.deploy.toml
+
+      - name: Apply database migrations (additive; old code keeps working while the new deploys)
+        if: steps.guard.outputs.go == 'true'
+        working-directory: crates/worker
+        run: wrangler d1 migrations apply DB --remote --config wrangler.deploy.toml
+
+      - name: Deploy the Worker
+        if: steps.guard.outputs.go == 'true'
+        id: deploy
+        working-directory: crates/worker
+        run: wrangler deploy --config wrangler.deploy.toml 2>&1 | tee "$RUNNER_TEMP/deploy.log"
+
+      - name: The Worker's own secrets are present
+        if: steps.guard.outputs.go == 'true'
+        working-directory: crates/worker
+        run: |
+          names="$(wrangler secret list --config wrangler.deploy.toml --format json | jq -r '.[].name')"
+          missing=""
+          for s in TOKEN_KEYS CSRF_KEY UPSTREAM_KEYS; do
+            echo "$names" | grep -qx "$s" || missing="$missing $s"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::The Worker is deployed but these secrets are not set:$missing. Set each once with: wrangler secret put NAME (see docs/deploy.md), then re-run this workflow."
+            exit 1
+          fi
+
+      - name: Smoke test the live hostnames
+        if: steps.guard.outputs.go == 'true'
+        run: scripts/smoke.sh "$GATEWAY_HOST" "$ADMIN_HOST"
+
+      - name: Summary
+        if: always() && steps.guard.outputs.go == 'true'
+        run: |
+          {
+            echo "### Deploy of \`${{ steps.guard.outputs.sha }}\`: ${{ job.status }}"
+            echo
+            echo "Gateway: https://$GATEWAY_HOST  Admin: https://$ADMIN_HOST/admin"
+            echo
+            echo "To go back to the previous version: \`wrangler rollback\` in \`crates/worker\` (database migrations are additive and are not rolled back), or run this workflow with an older commit of main."
+          } >> "$GITHUB_STEP_SUMMARY"

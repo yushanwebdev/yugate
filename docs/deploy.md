@@ -1,4 +1,8 @@
-# Deploying the authorization server (M2)
+# Deploying yugate
+
+The sections below describe each part as it was built (M2 to M6). To deploy without typing wrangler commands by hand, use [Automated deployment](#automated-deployment) at the end: after a one-time setup, every merge to `main` that passes CI is deployed.
+
+## The authorization server (M2)
 
 What exists after M2: discovery documents, `/authorize` with consent, `/token`, `/register` and `/revoke`. `/mcp` and the admin app arrive in M3 to M5 (below).
 
@@ -86,3 +90,34 @@ After the upstream's authorization page the gateway sends the browser back to `/
 **Outbound timeouts** abort the request (AbortController) rather than abandoning it, so a slow upstream stops costing a connection after the 4 s deadline.
 
 **After an upstream refuses the registration (`invalid_client`).** The connection shows as needing authorization. For an automatically registered (DCR) connection, *Authorize* registers a fresh client first. For a connection with your own client id and secret, delete and re-add it with the new credentials.
+
+## Automated deployment
+
+`.github/workflows/deploy.yml` deploys `main` to Cloudflare after the `ci` workflow passes. Each run applies D1 migrations, builds and deploys the Worker, checks that its three secrets exist, and smoke-tests the live hostnames (discovery issuer, `/mcp` answers 401 with the `resource_metadata` challenge, the admin hostname refuses a request with no Access assertion). It deploys only a commit that is on `main` and, for push-triggered runs, only the newest one, so a slow older run cannot overwrite a newer deploy. Nothing happens until you switch it on.
+
+The secrets that protect your data (`TOKEN_KEYS`, `CSRF_KEY`, `UPSTREAM_KEYS`) are **not** stored in GitHub: you set them once in Cloudflare, so a GitHub compromise cannot read them. GitHub holds only a Cloudflare API token and non-secret settings.
+
+**One-time setup**
+
+1. **Cloudflare resources.** `wrangler d1 create yugate` (note the database id). In Zero Trust, create the two Access applications from steps 2 of the setup above and the M4 section: the consent application on `<gateway-host>/authorize*` and the admin application on `<admin-host>` for `/admin*`, `/api/admin/*` and `/oauth/upstream/callback/*`, each with an Allow policy for your email only. Note both audience tags; they must differ.
+2. **A Cloudflare API token** (My Profile, API Tokens, custom token) for the account and the zone that holds your hostnames: *Account / Workers Scripts / Edit*, *Account / D1 / Edit*, *Zone / Workers Routes / Edit*, *Zone / DNS / Edit* (the deploy creates the two custom domains). If a deploy reports a missing permission, add that one. Also note your account id.
+3. **GitHub.** In the repository: *Settings, Environments, New environment* named `production`. Optionally add yourself as a required reviewer, which turns every deploy into one click of approval. Add to that environment:
+   - secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`;
+   - variables `GATEWAY_HOST` (for example `gw.yushanweb.dev`), `ADMIN_HOST` (`gw-admin.yushanweb.dev`), `ACCESS_TEAM_DOMAIN` (`<team>.cloudflareaccess.com`), `ACCESS_AUD_CONSENT`, `ACCESS_AUD_ADMIN` (64-character tags), `OWNER_EMAIL` and `D1_DATABASE_ID`.
+   Then, under *Settings, Secrets and variables, Actions, Variables*, add the repository variable `DEPLOY_ENABLED` = `true`. Consider a branch protection rule on `main` that requires the CI checks, so only tested code reaches the pipeline.
+4. **First deploy.** Run the *deploy* workflow by hand (*Actions, deploy, Run workflow*). It deploys the Worker and then stops at "The Worker's own secrets are present", because the secrets cannot exist before the Worker does. Generate and set them once, from your own machine:
+   ```
+   key() { openssl rand -base64 32 | tr '+/' '-_' | tr -d '='; }
+   cd crates/worker
+   printf '{"active":"k1","keys":{"k1":"%s"}}' "$(key)" | wrangler secret put TOKEN_KEYS
+   printf '%s' "$(key)" | wrangler secret put CSRF_KEY
+   printf '{"active":"k1","keys":{"k1":"%s"}}' "$(key)" | wrangler secret put UPSTREAM_KEYS
+   ```
+   (`wrangler secret put` needs the wrangler config for the Worker name: run it from `crates/worker`, which has `name = "yugate"`.) Re-run the workflow; it should now pass, smoke tests included. From then on, merges to `main` deploy by themselves.
+5. **Rotating keys** is the same `wrangler secret put` with a second key added and made `active` (see the rotation notes above); the daily run's log says when the old key can go.
+
+**What the pipeline never does:** it does not touch your secrets, your Access applications or your data; it does not roll database migrations back (they are additive); and it refuses any commit that is not on `main`.
+
+**Rolling back.** From `crates/worker`: `wrangler rollback` returns the Worker to its previous version. Or run the workflow by hand with an older commit of `main` in the `ref` box. After a bad migration, fix forward with a new migration.
+
+**Turning it off.** Set `DEPLOY_ENABLED` to anything but `true`, or delete the `production` environment.
