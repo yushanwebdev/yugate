@@ -109,9 +109,9 @@ Upstream access and refresh tokens are not in 1Password: the gateway writes and 
 2. **A Cloudflare API token** (My Profile, API Tokens, custom token) for the account and the zone that holds your hostnames: *Account / Workers Scripts / Edit*, *Account / D1 / Edit*, *Zone / Workers Routes / Edit*, *Zone / DNS / Edit* (the deploy creates the two custom domains). If a deploy reports a missing permission, add that one. Paste the token straight into 1Password as `op://yugate-ci/cloudflare-deploy/credential`, and your account id as `op://yugate-ci/cloudflare-deploy/account_id`.
    Then create the service account the workflow uses, with read access to that vault only (its vault access cannot be changed later):
    ```
-   op service-account create yugate-github-deploy --vault yugate-ci:read_items --expires-in 8760h
+   op service-account create yugate-github-deploy --vault yugate-ci:read_items --expires-in 2159h
    ```
-   1Password shows its token once; it goes into GitHub in the next step. Renew it before it expires.
+   1Password shows its token once; it goes into GitHub in the next step. 1Password caps the expiry at 90 days (`2159h` is the most it accepts), so before it lapses, create a new service account the same way, replace the GitHub secret, then revoke the old one in 1Password (Developer, Service Accounts).
 3. **GitHub.** In the repository: *Settings, Environments, New environment* named `production`. Optionally add yourself as a required reviewer, which turns every deploy into one click of approval. Add to that environment:
    - secret `OP_SERVICE_ACCOUNT_TOKEN` (the service account token from step 2);
    - variables `GATEWAY_HOST` (for example `gw.yushanweb.dev`), `ADMIN_HOST` (`gw-admin.yushanweb.dev`), `ACCESS_TEAM_DOMAIN` (`<team>.cloudflareaccess.com`), `ACCESS_AUD_CONSENT`, `ACCESS_AUD_ADMIN` (64-character tags), `OWNER_EMAIL` and `D1_DATABASE_ID`.
