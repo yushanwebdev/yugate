@@ -1,3 +1,4 @@
+import { authorizeHandlers } from "./authorize/handlers";
 import type { Env } from "./env";
 import { passkeyHandlers } from "./passkeys/handlers";
 
@@ -9,6 +10,7 @@ type Handler = (request: Request, env: Env, ctx: ExecutionContext) => Promise<Re
 
 const handlers: Record<string, Handler> = {
   ...passkeyHandlers,
+  ...authorizeHandlers,
 };
 
 export const pagesHandler = {

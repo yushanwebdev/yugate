@@ -1,6 +1,8 @@
 import { OAuthProvider } from "@cloudflare/workers-oauth-provider";
 import { DurableObject } from "cloudflare:workers";
 import { isOwnHostAndOrigin, parseIssuer } from "./admission";
+import { admitRegistration } from "./authorize/register";
+import { AuthorizeState } from "./authorize/state";
 import { migrate } from "./db/migrate";
 import { SqliteKV } from "./db/oauth-kv";
 import type { Env } from "./env";
@@ -16,6 +18,7 @@ export class Gateway extends DurableObject<Env> {
   private provider?: OAuthProvider<Env>;
   /** In memory only: a refused setup try never writes to storage (ADR-0010). */
   private readonly setupLimiter = new SetupLimiter();
+  private readonly authorize = new AuthorizeState();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -29,11 +32,15 @@ export class Gateway extends DurableObject<Env> {
       const issuer = parseIssuer(this.env.YUGATE_ISSUER);
       if (!issuer) return serverError();
       if (!isOwnHostAndOrigin(request, issuer)) return new Response(null, { status: 403 });
+      if (route === "/register" && request.method === "POST") {
+        const refused = admitRegistration(request, this.ctx.storage.sql, this.authorize.registrations);
+        if (refused) return refused;
+      }
       this.provider ??= new OAuthProvider<Env>(providerOptions(issuer.origin));
       const env = {
         ...this.env,
         OAUTH_KV: new SqliteKV(this.ctx.storage.sql),
-        OWNER: { storage: this.ctx.storage, setupLimiter: this.setupLimiter },
+        OWNER: { storage: this.ctx.storage, setupLimiter: this.setupLimiter, authorize: this.authorize },
       };
       // A fresh context per request: the library sets `props` and `auth` on it.
       const context = {

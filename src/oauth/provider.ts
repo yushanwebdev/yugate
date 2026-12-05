@@ -3,8 +3,7 @@ import type { Env } from "../env";
 import { log } from "../log/logger";
 import { mcpHandler } from "../mcp/handler";
 import { pagesHandler } from "../pages";
-
-export const SCOPE = "mcp";
+import { SCOPE } from "./scope";
 
 /** workers-oauth-provider as yugate mounts it; `env.OAUTH_KV` is the SQLite adapter (ADR-0001). */
 export function providerOptions(issuer: string): OAuthProviderOptions<Env> {

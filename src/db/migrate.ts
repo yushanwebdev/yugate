@@ -1,4 +1,5 @@
 import { PASSKEYS_MIGRATION } from "./migrations/002-passkeys";
+import { CONSENT_MIGRATION } from "./migrations/003-consent";
 
 /**
  * Append-only list of schema migrations; the index + 1 is the schema version kept in `meta`.
@@ -7,6 +8,7 @@ import { PASSKEYS_MIGRATION } from "./migrations/002-passkeys";
 const MIGRATIONS: string[] = [
   "CREATE TABLE oauth_kv (k TEXT PRIMARY KEY, v TEXT NOT NULL, exp INTEGER, meta TEXT)",
   PASSKEYS_MIGRATION,
+  CONSENT_MIGRATION,
 ];
 
 export function migrate(storage: DurableObjectStorage): void {
