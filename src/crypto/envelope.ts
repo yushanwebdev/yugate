@@ -34,10 +34,17 @@ const dekAad = (connectionId: string, kekId: string) => utf8(`yugate/dek/v1:${co
 const importAes = (raw: BufferSource) =>
   crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
 
-async function kek(keks: KekSource, kekId: string): Promise<CryptoKey> {
+function kekSecret(keks: KekSource, kekId: string): string | null {
   const secret = (keks as Record<string, unknown>)[`YUGATE_KEK_${kekId.toUpperCase()}`];
   // base64 or base64url of exactly 32 bytes.
-  if (typeof secret !== "string" || !/^[A-Za-z0-9+/_-]{43}=?$/.test(secret)) throw new KekMissing(kekId);
+  return typeof secret === "string" && /^[A-Za-z0-9+/_-]{43}=?$/.test(secret) ? secret : null;
+}
+
+export const hasKek = (keks: KekSource, kekId: string): boolean => kekSecret(keks, kekId) !== null;
+
+async function kek(keks: KekSource, kekId: string): Promise<CryptoKey> {
+  const secret = kekSecret(keks, kekId);
+  if (secret === null) throw new KekMissing(kekId);
   const raw = Uint8Array.from(atob(secret.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0));
   return importAes(raw);
 }

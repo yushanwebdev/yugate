@@ -10,6 +10,8 @@ export interface Env {
   YUGATE_DEV_DOH_URL?: string;
   /** One-time secret for registering the first passkey; deleted after use. */
   YUGATE_SETUP_SECRET?: string;
+  /** Key-encryption key `k1` that wraps credential data keys: base64 of 32 bytes (ADR-0004). */
+  YUGATE_KEK_K1?: string;
   /** Set by the object for its page handlers; never a binding. */
   OWNER?: { storage: DurableObjectStorage; setupLimiter: SetupLimiter };
   /** Rate Limiting bindings; skipped when unbound (ADR-0010). */

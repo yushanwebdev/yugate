@@ -119,3 +119,17 @@ crypto-rewrap	6
 crypto-kek-label	6
 crypto-moved	6
 crypto-kek-missing	6
+admin-no-session	10
+admin-harness-token	10
+admin-session-not-at-mcp	6,10
+admin-session-lifetime	6
+admin-step-up	6,10
+profile-default	7
+profile-membership	7
+connection-label	6
+connection-input	6,10
+connection-list	6
+crypto-record-copied	6
+crypto-client-secret-survives	6
+crypto-kek-closed	6
+redact-forms	10
