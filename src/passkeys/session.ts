@@ -6,6 +6,8 @@ export const SESSION_COOKIE = "__Host-yg_b";
 /** Binds a setup or sign-in challenge to the browser that asked for it. */
 export const PREAUTH_COOKIE = "__Host-yg_p";
 const IDLE_MS = 15 * 60_000;
+/** However busy it stays, a session ends this long after the sign-in that made it. */
+const ABSOLUTE_MS = 12 * 60 * 60_000;
 
 export interface BrowserSession {
   tokenHash: string;
@@ -53,18 +55,20 @@ export async function createSession(sql: SqlStorage, now = Date.now()): Promise<
   return token;
 }
 
-/** The request's live session, whose 15 idle minutes start again; null without one. */
+/** The request's live session, whose 15 idle minutes start again within the 12 hours; null without one. */
 export async function readSession(sql: SqlStorage, request: Request, now = Date.now()): Promise<BrowserSession | null> {
   const token = readCookie(request, SESSION_COOKIE);
   if (!token) return null;
   const tokenHash = await sha256Hex(token);
   const [row] = sql
     .exec<{ auth_at: number }>(
-      "UPDATE browser_sessions SET last_used_at = ?, expires_at = ? WHERE token_hash = ? AND expires_at > ? RETURNING auth_at",
+      "UPDATE browser_sessions SET last_used_at = ?, expires_at = MIN(?, created_at + ?) WHERE token_hash = ? AND expires_at > ? AND created_at > ? RETURNING auth_at",
       now,
       now + IDLE_MS,
+      ABSOLUTE_MS,
       tokenHash,
       now,
+      now - ABSOLUTE_MS,
     )
     .toArray();
   return row ? { tokenHash, authAt: row.auth_at } : null;

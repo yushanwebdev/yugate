@@ -217,4 +217,24 @@ describe("passkeys", () => {
       expect(await page(await createSession(sql, Date.now() - 15 * MINUTE - 1000))).toBe(303);
     });
   });
+
+  it("[passkey-session-absolute] ends a browser session 12 hours after sign-in, however busy", async () => {
+    await owner(SECRET, async (instance, state) => {
+      completeSetup(state.storage, passkey("one"));
+      const sql = state.storage.sql;
+      const page = async (age: number) => {
+        // Created `age` ago and used ever since, so only the absolute limit can end it.
+        const token = await createSession(sql, Date.now() - age);
+        sql.exec("UPDATE browser_sessions SET expires_at = ? WHERE created_at <= ?", Date.now() + MINUTE, Date.now() - age);
+        const status = (await get(instance, "/passkeys", { Cookie: `${SESSION_COOKIE}=${token}` })).status;
+        const [row] = sql
+          .exec<{ ends: number }>("SELECT expires_at - created_at AS ends FROM browser_sessions WHERE created_at <= ?", Date.now() - age)
+          .toArray();
+        sql.exec("DELETE FROM browser_sessions");
+        return { status, ends: row?.ends };
+      };
+      expect(await page(12 * 60 * MINUTE - MINUTE)).toEqual({ status: 200, ends: 12 * 60 * MINUTE });
+      expect((await page(12 * 60 * MINUTE + 1000)).status).toBe(303);
+    });
+  });
 });

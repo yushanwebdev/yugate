@@ -112,3 +112,4 @@ fix-conf-server	10
 fix-canaries	10
 fix-launcher	10
 live-fixtures	10
+passkey-session-absolute	2
