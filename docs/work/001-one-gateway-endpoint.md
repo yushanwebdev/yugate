@@ -996,6 +996,93 @@ and route for `/register` and `/authorize`, 60 for `/token`.
 workflow (not pushed); CIMD under `workerd` (step 4; only the advertisement is checked); signed-in
 requests to `/mcp` (the handler answers 501 until step 7) and `/authorize` (404 until step 4).
 
+### Plan step 3 (2026-12-06): owner passkeys and browser sessions (criterion 2)
+
+**Check first.** With stubs (`SetupLimiter.take` returning 0, `completeSetup` false, no routes),
+`vitest run test/passkeys` gave `Tests  8 failed (8)` (`expected +0 to be 900`,
+`expected false to be true`, `[ '/setup', 404 ] to deeply equal [ '/setup', 200 ]`), and
+`node test/e2e/passkeys/run.mjs` stopped at `[live-passkey-setup-503]` with `404 !== 503`.
+
+**The checks fail when their protection is removed** (one change at a time, then restored):
+
+| Removed | Failed |
+|---|---|
+| `requireUserVerification` (set false) | `live-passkey-setup-refused`: 200 instead of 400 |
+| origin comparison of the signed data | `live-passkey-setup-refused`: 200 instead of 400 |
+| setup re-check inside the transaction | `passkey-setup-txn`, `passkey-setup-race`: `[200, 500]` instead of `[200, 410]` |
+| challenge deletion on read | `live-passkey-replay`: `verification_failed` instead of `challenge_expired` |
+| POST `Origin` check | `passkey-post-origin`; `live-passkey-cross-origin`: 200 instead of 403 |
+| 5-minute `auth_at` check | `passkey-add-fresh`; `live-passkey-add-refused`: 200 instead of 403 |
+| rejecting a failed assertion | `live-passkey-bogus-signature`: 500 instead of 400 |
+
+The browser race alone does not catch a missing re-check (its two requests run one after the other);
+`passkey-setup-race` holds both inside verification at once.
+
+**`python3 scripts/check-docs.py run`** (exit 0; the `sh bootstrap` and `sh verify` blocks, run
+outside the macOS sandbox, which Chromium cannot start in):
+
+```
+ Test Files  6 passed (6)
+      Tests  41 passed (41)
+== gateway
+  ok live-401  ...  ok live-as-metadata
+== passkeys
+  ok live-passkey-setup-503
+  ok live-passkey-setup-limit
+  ok live-passkey-setup-refused
+  ok live-passkey-setup-race
+  ok live-passkey-setup-once
+  ok live-passkey-signin
+  ok live-passkey-session-pages-only
+  ok live-passkey-replay
+  ok live-passkey-bogus-signature
+  ok live-passkey-uv-off
+  ok live-passkey-wrong-origin
+  ok live-passkey-cross-origin
+  ok live-passkey-add
+  ok live-passkey-add-refused
+  ok live-passkey-no-secret-logged
+== coverage
+61 cases passed, touching criteria 1, 2, 3, 5, 9, 10, 13
+check-001: built stages passed; 8 stages pending, so the 001 signal is not met yet
+```
+
+`python3 scripts/check-docs.py check` → `Doc check passed`.
+
+**Running gateway** (`wrangler dev --local`, issuer `http://localhost:8791`):
+
+```
+$ curl -si http://localhost:8791/setup
+HTTP/1.1 200 OK
+Cache-Control: no-store
+Content-Security-Policy: default-src 'none'; script-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'
+X-Frame-Options: DENY
+$ curl -si -X POST -H 'Origin: http://localhost:8791' -d '{"secret":"wrong"}' .../setup/options
+HTTP/1.1 403 Forbidden
+$ curl -si -X POST -d '{}' .../login/options        (no Origin)
+HTTP/1.1 403 Forbidden
+```
+
+**Criterion 2 and the first owner-sign-in case of criterion 10 (pass locally).** Setup works once,
+then 410, also after a restart (`live-passkey-setup-once`) and when only the consumed marker or only
+a passkey survives (`passkey-setup-gone`); two racing completions store one passkey; sign-in and a
+second passkey work; adding one is refused when stale or signed out; a bogus signature, user
+verification off, a wrong origin, a replayed challenge and a cross-origin POST are refused. The CLI
+cases of that criterion 10 line are step 5.
+
+**Chosen here (not given by the Plan).** `/setup`, `/setup/options`, `/setup/verify`,
+`/login/options` and `/login/verify` use the `RL_ANON` edge limit (anonymous requests there read the
+secret or write a challenge row). A setup try is a `/setup/options` request; a try refused by the
+limit is not counted. The browser session has a 15-minute idle limit and no absolute one. The
+browser check is plain Playwright in `test/e2e/passkeys/run.mjs` on a `localhost` issuer, because
+WebAuthn takes no IP address as an RP ID; it ages `auth_at` in the object's SQLite file to test a
+stale sign-in.
+
+**Not verified.** Anything deployed; a real authenticator (Touch ID, security key) and browsers
+other than headless Chromium 159; Safari with `__Host-` cookies on `http://localhost`; restore from
+a real backup; the CI workflow (not pushed), including the Chromium install on Linux; setup limits
+behind Cloudflare's real `CF-Connecting-IP`.
+
 ## Review
 
 Written by cross-review: findings with evidence, and the verdict.
