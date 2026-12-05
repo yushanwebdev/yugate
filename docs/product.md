@@ -26,7 +26,7 @@ The journeys that must keep working. Each should have an end-to-end test; link i
 | Add a connection | Give an upstream server's URL and a label, sign in to it or enter its key once, put it in one or more profiles; every harness on those profiles sees its tools | `scripts/check-001.sh`, `scripts/check-002.sh` |
 | Connect the same server twice | Add a second connection to the same upstream server under another label (e.g. `github-work`, `github-personal`) with its own credential; its tools carry its own label | `scripts/check-001.sh` |
 | Manage profiles | Create a profile, add or remove connections; harnesses on it see the change on their next tool list | `scripts/check-001.sh`, `scripts/check-002.sh` |
-| Revoke a harness or change its profile | In the panel, revoke the harness; to change its profile, approve it again and pick the new one | `scripts/check-002.sh` |
+| Revoke a harness or change its profile | Revoke the harness's grant (`yugate grant revoke`, the panel in 002, or on the consent page when approving it again); to change its profile, approve it again and pick the new one | `scripts/check-001.sh`, `scripts/check-002.sh` |
 | Approve a risky call | A call to an "ask" tool waits until the owner approves it with a passkey | `scripts/check-003.sh` |
 
 ## Non-goals
@@ -52,8 +52,10 @@ The journeys that must keep working. Each should have an end-to-end test; link i
   2.1 with PKCE, Protected Resource Metadata, audience-bound tokens, Client ID Metadata Documents
   preferred and Dynamic Client Registration kept only for harnesses that need it.
 - Every new harness passes an owner consent page before it gets a token, and the owner picks its
-  profile there. The grant and its tokens are bound to that one profile; changing it means
-  approving again.
+  profile there. Each approval is its own grant, bound to that one profile and revoked by its own
+  ID; changing profile means approving again. A replayed refresh token revokes its grant, and a
+  grant lasts at most 90 days (`docs/decisions/ADR-0003-grant-bound-to-profile.md`,
+  `docs/decisions/ADR-0006-refresh-token-grace-window.md`).
 - A harness can list and call only the tools of its profile's connections; any other call is
   refused before anything is sent upstream.
 - Every tool name is `<label>__<upstream tool name>`, at most 48 characters from `A-Za-z0-9_-`
@@ -68,11 +70,15 @@ The journeys that must keep working. Each should have an end-to-end test; link i
   redacted.
 - All state lives in one SQLite-backed Durable Object, and every token is checked there, so a
   revocation takes effect on the very next request (`docs/decisions/ADR-0001-one-durable-object-oauth-on-sqlite.md`).
+  The Worker refuses what it can before the object, and no anonymous request makes yugate fetch
+  anything (`docs/decisions/ADR-0010-admission-before-the-durable-object.md`).
 - Harness tokens and admin sessions are separate systems; neither is accepted where the other
   belongs, and no harness token is ever sent upstream (`docs/decisions/ADR-0002-no-token-passthrough-separate-admin-auth.md`).
 - Every outbound request goes through the egress guard, which refuses private and special-purpose
-  addresses at every hop (`docs/decisions/ADR-0005-egress-guard-ssrf.md`).
-- The activity log keeps call metadata, not argument values, for 90 days.
+  addresses at every hop and never lets a credential follow a redirect
+  (`docs/decisions/ADR-0005-egress-guard-ssrf.md`).
+- The activity log keeps call metadata, not argument values, for 90 days. yugate logs only
+  allowlisted fields, and Workers invocation logs stay off (`docs/decisions/ADR-0013-allowlisted-telemetry.md`).
 
 ## Glossary
 
@@ -88,10 +94,11 @@ When the code name differs from the domain term, say so here.
 | Connection label | A connection's unique, unchangeable name (1 to 16 lowercase letters, digits and single inner hyphens); every tool name from that connection starts with it and `__` | `Connection.label` (not in code yet) |
 | Connection credential | The OAuth tokens or API key yugate holds for one connection | not in code yet |
 | Profile | A named set of connections, e.g. `work` or `personal`. One connection can be in several profiles. A `default` profile always exists | `Profile` (not in code yet) |
-| Grant | The owner's approval of one harness on the consent page, bound to one profile; the harness's tokens belong to it | `Grant` (not in code yet; the OAuth library's grant plus a `grant_meta` row) |
+| Grant | One approval of one harness installation on the consent page, bound to one profile and revoked by its own ID; the harness's tokens belong to it | `Grant` (not in code yet; the OAuth library's grant plus a `grant_meta` row) |
 | Exposed tool name | The name a harness sees and calls: `<label>__<upstream tool name>`, at most 48 characters | `exposed_name` (not in code yet) |
 | Tool catalog | yugate's cached list of one connection's tools, mapping exposed names to upstream names | `tool_catalog` (not in code yet) |
 | Admin session | The owner's signed-in session for the `yugate` command line (and the panel in 002), separate from any harness token | `admin_sessions` (not in code yet) |
+| Browser session | The owner's signed-in session on yugate's own pages (consent, upstream sign-in, reconnect); never accepted by the admin API | `browser_sessions` (not in code yet) |
 | Key-encryption key | The secret key (a Workers secret, with a key ID) that wraps each credential's own data key | `KEK`, secret `YUGATE_KEK_<ID>` (not in code yet) |
 | Egress guard | The one place every outbound request from yugate passes, refusing non-HTTPS and private or special-purpose addresses | `egress` (not in code yet) |
 | Tool policy | Allow, ask or deny, set per tool for one profile or for all profiles | not in code yet |

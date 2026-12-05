@@ -18,9 +18,10 @@ credential, and yugate runs on Cloudflare.
 
 `scripts/check-001.sh` exits 0. The build creates it. It runs the gateway locally under
 `wrangler dev --local` (the `workerd` runtime, with Durable Objects simulated by Miniflare), so it
-needs no Cloudflare account, no Cloudflare login and no network access to Cloudflare. It starts two
-fixture upstream MCP servers, one protected by OAuth and one by an API key, and sets up through the
-`yugate` command line:
+needs no Cloudflare account, no Cloudflare login and no network access to Cloudflare. It starts
+fixture upstream MCP servers, one protected by OAuth and one by an API key, plus a fixture that
+serves Client ID Metadata Documents and a fixture that only records requests, and sets up through
+the `yugate` command line:
 
 - connections `oauthfix-work` and `oauthfix-personal` to the same OAuth fixture, each signed in as
   a different fixture account and so holding a different canary credential, and `keyfix` to the
@@ -30,17 +31,23 @@ fixture upstream MCP servers, one protected by OAuth and one by an API key, and 
 - for step 1 only, connection `conf` to the conformance suite's reference server, alone in profile
   `conf`.
 
-A local DNS-over-HTTPS fixture answers the gateway's address lookups, so the private-address cases
-run without network access; the gateway uses it only because its issuer is a loopback URL.
+The fixtures are reached under test HTTPS names (`https://oauthfix.test`, `https://keyfix.test`,
+`https://cimd.test`, `https://elsewhere.test`), which the gateway's egress guard maps to the local
+fixture ports only because its issuer is a loopback URL, so the production rules (HTTPS only, port
+443, no IP literals) are the rules under test. A local DNS-over-HTTPS fixture answers the
+gateway's address lookups, so the private-address cases run without network access.
 
 Each fixture tool returns the fixture account it was called as, never the credential, and each
 fixture records every request it receives. The script then runs, stopping at the first failure:
 
-1. The official MCP conformance suite, pinned at `@modelcontextprotocol/conformance@0.2.0-alpha.12`
-   (the npm `latest` tag, 0.1.16, does not know revision 2026-07-28). Its server scenarios send no
-   token and call the suite's own reference tools, so they run through a test adapter
-   (`scripts/conformance/adapter`) that adds a valid bearer token for profile `conf` and maps the
-   reference tool names to their `conf__` names, with the suite's reference server connected
+1. The official MCP conformance suite, `@modelcontextprotocol/conformance` 0.2.0-alpha.12 as an
+   exact devDependency installed by `npm ci --ignore-scripts` from the lockfile and run from
+   `node_modules/.bin/conformance` (never `npx`; the npm `latest` tag, 0.1.16, does not know
+   revision 2026-07-28). Before it starts, the script checks the vendored reference server's files
+   against the SHA-256 hashes and commit recorded in `test/fixtures/conformance-ref/SOURCE`. Its
+   server scenarios send no token and call the suite's own reference tools, so they run through a
+   test adapter (`scripts/conformance/adapter`) that adds a valid bearer token for profile `conf`
+   and maps the reference tool names to their `conf__` names, with the reference server connected
    behind the gateway as connection `conf`:
    `conformance server --url "$ADAPTER/mcp" --requirements 2026-07-28 --expected-failures scripts/conformance/baseline.yaml -o "$OUT"`
    and the same with `--requirements 2025-11-25`. Both must pass. The baseline names only single
@@ -52,38 +59,63 @@ fixture records every request it receives. The script then runs, stopping at the
    scenarios `authorization-server-metadata-endpoint` and `authorization-code-grant` run against
    yugate's own authorization server with `conformance authorization`, the second driven through
    the passkey and consent pages by the headless browser. The suite covers no other
-   authorization-server behaviour; yugate's own tests (step 3 and the build's unit tests) cover it.
-2. The end-to-end test: one scripted modern client (2026-07-28, registers through a Client ID
-   Metadata Document) and one scripted legacy client (2025-11-25 `initialize`, registers through
-   Dynamic Client Registration) each sign in with a virtual WebAuthn authenticator and approve the
-   consent page, the modern client for profile `work` and the legacy client for profile `personal`.
-   - The modern client's `tools/list` holds exactly the tools of `oauthfix-work` and `keyfix`; the
-     legacy client's holds exactly the tools of `oauthfix-personal` and `keyfix`.
+   authorization-server behaviour; yugate's own tests (steps 4 and 6 of the Plan) cover it.
+2. The end-to-end test, with three scripted clients that each sign in with a virtual WebAuthn
+   authenticator and approve the consent page: a modern client (2026-07-28, registers through a
+   Client ID Metadata Document at `https://cimd.test/modern.json`, declares URL-mode elicitation)
+   for profile `work`; a legacy client (2025-11-25 `initialize`, Dynamic Client Registration,
+   declares URL-mode elicitation) for profile `personal`; and an older legacy client (2025-06-18
+   `initialize`, Dynamic Client Registration) also for profile `personal`.
+   - Each client's `tools/list` holds exactly the tools of its profile's connections.
    - Each client calls one tool on each connection in its profile, and the `oauthfix-*` tool
-     returns the fixture account that connection is signed in as (work for the modern client,
-     personal for the legacy one).
-   - Each client then calls a tool of the other profile's `oauthfix-*` connection by its exact
-     name and is refused, and the fixture records no request for that call.
+     returns the fixture account that connection is signed in as.
+   - Each client calls a tool of the other profile's `oauthfix-*` connection by its exact name and
+     is refused, and the fixture records no request for that call.
+   - Profile change: the owner runs `yugate profile remove personal keyfix`; both `personal`
+     clients' next `tools/list` lacks `keyfix` tools and a call to one is refused with no fixture
+     request; the owner adds it back.
+   - Progress: the modern client calls the `keyfix` slow tool and receives its progress
+     notifications while a concurrent call from the legacy client receives none of them.
+   - Reconnect: the OAuth fixture revokes both connections' upstream tokens. The modern client's
+     next `oauthfix-work` call returns an `InputRequiredResult` with a URL request; Playwright opens
+     the URL, passes the passkey check and signs in again, and the client's retry returns the work
+     account. The 2025-11-25 client gets error -32042 for `oauthfix-personal`, follows it the same
+     way and its retry returns the personal account. The 2025-06-18 client, revoked again, gets an
+     error naming `oauthfix-personal` and the command `yugate connection signin oauthfix-personal`.
 3. The attack suite: every case listed under acceptance criterion 10 is refused as described there.
-4. The secret scan: none of the three canary secrets, and none of the tokens yugate issued during
-   the run, appears in any response sent to a client, in any log line, or as plaintext anywhere in
-   the gateway's stored data (the Durable Object's SQLite files under `.wrangler/state`); and no
-   yugate-issued token appears in any request a fixture recorded.
-5. The latency guard: over 200 warm `tools/call` requests to `keyfix`, the gateway's own added
-   time (its `Server-Timing` `total` minus `upstream`) has p95 at or under 10 ms locally.
+4. The availability test: the cases of acceptance criterion 13.
+5. The secret scan: none of the three canary secrets (also in base64, base64url, URL-encoded and
+   JSON-escaped form), the key-encryption key, the setup secret, any admin or browser session,
+   CLI login code, upstream client secret, PKCE verifier, or any token yugate issued during the
+   run appears in any response sent to a client, in any log line (including the library's own
+   console output), in any fixture recording other than the one it was meant for, or as plaintext
+   anywhere in the gateway's stored data (the Durable Object's SQLite files under
+   `.wrangler/state`). Exempt only the place each secret is meant to go: a token in the `/token`
+   response to the client that asked for it, the admin session in the CLI's session file, the
+   canary in requests to its own fixture.
+6. The latency guard: over 200 warm `tools/call` requests to `keyfix` (JSON responses), the
+   gateway's own added time (its `Server-Timing` `total` minus `upstream`) has p95 at or under
+   10 ms locally.
+7. Coverage: every case names the criterion it checks in `scripts/check-001/criteria.tsv`, and the
+   script fails if any criterion other than 12 has no case that ran and passed. Criterion 12 is
+   checked by `scripts/check-001.sh --deployed <url>` (below).
 
 Pass: exit code 0. Fail: any other exit code, with the failing step and case printed.
 
 Observation, recorded in Evidence once the gateway is deployed to the owner's subdomain on
-Cloudflare: in each target harness (criterion 12) the owner adds the one URL and approves it once
-for the `default` profile, and then `claude mcp list` and `codex mcp list` show yugate as
-connected, and each target harness returns a result from a GitHub tool called through yugate.
-For each harness, Evidence also records from yugate's request metadata log: the protocol revision
-it spoke (`server/discover` with a 2026-07-28 `_meta`, or `initialize` with which version), how it
-registered (Client ID Metadata Document or Dynamic Client Registration), whether it declared
-URL-mode elicitation, and the longest tool name it accepted; and from Workers observability, the
-p50 and p99 CPU time per MCP request over the observation (the input to the plan question in
-Needs). Pass: all target harnesses do. Fail: any one does not.
+Cloudflare: `scripts/check-001.sh --deployed https://<subdomain>` exits 0, which checks over the
+internet the 401 challenge and metadata, 403 for a foreign `Host` and `Origin`, that setup answers
+410, that the deployed egress probe passed (Plan step 11), that `yugate grant list --json` shows
+each target harness (criterion 12) approved for `default` with a successful GitHub tool call, and
+the deployed latency and cold-start figures of the Plan's Target. In each target harness the owner
+adds the one URL and approves it once for the `default` profile, and then `claude mcp list` and
+`codex mcp list` show yugate as connected, and each target harness returns a result from a GitHub
+tool called through yugate. For each harness, Evidence also records from yugate's request metadata
+log: the protocol revision it spoke (`server/discover` with a 2026-07-28 `_meta`, or `initialize`
+with which version), how it registered (Client ID Metadata Document or Dynamic Client
+Registration), whether it declared URL-mode elicitation, and the longest tool name it accepted;
+and from Workers observability, the p50 and p99 CPU time per MCP request over the observation.
+Pass: all target harnesses do. Fail: any one does not.
 
 ## Acceptance criteria
 
@@ -94,84 +126,138 @@ Needs). Pass: all target harnesses do. Fail: any one does not.
 - [ ] 2. The owner signs in with a passkey that yugate itself registers and verifies; yugate is its
       own OAuth authorization server. There is no password, no outside identity provider and no
       other way in. The first passkey can be registered only with a one-time setup secret created
-      at deploy; after that, adding a passkey needs a sign-in with an existing one.
+      at deploy, and only once: setup is gone for good after the first passkey, also after a
+      restore. After that, adding a passkey needs a sign-in with an existing one in the last 5
+      minutes.
 - [ ] 3. Before any harness gets a token, yugate shows the owner a consent page naming the
       harness, its client ID, how it registered (a client name from Dynamic Client Registration is
-      marked as self-declared) and the exact redirect URI, and asking the owner to pick one of
-      their profiles for it (`default` selected at first); approving takes a passkey assertion on
-      that page. Only after approval does the harness get a short-lived (1 hour) access token
-      bound to the gateway as audience (RFC 8707 `resource`) and to the chosen profile, and a
-      refresh token that rotates on every use and keeps that same profile. The refresh token just
-      replaced stays usable only until its replacement is first used, so a harness that lost a
-      refresh response can retry; any older one is refused. The authorization response carries
-      `iss` (RFC 9207). A harness changes profile only by being revoked and approved again.
+      marked as self-declared; for a Client ID Metadata Document, the host that serves it) and the
+      exact redirect URI, all as plain text, listing the owner's other active approvals of the same
+      client ID with a choice to revoke them, and asking the owner to pick one of their profiles
+      for it (`default` selected at first). Approving takes a passkey assertion made for exactly
+      that consent, profile and revocation choice. Only after approval does the harness get a
+      short-lived (1 hour) access token bound to the gateway as audience (RFC 8707 `resource`) and
+      to the chosen profile, and a refresh token that rotates on every use and keeps that same
+      profile. The refresh token just replaced is accepted once more within 10 minutes of being
+      replaced, so a harness that lost a refresh response can retry; presenting it again or later,
+      or presenting any older refresh token, revokes the whole grant. A grant ends after 30 days
+      unused and 90 days after approval at the latest. The authorization response carries `iss`
+      (RFC 9207). Each approval is its own grant, also when two installations of a harness share
+      one Client ID Metadata Document URL; the owner lists and revokes grants with `yugate grant
+      list` and `yugate grant revoke <id>`, and a harness changes profile only by being revoked
+      and approved again.
 - [ ] 4. A harness that registers with a Client ID Metadata Document works. A harness that only
       supports Dynamic Client Registration (deprecated in 2026-07-28 but still the only option for
       some harnesses) also works, and still has to pass the owner consent page of criterion 3.
 - [ ] 5. Harnesses on protocol 2026-07-28 are served statelessly, and harnesses on 2025-11-25 or
       2025-06-18 are served through the `initialize` handshake, also without protocol sessions
       (no `Mcp-Session-Id`), on the same URL. A request whose `Host` is not the gateway's own, or
-      whose `Origin` is present and not the gateway's own, gets 403.
+      whose `Origin` is present and not the gateway's own, gets 403 on every endpoint.
 - [ ] 6. The owner adds a connection from the `yugate` command line (the admin panel is 002),
       which acts only after the owner signs in with a passkey through the browser (the command
       line opens the browser and receives the result on a loopback address with PKCE; its
-      15-minute admin session is never accepted at the MCP endpoint, and no harness token is
-      accepted by the admin API). A connection takes an upstream server's URL and a label (1 to 16
-      lowercase letters, digits and single inner hyphens, unique, fixed once created). An OAuth server is signed in to through a browser sign-in that yugate
-      starts; an API-key server takes its key once. The same upstream server can be connected more
-      than once under different labels, each with its own credential, e.g. `github-work` and
-      `github-personal`. yugate keeps connection credentials encrypted at rest, each under its own
-      data key wrapped by a key-encryption key held as a Workers secret and recorded by key ID (so
-      003 can rotate it), with the ciphertext bound to its connection so it cannot be moved to
-      another. yugate refreshes upstream tokens itself, one refresh at a time per connection, so
-      adding another harness needs no upstream sign-in.
+      15-minute admin session is never accepted at the MCP endpoint, no harness token is accepted
+      by the admin API, and a command that changes anything needs a passkey sign-in in the last 10
+      minutes). A connection takes an upstream server's URL and a label (1 to 16 lowercase
+      letters, digits and single inner hyphens, unique, fixed once created); before it is saved,
+      the command line shows its tools and the other connections of the profiles it joins and asks
+      the owner to confirm. An OAuth server is signed in to through a browser sign-in that the
+      command line starts and that first checks the owner's passkey; an API-key server takes its
+      key once. The same upstream server can be connected more than once under different labels,
+      each with its own credential, e.g. `github-work` and `github-personal`. yugate keeps each
+      connection credential (access token, refresh token, client secret, API key) encrypted at
+      rest under its own data key, with the ciphertext bound to its connection and kind so it
+      cannot be moved to another; the data key is wrapped by a key-encryption key held as a
+      Workers secret and recorded by key ID, so 003 can rotate the key by rewrapping data keys
+      without touching any ciphertext. yugate refreshes upstream tokens itself, one refresh at a
+      time per connection, and discards a refresh that finishes after the connection was signed in
+      again, so adding another harness needs no upstream sign-in.
 - [ ] 7. A profile is a named set of connections, managed from the `yugate` command line. A
       `default` profile always exists. The owner can create a profile and add a connection to it or
       remove one; a new connection joins the profiles named when it is added, or `default` if none
       is named. One connection can be in several profiles.
 - [ ] 8. `tools/list` returns the tools of every connection in the harness's profile, and only
-      those, in a stable order. Each tool name is `<label>__<upstream tool name>`, so names never
-      collide, also across two connections of the same upstream server. Every name matches
+      those, in a stable order, marked for private caching (`cacheScope: "private"`, `ttlMs: 0`
+      on 2026-07-28). Each tool name is `<label>__<upstream tool name>`, so names never collide,
+      also across two connections of the same upstream server. Every name matches
       `^[A-Za-z0-9_-]{1,48}$`: other characters become `_`, and a name that would be longer, or
-      that would collide after that change, is shortened deterministically with a hash of the
-      upstream name. 48 leaves room for a harness's own `mcp__<server>__` prefix inside the
-      64-character limit that Claude Desktop and model APIs apply. A call names a tool only by
-      this exposed name; yugate looks it up in the profile's tool list and never parses it.
+      that would collide after that change, is shortened with a hash of the upstream name. Once
+      given, an exposed name does not change while its upstream tool exists. 48 leaves room for a
+      harness's own `mcp__<server>__` prefix inside the 64-character limit that Claude Desktop and
+      model APIs apply. A call names a tool only by this exposed name; yugate looks it up in the
+      profile's tool list and never parses it. Each tool's description starts with `[<label>] `,
+      has invisible and bidirectional-control characters removed and is cut at 4 KB.
 - [ ] 9. `tools/call` reaches the connection named in the tool name, with that connection's own
-      credential, only when that connection is in the harness's profile. The harness's token is
-      never sent upstream, and connection credentials never reach a harness, also when an upstream
-      server echoes its own credential in a result or an error (yugate redacts it). Upstream
-      progress notifications reach the harness that made the call.
-- [ ] 10. These attacks are refused: a token issued for another audience (401); an expired or
-      revoked token (401); a token in the query string (rejected); an authorization request whose
-      redirect URI differs from the registered one (rejected before any redirect); an
-      authorization code redeemed without the right PKCE verifier, or redeemed twice (rejected, and
-      the second redemption revokes what the first issued); a callback with a missing or reused
-      `state`, or one arriving in a different browser from the one that started the sign-in
-      (rejected); a consent page loaded in a frame (blocked by `frame-ancestors`); a Client ID
-      Metadata Document, upstream server or upstream metadata URL whose host is an IP literal or
-      resolves to a private, loopback, link-local or other special-purpose address, or that
-      redirects to one (refused at that hop, no request made to it); an upstream server URL that
-      is not HTTPS (refused); a call to a tool of a connection outside the harness's profile
-      (refused, no request made upstream); an authorization request that names a profile or
-      connection itself, in `scope` or any other parameter (the token covers only the profile the
-      owner picked on the consent page); a refresh or token request that asks for another profile
-      or another `resource` (rejected); a refresh token older than the one just replaced
-      (rejected); an admin session presented at the MCP endpoint, or a harness token presented to
-      the admin API (401); a request with a foreign `Host` or `Origin` (403); a second first-passkey
-      registration with the setup secret once a passkey exists (refused); an upstream result or
-      error that contains the connection's credential (the credential is redacted).
+      credential, only when that connection is in the harness's profile at the moment the request
+      is sent upstream. The harness's token is never sent upstream (a call whose arguments contain
+      it is refused). Connection credentials never reach a harness: yugate redacts every
+      credential of the connection, in its exact, base64, base64url, URL-encoded and JSON-escaped
+      forms, from results, structured content, errors, progress messages and tool definitions; an
+      upstream that deliberately disguises its own credential some other way is not covered.
+      Upstream progress notifications reach only the call that caused them.
+- [ ] 10. These attacks are refused, each by its own case in the attack suite:
+      - Tokens: a token issued for another audience (401); an expired or revoked token (401), also
+        when deleting the revoked grant's stored tokens failed part-way; a token in the query
+        string (rejected); an admin session presented at the MCP endpoint, or a harness token
+        presented to the admin API (401); a refresh or token request that asks for another profile
+        or another `resource` (rejected); a refresh token presented after its replacement was
+        used, or the just-replaced one presented a second time or more than 10 minutes after it
+        was replaced (rejected, and the grant revoked); a grant used more than 90 days after
+        approval (rejected).
+      - Authorization: an authorization request whose redirect URI differs from the registered one
+        (rejected before any redirect); an authorization code redeemed without the right PKCE
+        verifier, or redeemed twice (rejected, and the second redemption revokes what the first
+        issued); an authorization request that names a profile or connection itself, in `scope` or
+        any other parameter (the token covers only the profile the owner picked); an authorization
+        request from a browser without an owner session (no outbound request is made, also for a
+        Client ID Metadata Document URL); a consent approval whose passkey assertion was made for
+        another consent, profile or revocation choice, or that is posted from another origin
+        (refused); client metadata containing HTML (shown as text); a consent page loaded in a
+        frame (blocked by `frame-ancestors`).
+      - Owner sign-in: a second first-passkey registration with the setup secret (refused), also
+        when two setups complete at the same time (exactly one passkey is stored); a command-line
+        login with a malformed port, a wrong PKCE verifier, or an expired or reused code (refused;
+        a reused code revokes the session it issued); a changing admin command more than 10
+        minutes after the last passkey sign-in (refused until the owner signs in again).
+      - Upstream sign-in: a callback with a missing or reused `state`, one arriving in a different
+        browser from the one that started the sign-in, one on another connection's callback path,
+        or one whose `iss` is wrong, or missing when the upstream advertises it (rejected); a
+        sign-in or reconnect link used twice or for another connection, or a modified
+        `requestState` (refused).
+      - Egress: a Client ID Metadata Document, upstream server or upstream metadata URL whose host
+        is an IP literal or resolves to a private, loopback, link-local or other special-purpose
+        address, or that redirects to one (refused at that hop, no request made to it); an
+        upstream server URL that is not HTTPS or not on port 443 (refused); an address lookup that
+        fails, is truncated or returns nothing (refused); a redirect in answer to a request that
+        carries a credential (not followed: no request reaches the redirect target); a credential-free
+        discovery request redirected to another origin (followed without any credential header).
+      - Calls: a call to a tool of a connection outside the harness's profile (refused, no request
+        made upstream), also when the connection leaves the profile while the call waits for a
+        credential refresh; a call whose arguments contain the harness's own gateway token
+        (refused, nothing sent upstream); a request with a foreign `Host` or `Origin` (403); an
+        upstream result, error, progress message or tool definition that contains the connection's
+        credential (the credential is redacted).
 - [ ] 11. When a connection's credential is missing or can no longer be refreshed, a call to that
-      connection's tool returns a URL-mode elicitation to harnesses that support it (an
-      `InputRequiredResult` with a URL request on 2026-07-28; the URL-elicitation-required error,
-      -32042, on 2025-11-25 when the harness declared URL-mode elicitation), pointing at a yugate
-      page that first checks it is the same owner with a passkey and then runs the sign-in for that
-      connection; harnesses without URL-mode elicitation get an error naming the connection to
-      reconnect.
+      connection's tool returns a URL-mode elicitation to harnesses that declared URL-mode
+      elicitation: an `InputRequiredResult` with a URL request on 2026-07-28 (declared in that
+      request's `_meta`), or the URL-elicitation-required error, -32042, on 2025-11-25 (declared at
+      `initialize`, which yugate remembers per grant). Its link is single-use, expires after 10
+      minutes, works only for that connection and grant, and opens a yugate page that shows the
+      connection's label and upstream URL, checks it is the owner with a passkey, and then runs the
+      sign-in for that connection; the harness's retry then succeeds. Other harnesses, and every
+      2025-06-18 harness, get an error naming the connection and the `yugate connection signin
+      <label>` command. A harness never gets a link for a connection outside its profile.
 - [ ] 12. The gateway is deployed as a Cloudflare Worker with Durable Objects on a subdomain of the
       owner's Cloudflare domain, over HTTPS, and the target harnesses (Claude Code, Codex CLI,
       Claude Desktop, Antigravity) each connect with the one URL, are approved for the `default`
-      profile and call a GitHub tool.
+      profile and call a GitHub tool. The setup secret is deleted from the Worker after the first
+      passkey is registered.
+- [ ] 13. Anonymous or slow traffic cannot lock the owner out: while four Client ID Metadata
+      Document fetches hang and twenty tool calls stream, the owner signs in, approves a harness
+      and revokes a grant, each answered within 2 seconds; a request refused by the Worker's own
+      checks (foreign `Host` or `Origin`, unknown path or method, oversized body, missing or
+      malformed bearer token at `/mcp`) never reaches the Durable Object; and requests beyond a
+      route's limit get 429 or 503 with `Retry-After` without writing to storage.
 
 ## Out of scope
 
@@ -180,14 +266,21 @@ Needs). Pass: all target harnesses do. Fail: any one does not.
   and key rotation (003).
 - More than one profile per harness, a separate URL per profile, and moving a harness to another
   profile without approving it again.
-- Upstream servers that run as local `stdio` commands; only remote (Streamable HTTP) upstream servers.
-- MCP resources, prompts and completions from upstream servers; tools only in this slice.
+- Remembered consent: every approval takes a passkey assertion.
+- Upstream servers that run as local `stdio` commands; only remote (Streamable HTTP) upstream
+  servers, on HTTPS port 443.
+- MCP resources, prompts and completions from upstream servers; tools only in this slice. Tool
+  icons, `_meta`, resource links and embedded resources in upstream results are not forwarded
+  (resource content is replaced by a text note naming it).
 - Sampling, Roots and Logging (deprecated in 2026-07-28), the Tasks extension and MCP Apps.
 - Passing an upstream server's own requests for input (elicitation, sampling, roots, an upstream
   `InputRequiredResult`) through to the harness; such a call returns an error naming the
   connection. yugate's own reconnect elicitation (criterion 11) is in scope.
 - `subscriptions/listen` and list-changed notifications; harnesses see profile changes on their
   next `tools/list`.
+- Browser-based harnesses: every request with a foreign `Origin` gets 403 (criterion 5).
+- Inspecting tool descriptions or results for prompt injection beyond criterion 8's character
+  stripping and length cap (product non-goal; 003 pins tool definitions).
 - Hosting anywhere other than Cloudflare Workers.
 - Cursor and Gemini CLI as live-check targets.
 - More than one user.
@@ -198,61 +291,84 @@ Needs). Pass: all target harnesses do. Fail: any one does not.
   (the check script runs without it): **missing**, owner: user. Protect it with a hardware key or
   passkey: whoever controls the account controls yugate's secrets and code.
 - Which Cloudflare plan, Workers Free or Workers Paid (USD 5 a month): **missing**, owner: user.
-  The design runs on both; the difference is a hard 10 ms CPU limit and 50 outgoing requests per
-  request on Free against 5 minutes and 10,000 on Paid. Measured in V8 (Node 24, 2026-12-06): about
-  1 ms CPU per `tools/call` and 1 to 4 ms per `tools/list` of 150 tools, rising to about 8 ms near
-  400 tools; workerd hides its own clock, so the deployed p99 is read from Workers observability in
-  the live observation. On Free, a profile must stay under about 12 connections and 300 tools.
-  Needed only at deploy.
+  Recommendation (revised after the red team): Paid; see the owner questions in the Plan. Needed
+  only at deploy.
+- The owner's answer on egress to private addresses (Plan, owner question O2): **missing**, owner:
+  user. Changes only criterion 10's wording and step 11's gate, not the build of steps 1 to 10.
 - The subdomain of the owner's Cloudflare domain that will serve yugate, e.g. `gate.<owner-domain>`:
   **missing**, owner: user; needed only at deploy, not for build or tests.
 - A passkey authenticator (Touch ID or a security key) for the owner: **present** (macOS), owner: user.
-- GitHub account and, if GitHub's MCP server needs it, a GitHub OAuth App registered for yugate's
-  callback URL on that subdomain: **missing**, owner: user.
+- GitHub account and, if GitHub's MCP server needs it, a GitHub OAuth App registered with callback
+  URL `https://<subdomain>/connections/callback` (yugate uses one sub-path per connection, which
+  GitHub accepts under the registered URL): **missing**, owner: user.
 - An API key for one API-key upstream server used in the live check (recommended: Firecrawl):
   **missing**, owner: user.
 - Target harnesses installed: Claude Code 2.1.337 and Codex CLI 0.174.0 **present**; Claude Desktop
   and Antigravity apps **present**; owner sign-in in each for the observation: **missing**, owner: user.
-- Node 24 and npx for the build, fixtures and conformance suite: **present**, owner: build.
+- Node 24 and npm for the build, fixtures and conformance suite: **present**, owner: build.
 - Wrangler (with `workerd` and Miniflare) from npm, for local runs and deploy: **present** (npm
   reachable), owner: build.
-- Fixture upstream MCP servers (an OAuth one with two fixture accounts that supports Dynamic Client
-  Registration and a pre-registered client, an API-key one with a tool that echoes its request's
-  `Authorization` header into an error) with three canary secrets: **missing**, owner: build.
+- Fixture upstream servers: an OAuth one with two fixture accounts that supports Dynamic Client
+  Registration and a pre-registered client, strict single-use refresh tokens, `iss` on or off and
+  advertised or not, and response barriers the tests can hold and release; an API-key one with
+  tools that echo its credential (raw and encoded) into a result, error, progress message,
+  structured content and tool description, a slow tool that sends progress, and a tool with
+  invisible characters and a 10 KB description; a Client ID Metadata Document fixture (normal,
+  slow, HTML in `client_name`, changeable); a request-recording origin at
+  `https://elsewhere.test`; three canary secrets: **missing**, owner: build.
 - A fixture DNS-over-HTTPS resolver answering test hostnames with private, loopback, link-local,
-  IPv4-mapped IPv6 and public addresses: **missing**, owner: build.
+  IPv4-mapped, NAT64, 6to4, Teredo and public addresses, CNAME chains, error, truncated and empty
+  answers: **missing**, owner: build.
 - The conformance suite's reference server (`examples/servers/typescript/everything-server.ts` in
   github.com/modelcontextprotocol/conformance, at the commit tagged for 0.2.0-alpha.12), vendored
-  under `test/fixtures/` with its licence: **missing**, owner: build.
+  under `test/fixtures/conformance-ref/` with its licence and a `SOURCE` file of commit and file
+  hashes: **missing**, owner: build.
 - A headless Chromium with a CDP virtual WebAuthn authenticator (Playwright from npm), for the
   passkey, consent and upstream sign-in pages: **present** (npm reachable), owner: build.
 - The key-encryption key for connection credentials (32 random bytes, key ID `k1`), as a Workers
   secret at deploy and a throwaway key in `.dev.vars` for local runs: **missing**, owner: build.
-- The one-time setup secret for the owner's first passkey, created at deploy and handed to the
-  owner: **missing**, owner: build.
+- The one-time setup secret for the owner's first passkey (32 random bytes, base64url), put as a
+  Workers secret at deploy, handed to the owner, deleted after the first passkey: **missing**,
+  owner: build.
+- Two Rate Limiting binding namespace IDs (integers unique in the owner's Cloudflare account) for
+  the Worker's edge limits: **missing**, owner: build; needed only at deploy.
 - Network access to npm for `@modelcontextprotocol/conformance@0.2.0-alpha.12` (a pre-release;
   checked 2026-12-06: `latest` is 0.1.16, which rejects `--spec-version 2026-07-28`): **present**,
   owner: build.
-- Library facts this relies on (checked 2026-12-06 by prototype under `workerd`, see Plan):
+- Library facts this relies on (checked 2026-12-06 by prototype under `workerd` and by reading and
+  running the installed 1.4.0 source, see Plan prototypes P3 and P6):
   `@modelcontextprotocol/server` 2.4.0 `createMcpHandler(factory, { legacy: 'stateless' })` serves
-  both eras on one fetch handler; `@cloudflare/workers-oauth-provider` 1.4.0 runs inside a Durable
-  Object over a SQLite store shaped like its `OAUTH_KV` binding, advertises `S256` only and
-  `authorization_response_iss_parameter_supported`, and returns `iss`; `@simplewebauthn/server`
-  14.1.0 registers and verifies passkeys under `workerd`: **present**.
-- Cloudflare facts this relies on (checked 2026-12-06 against
-  developers.cloudflare.com/workers/local-development): `wrangler dev` runs the Worker in a local
-  `workerd` process through Miniflare with bindings, Durable Objects among them, simulated locally
-  by default; `wrangler dev --local` turns off every remote binding and works when not logged in:
-  **present** (public docs).
-- MCP spec facts this relies on (checked 2026-12-06 against revision 2026-07-28):
+  both eras on one fetch handler, builds 2026-07-28 URL elicitation with
+  `inputRequired.elicitUrl(...)`, passes a thrown `UrlElicitationRequiredError` (-32042) through
+  unchanged on 2025-era requests, and keeps no `initialize` capabilities in stateless legacy
+  serving; `@cloudflare/workers-oauth-provider` 1.4.0 runs inside a Durable Object over a SQLite
+  store shaped like its `OAUTH_KV` binding (it calls only `get` as JSON, `put` with `expiration`,
+  `expirationTtl` and `metadata`, `list` reading key metadata and cursors, and `delete`),
+  advertises `S256` only and `authorization_response_iss_parameter_supported`, returns `iss`,
+  fetches a Client ID Metadata Document inside `parseAuthRequest`, `completeAuthorization` and
+  the token endpoint's client lookup, keeps old grants on re-approval of a Client ID Metadata
+  Document client by default, returns only `{ redirectTo }` from `completeAuthorization`, and
+  always saves the presented refresh token as the predecessor; `@simplewebauthn/server` 14.1.0
+  registers and verifies passkeys under `workerd`: **present**.
+- Cloudflare facts this relies on (checked 2026-12-06 against developers.cloudflare.com):
+  `wrangler dev` runs the Worker in a local `workerd` process through Miniflare with bindings,
+  Durable Objects among them, simulated locally by default; `wrangler dev --local` turns off every
+  remote binding and works when not logged in; `observability.logs.invocation_logs: false` turns
+  off invocation logs; the Rate Limiting binding (`ratelimits`, period 10 or 60 s, approximate and
+  per location) is generally available: **present** (public docs).
+- MCP spec facts this relies on (checked 2026-12-06 against revisions 2026-07-28 and 2025-11-25):
   Streamable HTTP with no protocol sessions and per-request `_meta` version and capabilities;
   `server/discover`; dual-era backward compatibility with `initialize`-based 2025-11-25 and
   2025-06-18; OAuth 2.1 with PKCE `S256`; Protected Resource Metadata (RFC 9728); authorization
   server metadata (RFC 8414) or OIDC discovery; Client ID Metadata Documents (preferred) with
   Dynamic Client Registration deprecated but allowed; resource indicators (RFC 8707) and audience
   validation; `iss` in authorization responses (RFC 9207); no token passthrough; per-client consent
-  for proxy servers; URL-mode elicitation via Multi Round-Trip Requests (`InputRequiredResult`) for
-  upstream sign-in; SSRF protections from the Security Best Practices: **present** (public spec).
+  for proxy servers; `InputRequiredResult` (`resultType: "input_required"`, `inputRequests`,
+  integrity-protected `requestState` with principal, expiry and request binding) carrying a
+  URL-mode `elicitation/create` with no `elicitationId` on 2026-07-28; error -32042 with
+  `data.elicitations[]` (`mode: "url"`, `elicitationId`, `url`, `message`) on 2025-11-25;
+  `cacheScope` `"public"` or `"private"`; SSRF protections from the Security Best Practices:
+  **present** (public spec).
 
 ## Decisions
 
@@ -275,7 +391,9 @@ Written by pilot: each question put to the user, the answer, and the date.
 
 ## Plan
 
-Written by deepen on 2026-12-06 (step 3, plan). Choices recorded here or in `docs/decisions/`.
+Written by deepen on 2026-12-06 (step 3, plan); revised the same day to answer both red teams
+(`docs/research/001-redteam-gpt.md`, `docs/research/001-redteam-gemini.md`; see Red team below).
+Choices recorded here or in `docs/decisions/`.
 
 ### What it must do
 
@@ -283,162 +401,292 @@ Let the one owner give any MCP harness a single URL and, after one passkey-appro
 that harness list and call exactly the tools of the profile the owner picked, while only yugate
 holds and uses each connection's credential. Limits: no harness token ever leaves yugate; nothing
 outside the profile is listed, called or even contacted; every outbound request passes one egress
-check; all state lives in one Cloudflare Durable Object; both protocol eras on one URL.
+check, and no credential follows a redirect; all state lives in one Cloudflare Durable Object,
+which anonymous traffic cannot monopolise; both protocol eras on one URL.
 
 ### Shape
 
 ```
-harness ──HTTPS──> Worker (thin: forwards every request) ──> Durable Object "Gateway" (one instance, named "owner")
-                                                               ├─ OAuthProvider (workers-oauth-provider 1.4.0) over SQLite table oauth_kv
-                                                               ├─ pages: setup, passkey sign-in, consent, CLI login, upstream sign-in
-                                                               ├─ admin API (CLI; own sessions, never harness tokens)
-                                                               ├─ /mcp: createMcpHandler(legacy:'stateless') + low-level Server
-                                                               │    auth → Host/Origin → grant→profile → catalog lookup → [003 policy stage]
-                                                               │    → credential (envelope decrypt, single-flight refresh) → upstream → redact → reply
-                                                               └─ egress guard: replaces globalThis.fetch at module load; DoH + deny-list per hop
+harness ──HTTPS──> Worker (edge admission: Host/Origin, path+method, body caps, bearer shape, rate limits)
+                     └─> Durable Object "Gateway" (one instance, named "owner")
+                          ├─ OAuthProvider (workers-oauth-provider 1.4.0) over SQLite table oauth_kv,
+                          │    wrapped: /authorize gate, consent completion hook, /token pre- and post-checks (ADR-0009)
+                          ├─ pages: setup, passkey sign-in, consent, CLI login, upstream sign-in, reconnect
+                          ├─ admin API (CLI; admin sessions only, step-up for changes)
+                          ├─ /mcp: createMcpHandler(legacy:'stateless') + low-level Server
+                          │    token → grant_meta (revoked? expired? profile) → catalog lookup → [003 policy stage]
+                          │    → credential (envelope decrypt, single-flight refresh, generation CAS)
+                          │    → authorization point (re-check grant, membership, generation) → upstream → redact → reply
+                          ├─ keyed locks, concurrency budgets, in-memory rate buckets (ADR-0010)
+                          └─ egress guard: replaces globalThis.fetch; anonymous and credentialed policies (ADR-0005)
 ```
 
-The Worker is a forwarder so that every check, write and revocation happens in one single-threaded
-object with strongly consistent SQLite; `agents` (`McpAgent`, deprecated) is not used.
+The Worker rejects what it can without waking the object (ADR-0010); everything else happens in
+one object with strongly consistent SQLite; `agents` (`McpAgent`, deprecated) is not used.
 
 ### Choices
 
 | # | Choice | Decision | Why (one line) | Evidence |
 |---|---|---|---|---|
-| Q1 | Library or hand-rolled authorization server | `@cloudflare/workers-oauth-provider` 1.4.0 for the harness-facing AS, run **inside** the Durable Object with a SQLite store shaped like `OAUTH_KV`; yugate writes only the authorize page, consent, passkeys and the profile binding | Keeps reviewed code for PKCE, CIMD, DCR, `iss`, resource binding and hashed tokens, while removing KV's eventual consistency (revocation lag) | Prototype P3 below; ADR-0001 |
-| Q2 | Refresh grace window or strict single use | Keep the library's rule: the replaced token works only until its replacement is first used, older ones fail. Criterion 3 reworded | Strict single use locks a harness out after one lost response; the window only helps someone already holding the newest-but-one token; Okta and Auth0 offer configurable grace periods for the same reason | P3; ADR-0006 |
-| Q3 | Workers Free or Paid | **Not decided; owner's money.** Design runs on both; see Needs and the question returned to pilot | CPU measured ~1 ms per call, 1–8 ms per `tools/list`; Free's 10 ms is a hard cliff | P5 |
-| Q4 | Pin conformance scenarios | Pin `@modelcontextprotocol/conformance@0.2.0-alpha.12`, run the frozen `--requirements 2026-07-28` and `2025-11-25` sets through a test adapter, with a per-check baseline and an allowed-skips list; script parses `-o` results and fails on missing scenarios, unlisted skips, stale entries | `latest` (0.1.16) has no 2026-07-28; server scenarios send no token and call the reference server's own tool names | P1, P2; ADR-0008 |
-| Q4b | AS coverage | Own tests for every AS behaviour (metadata, PKCE, redirect, state, code reuse, refresh rules, audience, DCR/CIMD intake, consent binding), plus the suite's two AS scenarios | The suite's frozen sets deliberately cover no authorization server | P1 |
-| Q5 | Harness protocol facts | yugate logs per request the protocol revision, `server/discover` or `initialize`, registration method, URL-elicitation capability; the live observation records them in Evidence | No fetched doc states any harness's revision | Signal edit |
-| SSRF | Private-address protection without a DNS API | One egress chokepoint (global `fetch` replaced at module load, captured original used only for the fixed DoH URL); per hop: `https:` only, no userinfo, no IP-literal hosts, no special-use names, not yugate's own host, A and AAAA via DoH all outside the RFC 6890 special-purpose ranges (IPv4-mapped, NAT64 and 6to4 embedded IPv4 checked), redirects followed manually up to 3 with the same checks, 10 s timeout, size caps | Covers the library's CIMD fetch and the SDK's OAuth helpers too, which call global `fetch` and follow redirects | P4; ADR-0005 |
-| Store | Durable Objects and tables | One SQLite-backed DO class `Gateway`, one instance `owner`, tables below | Single owner: atomic cross-table writes (profile delete + revoke, 003 kill switch, backup snapshot, key rewrap); duration fits Free even if always on (0.125 GB × 86,400 s = 10,800 GB-s < 13,000) | P3; ADR-0001 |
-| Crypto | Credentials at rest | Envelope: random 256-bit data key per credential, AES-256-GCM with AAD = `yugate/cred/v1:<connection id>:<label>:<kek id>`; data key wrapped by the KEK (AES-KW) from secret `YUGATE_KEK_K1`, `kek_id` stored per row | Rotation (003) rewraps keys only; a ciphertext copied to another row fails to decrypt | ADR-0004 |
-| CLI | How `yugate` authenticates | Loopback sign-in (RFC 8252 style): CLI listens on `127.0.0.1:<random>`, opens `/cli/login?port&code_challenge&state`, owner signs in with a passkey, page redirects a one-time code to the loopback, CLI redeems it with the PKCE verifier for an admin session (256-bit random, stored hashed, 15 min idle, 12 h absolute). Not device-code (phishable), not a harness grant | Admin and harness credentials stay disjoint; 002's panel reuses the same session table | ADR-0002 |
-| Names | Tool-name prefix | `<label>__<tool>`; label `^[a-z0-9]+(-[a-z0-9]+)*$`, 1–16 chars; exposed names `^[A-Za-z0-9_-]{1,48}$`, other chars → `_`, too long or colliding → cut + `_` + 6 hex of SHA-256(upstream name); calls resolve by catalog lookup, never by parsing | Labels cannot contain `_`, so `__` is unambiguous; 48 keeps `mcp__yugate__<name>` within the 64-char pattern Claude Desktop and model APIs enforce (claude-code issue 68850); dots break OpenAI-style names | ADR-0007 |
-| Eras | Dual protocol on one URL | `createMcpHandler(factory, { legacy: 'stateless' })` from `@modelcontextprotocol/server` 2.4.0, factory builds a low-level `Server` per request with handlers for `tools/list` and `tools/call` only; 2025-era served without sessions (GET/DELETE → 405); yugate adds the Host and Origin check the SDK lacks | P2: both eras answered; `dns-rebinding-protection` failed until yugate checks Host | P2 |
-| Upstream | Client side | SDK `Client` per connection cached in DO memory (era negotiated once, session kept, re-made on 404/expiry); progress forwarded; upstream `InputRequiredResult` → error (out of scope); no header from the harness request is forwarded, requests built from scratch | Warm calls cost one upstream round trip | — |
-| Profile | Binding a grant to a profile | Chosen only on the consent page; stored in the grant's encrypted props and in `grant_meta`, both checked on every request; scope always exactly `mcp`; calls resolved only in that profile's catalog | Client-controlled parameters never widen reach; two records fail closed | ADR-0003 |
-| Tokens | Lifetimes | Harness access token 1 h; grant expires after 30 days unused (`refreshTokenIdleTTL`); consent needs a passkey assertion each time; no remembered consent in 001 | Revocation is immediate anyway (tokens looked up in the DO), so 1 h costs nothing in safety | P3 |
+| Q1 | Library or hand-rolled authorization server | `@cloudflare/workers-oauth-provider` 1.4.0 inside the Durable Object on a SQLite `OAUTH_KV` adapter, **wrapped** at `/authorize`, consent completion and `/token`; the library internals yugate reads are pinned by contract tests | Keeps reviewed PKCE, CIMD, DCR, `iss` and resource binding; the wrapper adds what 1.4.0 lacks (refresh reuse detection, durable revocation, anonymous-fetch gate) | P3, P6; ADR-0001, ADR-0009 |
+| Q2 | Refresh rotation | Library rotation plus yugate's rule: the just-replaced token is accepted once within 10 minutes; a second or late presentation, or any older token, revokes the grant; grant ends 30 days unused and 90 days after approval | 1.4.0 accepts the predecessor indefinitely and keeps it as predecessor, so a thief can mint tokens forever (P6); RFC 9700 §4.14.2 reuse detection | P6; ADR-0006 |
+| Q3 | Workers Free or Paid | **Owner's money; recommendation now Paid** (owner question O1) | Free's daily request quota is an anonymous lockout lever; CPU cliff | P5; Red team R-M2 |
+| Q4 | Conformance | Exact devDependency `0.2.0-alpha.12`, `npm ci --ignore-scripts`, run from `node_modules/.bin`; adapter, per-check baseline, allowed skips, missing-scenario and stale-entry failures; vendored reference server hash-checked | `latest` has no 2026-07-28; `npx` bypasses the lockfile | P1, P2; ADR-0008 |
+| Q4b | AS coverage | Own tests for every AS behaviour plus the suite's two AS scenarios; they run in every `check-001.sh`, so a library upgrade reruns them | The suite covers no authorization server | P1 |
+| Q5 | Harness protocol facts | Logged per request; recorded in Evidence by the live observation | No fetched doc states any harness's revision | — |
+| Edge | Admission before the object | Worker answers 403/404/405/413 and the bare 401 challenge itself; Rate Limiting binding per client IP on `/register`, `/authorize`, `/setup`, `/cli/login`, `/token`; in-object token buckets in memory, never SQLite writes for rejections | Anonymous floods must not wake the object or write rows | Docs (rate-limit binding); ADR-0010 |
+| Locks | Serialising OAuth writes | Keyed locks: per grant at `/token` (key from the presented code or refresh token), per consent handle at completion; wait at most 5 s, then 503 `temporarily_unavailable`; no global mutex | 1.4.0 fetches CIMD inside the token endpoint's client lookup (P6), so a global lock lets one slow document stall every refresh | P6; ADR-0010 |
+| Authorize | Outbound fetch gate | `/authorize` without an owner browser session only checks syntax and shows passkey sign-in; `parseAuthRequest` (which fetches CIMD) runs only after sign-in. `/token` rejects a code or refresh token whose grant does not exist before the library's client lookup | Anonymous requests must cause no outbound request | P6; ADR-0010 |
+| Consent | Approval binding | Library `beginConsent`/`approveConsent` (cookie-bound, single use); profile and revocation choice made first, then a one-use passkey challenge bound to SHA-256 of (consent handle, profile, client_id, redirect URI, resource, code challenge, revocation list); approval posted with `fetch()` and followed by `location.assign`, so CSP stays `form-action 'self'`; client metadata rendered as escaped text, no remote assets | Stops cross-tab swaps and lookalike-name tricks; no CSP built from client data | P6; ADR-0003 |
+| Grants | Unit of approval and revocation | Every approval is its own grant; `revokeExistingGrants: false` always; grant id read from the code the library returns and cross-checked against a yugate `grantRef` stored in the grant's metadata and props; durable `grant_meta.revoked_at` checked at `/mcp` and `/token`, set before the library's cleanup, cleanup retried by the alarm | 1.4.0 keeps CIMD grants by default and revokes others best-effort after issuing the new code (P6) | P6; ADR-0003 |
+| SSRF | Egress | One chokepoint with two policies. Anonymous (CIMD, PRM, AS metadata): GET only, no credential headers, redirects followed by the guard up to 3, each hop checked, headers rebuilt. Credentialed (MCP calls, token requests): `redirect: 'manual'`, any 3xx is an error, destination must equal the connection's recorded origin or token endpoint. Per hop: `https:`, port 443, normalised hostname, no IP literals or special-use names, A and AAAA by DoH all public (IPv6 only inside `2000::/3` minus special ranges; embedded IPv4 checked), CNAME chain names checked, DoH errors fail closed; streaming byte caps and timeouts by request class | A credential must never reach a host it was not issued for; libraries fetch on their own | P4; ADR-0005 |
+| Store | Durable Objects and tables | One SQLite-backed DO class `Gateway`, one instance `owner`, tables below | Atomic cross-table writes; fits Free duration | P3; ADR-0001 |
+| Crypto | Credentials at rest | One row per (connection, kind); AES-256-GCM with AAD `yugate/cred/v1:<connection id>:<kind>`; the data key wrapped with AES-256-GCM under the KEK with AAD `yugate/dek/v1:<connection id>:<kek id>` | KEK ID in the credential AAD broke rotation and AES-KW takes no AAD; one blob per connection could drop the client secret on refresh | P7; ADR-0004 |
+| CLI | How `yugate` authenticates | Loopback sign-in: CLI binds `127.0.0.1:<port>` first, opens `/cli/login` (port `^[0-9]{4,5}$` in 1024–65535, URL built and asserted `http://127.0.0.1:<port>/callback`), passkey assertion on a page that shows the port, one-time code (60 s, S256, bound to the browser session) redeemed for an admin session (15 min idle, 12 h absolute, `auth_at`); reuse revokes the session; session kept in a 0600 file in a 0700 directory | Admin and harness credentials stay disjoint; a stray local listener cannot mint a session | ADR-0002 |
+| Names | Tool-name prefix | `<label>__<tool>`; exposed names `^[A-Za-z0-9_-]{1,48}$`; too long or colliding → cut + `_` + hex of SHA-256(upstream name), lengthened 6 → 8 → 10 until unique in the connection; the mapping is stored and sticky | A six-hex suffix can collide; reordering must never remap a name | ADR-0007 |
+| Eras | Dual protocol on one URL | `createMcpHandler(factory, { legacy: 'stateless' })`, low-level `Server` per request with `tools/list` and `tools/call`; GET/DELETE → 405; yugate's Host/Origin check | Both eras answered (P2) | P2 |
+| Reconnect | URL elicitation per era | 2026-07-28: `inputRequired({ inputRequests: { reconnect: inputRequired.elicitUrl(...) }, requestState })` when the request's `_meta` declares URL elicitation; 2025-11-25: yugate throws `UrlElicitationRequiredError` when the grant's remembered `initialize` declared it; else a plain error. `requestState` is AES-GCM sealed with grant, connection, tool digest and 10-min expiry | Stateless legacy instances know no `initialize` capabilities (P8) | P8; ADR-0011 |
+| Upstream | Client side | SDK `Client` per (connection, generation) in memory, credential injected per request through yugate's credentialed `fetch`; per-invocation progress tokens; requests built from scratch; upstream input requests → error | Warm calls cost one round trip; progress cannot cross calls | ADR-0012 |
+| Upstream auth | Signing in to upstream servers | Per-connection callback `/connections/callback/<connection id>` (and per-connection CIMD document `/oauth/client/<connection id>.json` when used); flow row bound to connection, generation, issuer, token endpoint, client registration, resource; `state` hashed, PKCE verifier encrypted and deleted on use; `iss` required when advertised, must match when present; started from the CLI by a single-use ticket and a passkey check | A shared callback cannot stop mix-up without `iss`; a hashed verifier cannot be redeemed | ADR-0012 |
+| Profile | Binding a grant to a profile | Chosen only on the consent page; in the grant's encrypted props and in `grant_meta`, both checked on every request; scope always exactly `mcp` | Client-controlled parameters never widen reach | ADR-0003 |
+| Telemetry | Logs | `console.*` replaced at module load by an allowlisted structured logger; library `onError` set to it with codes only; top-level error boundary; `observability.logs.invocation_logs: false` | 1.4.0 writes CIMD failures and errors with `console.warn` (P6); invocation logs carry callback URLs with codes | P6; ADR-0013 |
+| Tokens | Lifetimes | Access token 1 h; grant idle 30 days (`refreshTokenIdleTTL`), absolute 90 days (yugate); consent needs a passkey each time | Revocation is immediate anyway | P3, P6 |
 
-**Storage layout** (DO SQLite, schema version in `meta`): `oauth_kv(k PK, v, exp, meta)` (the
-library's clients, grants, hashed tokens and codes); `grant_meta(grant_id PK, client_id, profile_id,
-client_name, redirect_uri, registration 'cimd'|'dcr', created_at, last_seen_at)`;
+**Storage layout** (DO SQLite, schema version in `meta`):
+`oauth_kv(k PK, v, exp, meta)` (the library's clients, grants, hashed tokens and codes);
+`grant_meta(grant_id PK, grant_ref UNIQUE, client_id, profile_id, client_name, redirect_uri,
+registration 'cimd'|'dcr', created_at, last_seen_at, last_tool_ok_at, rotated_at,
+predecessor_used, revoked_at, revoke_reason, cleanup_done_at)`;
+`retired_refresh(grant_id, token_hash, retired_at, PK both)` (last 8 per grant);
+`client_caps(grant_id PK, protocol_version, url_elicitation, updated_at)`;
 `passkeys(cred_id PK, public_key, counter, transports, backed_up, label, created_at, last_used_at)`;
-`challenges(id PK, purpose, challenge, bound_cookie_hash, expires_at)`; `setup(id=1, consumed_at)`;
-`admin_sessions(token_hash PK, kind 'cli'|'panel', created_at, last_used_at, expires_at)`;
-`cli_logins(code_hash PK, code_challenge, port, state, expires_at, used_at)`;
-`profiles(id PK, name UNIQUE)` with `default` seeded; `profile_connections(profile_id, connection_id, PK both)`;
-`connections(id PK, label UNIQUE, upstream_url, auth_kind 'oauth'|'api_key'|'none', status, upstream_issuer, created_at)`;
-`credentials(connection_id PK, kek_id, wrapped_dek, iv, ciphertext, expires_at, updated_at)`;
-`tool_catalog(connection_id, upstream_name, exposed_name, definition_json, definition_sha256, fetched_at, PK(connection_id, upstream_name), UNIQUE(connection_id, exposed_name))`
-(003 adds `approved_sha256` and policy tables beside it); `upstream_flows(state_hash PK, connection_id,
-verifier, expected_issuer, browser_cookie_hash, expires_at, used_at)`; `rate_limits(key PK, tokens,
-updated_at)`; `settings(key PK, value)` (003's kill switch lives here). An alarm sweeps expired rows.
-Token-endpoint and authorization-completion requests run one at a time through an in-DO mutex.
+`challenges(id PK, purpose, challenge, binding_hash, bound_cookie_hash, expires_at)`;
+`setup(id=1, consumed_at)`; `browser_sessions(token_hash PK, created_at, last_used_at, auth_at,
+expires_at)`; `admin_sessions(token_hash PK, kind 'cli'|'panel', created_at, last_used_at, auth_at,
+expires_at, from_code_hash)`; `cli_logins(code_hash PK, code_challenge, port, state_hash,
+browser_session_hash, expires_at, used_at)`; `profiles(id PK, name UNIQUE)` with `default` seeded;
+`profile_connections(profile_id, connection_id, PK both)`; `connections(id PK, label UNIQUE,
+upstream_url, auth_kind 'oauth'|'api_key'|'none', status, generation, issuer,
+authorization_endpoint, token_endpoint, registration 'pre'|'cimd'|'dcr', oauth_client_id,
+token_auth_method, redirect_uri, resource, api_key_header, trust_ack_at, created_at)`;
+`credentials(connection_id, kind 'access_token'|'refresh_token'|'client_secret'|'api_key',
+generation, kek_id, dek_iv, wrapped_dek, iv, ciphertext, expires_at, updated_at, PK both)`;
+`tool_catalog(connection_id, upstream_name, exposed_name, definition_json, definition_sha256,
+fetched_at, PK(connection_id, upstream_name), UNIQUE(connection_id, exposed_name))` (003 adds
+`approved_sha256` and policy tables); `upstream_flows(state_hash PK, connection_id, generation,
+issuer, token_endpoint, oauth_client_id, redirect_uri, resource, verifier_iv, verifier_ct,
+browser_cookie_hash, expires_at, used_at)`; `tickets(ticket_hash PK, purpose 'signin'|'reconnect',
+connection_id, grant_id, generation, expires_at, used_at)`; `settings(key PK, value)` (003's kill
+switch). Rate buckets, locks, concurrency counters and the DoH cache live in memory only. An alarm
+sweeps expired rows, finishes revocation cleanups, and deletes Dynamic Client Registration clients
+older than 24 hours that no grant references.
 
 ### Steps
 
 Build order. Each step ends in a check that passes or fails. Steps marked ∥ touch disjoint
-directories and can run with the step named beside them. Paths are proposals for the builder.
-Each area exports its own routes and `src/gateway.ts` mounts them, one line per area, so that file
-is the only one parallel builders share.
+directories and can run at the same time. Paths are proposals for the builder. Each area exports
+its own routes and `src/gateway.ts` mounts them, one line per area, so that file is the only one
+parallel builders share. Every check is a case in `scripts/check-001.sh` with its criterion in
+`scripts/check-001/criteria.tsv` (see Criteria coverage).
 
-1. **Skeleton and discovery** (criterion 1). Worker forwarder, `Gateway` DO, migrations, SQLite
-   `oauth_kv` adapter (`get/put/delete/list` with TTL and cursor), `OAuthProvider` mounted with
-   resource `<issuer>/mcp`, scope `mcp` only, CIMD on, DCR on, Host/Origin check, security headers,
-   pinned dependencies with `ignore-scripts`, Vitest with `@cloudflare/vitest-pool-workers`, and a
-   `scripts/check-001.sh` that runs whatever stages exist. Files: `src/worker.ts`, `src/gateway.ts`,
-   `src/db/`, `src/oauth/`, `wrangler.jsonc`, `scripts/`. Check: unit tests for the adapter's KV
-   contract (TTL expiry, prefix list paging); an unauthenticated `POST /mcp` gets 401 with
-   `resource_metadata`; PRM and AS metadata carry `S256` only and
-   `authorization_response_iss_parameter_supported: true`; foreign Host or Origin gets 403;
-   `conformance authorization --scenario authorization-server-metadata-endpoint` passes.
-2. **Egress guard** ∥ 3 ∥ F (criterion 10, SSRF cases). `src/egress/`: replaced global `fetch`, URL
-   rules, DoH client with TTL cache (min(TTL, 300 s)), RFC 6890 ranges for IPv4 and IPv6 with
-   embedded-IPv4 forms, manual redirects, timeout and size caps; the dev allowlist (exact fixture
-   origins and the fixture DoH URL) honoured only when the issuer is a loopback URL, and the
-   gateway answers 500 to everything if the allowlist is set with a non-loopback issuer. Check: a
-   table-driven test of at least 40 URLs and DoH answers (decimal, octal and hex IPv4 forms,
-   `[::ffff:127.0.0.1]`, `64:ff9b::a00:1`, `2002:7f00:1::`, `localhost.`, single-label names, own
-   host, a public host that redirects to 10.0.0.1) where every refused case makes no request to
-   its target; a test that `globalThis.fetch` is the guard after module load; a lint rule that
-   forbids `cloudflare:sockets`.
-3. **Owner passkeys** ∥ 2 ∥ F (criterion 2). `src/passkeys/`, `src/pages/`: setup page that needs
-   `YUGATE_SETUP_SECRET` (timing-safe compare, 5 tries per 15 min) and is gone (410) once a passkey
-   exists, consumed in the same transaction that stores the passkey; sign-in with discoverable
-   credentials, `userVerification: required`, RP ID = issuer host, challenge single use, 5 min,
-   bound to a `__Host-` pre-auth cookie; add-passkey page that needs a sign-in under 5 minutes
-   old; admin sessions table. Pages ship `@simplewebauthn/browser` as a same-origin script under
-   `default-src 'none'` CSP with `frame-ancestors 'none'`. Check: Playwright with a virtual
-   authenticator: setup with the secret works once and then gives 410; a wrong secret is refused
-   and rate limited; sign-in works; `isBogusSignature`, user-verification off, wrong origin and a
-   replayed challenge are each refused.
-F. **Fixtures** ∥ 2 ∥ 3. `test/fixtures/`: `oauthfix` (OAuth AS with two accounts, DCR and a
-   pre-registered client, `iss` in responses, one tool that returns the account name, request
-   recorder), `keyfix` (API key, request recorder, an echo-header error tool, a slow tool that
-   sends progress), `dohfix` (DoH JSON answers from a table), the vendored conformance reference
-   server, three canary secrets generated per run. Check: each fixture's own smoke test, and the
-   recorders' output is machine-readable for the attack suite.
-4. **Harness authorization** ∥ 5, after 1–3 (criteria 3, 4, 10 OAuth cases). `src/oauth/`,
-   `src/consent/`: `/authorize` handler that catches every `parseAuthRequest` error and answers
-   400 without redirecting; sign-in if no session; consent page from `beginConsent` with client
-   name (DCR marked self-declared), client ID, registration method, redirect URI, the profile
-   picker (`default` preselected, nothing taken from request parameters) and a passkey assertion
-   bound to the consent handle; `completeAuthorization` with `scope: ['mcp']`, props
-   `{ profileId }`, then a `grant_meta` row in the same request; CSP `form-action` includes the
-   redirect URI's origin so the post-approval redirect is not blocked. DCR rate limited and
-   unapproved clients purged after 24 h. Check: scripted modern client (CIMD served by a local
-   fixture over the dev allowlist) and legacy client (DCR) each get tokens for their chosen
-   profile; every OAuth case of criterion 10 refused, including code reuse revoking the first
-   tokens, the refresh rules of criterion 3, `scope=mcp profile:personal`, a `resource` change and
-   a framed consent page; `conformance authorization --scenario authorization-code-grant` passes
-   when driven by Playwright.
+1. **Skeleton, edge admission, discovery** (criteria 1, 5, 13). `src/worker.ts`, `src/gateway.ts`,
+   `src/db/`, `src/oauth/provider.ts`, `src/log/`, `wrangler.jsonc`, `scripts/`, `package.json`:
+   Worker edge checks (Host, Origin, path and method allowlist, body caps 1 MB at `/mcp` and
+   16 KB elsewhere, `/mcp` without a bearer of the library's token shape → the 401 challenge built
+   in the Worker), Rate Limiting bindings (skipped when unbound); `Gateway` DO, migrations; the
+   `oauth_kv` adapter on synchronous SQLite (`get` as JSON, `put` with `expiration`,
+   `expirationTtl` and `metadata`, `list` with prefix, limit, cursor and key metadata, `delete`);
+   `OAuthProvider` mounted with resource `<issuer>/mcp`, scope `mcp`, CIMD and DCR on,
+   `global_fetch_strictly_public`; allowlisted logger replacing `console.*`, library `onError`,
+   top-level error boundary, `invocation_logs: false`; exact pins, `npm ci --ignore-scripts`,
+   conformance as a devDependency; Vitest with `@cloudflare/vitest-pool-workers`;
+   `scripts/check-001.sh` running the stages that exist, with `criteria.tsv`. Check: adapter
+   contract tests (absolute and relative expiry, metadata round trip in `list`, paging past 1,000
+   keys); library-contract tests of ADR-0009 (code and token shape `owner:<grantId>:<secret>`,
+   grant key, `refreshTokenId`/`previousRefreshTokenId` as SHA-256 hex, `completeAuthorization`
+   result keys); unauthenticated `POST /mcp` gets 401 with `resource_metadata` and the object's
+   request counter stays 0; foreign Host or Origin gets 403 on `/mcp`, `/token` and `/register`;
+   PRM and AS metadata; `conformance authorization --scenario authorization-server-metadata-endpoint`
+   passes; a thrown error inside the object yields a generic 500 and one allowlisted log line.
+2. **Egress guard** ∥ 3 ∥ F (criterion 10, egress cases). `src/egress/`: global `fetch` replaced
+   at module load (the original kept only for the DoH URL); anonymous and credentialed policies;
+   hostname normalisation (lower case, one trailing dot removed, IDNA by the URL parser), port 443,
+   no userinfo or IP literals, special-use names, own host; DoH client (`redirect: 'error'`,
+   status 0, not truncated, at least one answer, CNAME chain names checked, 3 s timeout,
+   LRU of 512 names, min(TTL, 300 s), no caching of errors or TTL 0); IPv4 RFC 6890 ranges, IPv6
+   allowed only in `2000::/3` minus `2001::/23`, `2001:db8::/32`, `2002::/16`, `3fff::/20`, with
+   embedded IPv4 (mapped, NAT64 `64:ff9b::/96` and `64:ff9b:1::/48`, 6to4, Teredo) checked;
+   streaming byte caps (64 KB metadata and DoH, 64 KB token responses, 2 MB a `tools/list` page,
+   4 MB a tool result, 24 MB buffered across the object); timeouts by class (10 s discovery and
+   token; tool calls 10 s to first byte, 60 s idle, 300 s total); a second resolver backend on
+   `node:dns` behind the same interface; the dev mapping of exact `https://*.test` origins and the
+   fixture DoH URL to loopback ports, honoured only with a loopback issuer (500 to everything
+   otherwise). Check: a table of at least 60 URLs and DoH answers where every refused case makes no
+   request to its target; two-origin redirect cases (a credentialed request to `keyfix.test`
+   answered 307 to `elsewhere.test` → error and zero requests recorded at `elsewhere.test`; an
+   anonymous metadata GET redirected there → followed and the recorded request has no
+   `Authorization` or `Cookie`); a chunked 200 MB body aborted at its cap; a test that
+   `globalThis.fetch` is the guard after module load; a lint rule forbidding `cloudflare:sockets`.
+3. **Owner passkeys and browser sessions** ∥ 2 ∥ F (criterion 2). `src/passkeys/`, `src/pages/`:
+   setup page (secret by POST body only, `no-store`, timing-safe compare, 5 tries per 15 minutes
+   per client IP and 100 an hour overall, in memory); setup completion re-checks in the same
+   transaction that `setup.consumed_at` is empty and no passkey exists, stores the passkey, sets
+   `consumed_at`, deletes pending setup challenges; setup answers 410 once `consumed_at` is set or
+   a passkey exists, and 503 when no passkey exists and the secret is unset; sign-in with
+   discoverable credentials, `userVerification: required`, RP ID = issuer host, single-use 5-min
+   challenges bound to a `__Host-` pre-auth cookie, creating a browser session (`__Host-yg_b`,
+   15 min idle, accepted only by pages); add-passkey needing `auth_at` under 5 minutes; every
+   browser POST requires `Origin` equal to the issuer and `Sec-Fetch-Site: same-origin` when sent;
+   pages ship `@simplewebauthn/browser` same-origin under `default-src 'none'` with
+   `frame-ancestors 'none'`. Check: Playwright with a virtual authenticator: setup works once,
+   then 410; two setup completions racing store exactly one passkey; a wrong secret is limited for
+   that IP and not for another; sign-in works; adding a second passkey works after a fresh sign-in
+   and is refused when stale or without one; bogus signature, user verification off, wrong origin,
+   replayed challenge and a cross-origin POST are each refused.
+F. **Fixtures** ∥ 2 ∥ 3. `test/fixtures/`: `oauthfix`, `keyfix`, `cimdfix`, `elsewhere` (records
+   only), `dohfix`, the vendored conformance reference server with `SOURCE`, canary secrets
+   generated per run, as listed in Needs, each with a control API to hold and release responses.
+   Check: each fixture's own smoke test; recorders' output is machine-readable; `SOURCE` hashes
+   verify.
+4. **Harness authorization: authorize, consent, completion** ∥ 5, after 1–3 (criteria 3, 4, 10
+   authorization cases). `src/oauth/authorize.ts`, `src/consent/`: `/authorize` without a browser
+   session checks syntax only and shows sign-in (no `parseAuthRequest`, so no outbound request);
+   with one, `parseAuthRequest` (errors → 400, never a redirect), `describeConsent`,
+   `beginConsent`; consent page (escaped text, CIMD host or "self-declared" for DCR, exact
+   redirect URI, other active grants of the same client ID with revoke checkboxes, checked by
+   default for DCR and unchecked for CIMD, profile picker with `default` preselected and nothing
+   taken from request parameters); bound challenge; passkey assertion; `approveConsent`;
+   `completeAuthorization` with `revokeExistingGrants: false`, `scope: ['mcp']`, props
+   `{ profileId, grantRef }`, metadata `{ grantRef }`; grant id from the returned code checked
+   against the stored grant's `grantRef`, then one transaction inserts `grant_meta` and sets
+   `revoked_at` on the chosen old grants before the JSON `{ redirectTo }` is sent; per-handle lock;
+   CIMD concurrency budget of 4; DCR per-IP limit and a cap of 100 unapproved clients. Check:
+   modern client (CIMD at `https://cimd.test/modern.json`, verifying local CIMD under `workerd`
+   first) and legacy client (DCR) get tokens for their chosen profiles; anonymous `/authorize`
+   with a slow CIMD URL → zero `cimdfix` requests; cross-tab challenge swap, foreign-origin POST,
+   HTML in `client_name`, CIMD document changed between parse and approval each refused or shown
+   as text; two installations sharing one CIMD client ID hold two grants; a re-approval with the
+   revoke box checked leaves the old grant's access token refused before the new code is
+   redeemable; framed consent blocked; `scope=mcp profile:personal` ignored; redirect URI mismatch
+   400; `conformance authorization --scenario authorization-code-grant` passes when driven by
+   Playwright.
 5. **Admin sessions, CLI, profiles, API-key connections, envelope crypto** ∥ 4, after 1–3
-   (criteria 6, 7). `src/admin/`, `src/crypto/`, `cli/`: loopback CLI login, admin API (bearer
-   admin session; harness tokens refused), `yugate login`, `profile create|list|add|remove`,
-   `connection add <label> <url> [--profile p]… [--api-key-stdin | --no-auth]`, `connection list`
-   (`--no-auth` is for servers that need no credential, such as the conformance reference server); label
-   rules; envelope encryption module. Check: CLI integration tests against the local gateway;
-   an MCP token at the admin API and an admin session at `/mcp` both get 401; label edge cases
-   (`a`, 16 and 17 chars, `-a`, `a--b`, uppercase, existing); a credential ciphertext copied to
-   another connection's row fails to decrypt; no canary in SQLite plaintext after adding `keyfix`.
-6. **Gateway core** after 4–5 (criteria 5, 8, 9). `src/mcp/`: dual-era handler, grant → profile
-   check against `grant_meta` (mismatch or missing row → 401), per-connection catalog cache
-   (upstream `ttlMs` or 60 s) with exposed-name mapping, stable order (label, then upstream
-   order), `tools/call` by catalog lookup in the profile, upstream client cache, progress
-   forwarding, credential redaction (exact value and its base64 form) in results and errors,
-   caps (10 MB per result, 500 tools and 2 MB per connection catalog), `Server-Timing`
-   `total`/`upstream`, metadata-only structured log with an allowlist of fields. Check:
-   end-to-end with `keyfix` in two profiles: exact `tools/list` sets per profile in both eras,
-   out-of-profile call refused with zero fixture requests, echo-header error redacted, progress
-   received; name-mapping unit tests (48 chars, `.`, collisions, determinism); the conformance
-   runs of Signal step 1 pass with the baseline.
-7. **OAuth upstream connections** after 6 (criteria 6, 9). `src/connections/`: discovery through
-   the SDK client's OAuth helpers (PRM, AS metadata) under the egress guard; registration order
-   pre-registered client (`--oauth-client-id`, secret from stdin, encrypted) → yugate's own CIMD
-   document when the upstream supports it and the issuer is HTTPS → DCR → error; browser sign-in
-   started by the CLI: start page sets a `__Host-` cookie, `state` and PKCE stored hashed, callback
-   checks cookie, single use, 10 min, and `iss` against the expected issuer (required when
-   advertised); RFC 8707 `resource` sent upstream; single-flight refresh per connection; failure
-   marks `needs_signin`. Check: Signal step 2 in full (two accounts on one upstream, each profile
-   sees its own account), a callback replayed, one from another browser, and one with a wrong
-   `iss` all refused.
-8. **Reconnect elicitation** after 7 (criterion 11). `InputRequiredResult` URL request for
-   2026-07-28, `-32042` for 2025-11-25 clients that declared URL elicitation, plain error
-   otherwise; reconnect page requires a passkey before starting step 7's flow; retry succeeds.
-   Check: revoke `oauthfix-work` upstream, call from both clients, follow the URL in Playwright,
-   retry returns the account.
-9. **Full signal** after 8. `scripts/check-001.sh` runs fixtures, gateway, CLI setup, Signal steps
-   1–5 in order and stops at the first failure; the secret scan reads every response body, log
-   line, fixture recording and `.wrangler/state` file. Check: `scripts/check-001.sh` exits 0, twice
-   in a row from a clean state.
-10. **Deploy and live observation** after 9, needs the owner (criterion 12). Secrets
-    (`YUGATE_KEK_K1`, `YUGATE_SETUP_SECRET`) via `wrangler secret put`, `secrets.required` in
-    config so a deploy without them fails, custom domain, setup secret handed to the owner, owner
-    registers the passkey, GitHub connection, the four harnesses. Check: the Signal observation
-    passes and its Evidence (protocol revisions, registration, URL elicitation, longest name, CPU
-    p50/p99) is recorded.
+   (criteria 6, 7). `src/admin/`, `src/crypto/`, `cli/`: CLI loopback login as in Choices; admin
+   API (bearer admin session only; harness tokens refused; changing calls need `auth_at` within
+   10 minutes, else 401 `step_up_required`); `yugate login`, `profile create|list|add|remove`,
+   `connection add <label> <url> [--profile p]… [--api-key-stdin | --no-auth] [--yes]` (shows
+   discovered tools and the other connections of the joined profiles and asks to confirm),
+   `connection list`; label rules; envelope module per ADR-0004. Check: CLI integration tests
+   against the local gateway; an MCP token at the admin API and an admin session at `/mcp` both
+   get 401; malformed ports (`80@evil.test`, `0`, `65536`, `abc`), wrong verifier, expired code,
+   reused code (and its session then 401) and stale step-up are refused; the session file is 0600
+   in a 0700 directory and refused if wider; label edge cases (`a`, 16 and 17 chars, `-a`, `a--b`,
+   uppercase, existing); rewrap k1 → k2 leaves ciphertext unchanged and decryptable; a swapped
+   `kek_id` label, a ciphertext copied to another connection and a whole record copied to another
+   connection each fail; a missing KEK fails that connection closed with the key ID named; no
+   canary in SQLite plaintext after adding `keyfix`.
+6. **Token endpoint wrapper, revocation, grant commands** after 4–5 (criteria 3, 10 token cases).
+   `src/oauth/token.ts`, `src/oauth/grants.ts`, `src/admin/grants.ts`, `cli/grant.ts`: `/token`
+   pre-check under the per-grant lock (shape, grant exists, `grant_meta` present, not revoked,
+   under 90 days; refresh reuse rule of Choices Q2 using `retired_refresh`), the library call,
+   post-check (still not revoked; rotation recorded); durable revocation (`revoked_at` first, then
+   the library's `revokeGrant`, alarm retries until no `token:owner:<grantId>:` key and no grant
+   key remain); `yugate grant list [--json]` and `yugate grant revoke <id>`, admin API
+   `GET /admin/grants` and `DELETE /admin/grants/<id>`. Check: the refresh matrix (predecessor
+   once within 10 min accepted; second time revokes; after 10 min revokes; older token revokes; a
+   thief using the predecessor and the harness then using its current token revokes the grant and
+   both lose access; a lost response retried works); absolute lifetime with an injected clock;
+   code reuse revokes the first tokens; `resource` change and another profile refused; revoking
+   one of two installations sharing a CIMD client ID leaves the other working; an injected adapter
+   failure half-way through cleanup still leaves access and refresh refused and the alarm finishes;
+   a grant with 1,001 access tokens revoked with none left; `yugate grant revoke` twice is
+   harmless.
+7. **Gateway core** after 6 (criteria 5, 8, 9, 13). `src/mcp/`: dual-era handler; per request:
+   token → `grant_meta` (revoked, 90 days, `grant_ref` and profile matching props; else 401) →
+   catalog lookup in the profile → credential → authorization point (grant not revoked,
+   connection still in the profile, generation unchanged) immediately before dispatch; calls
+   already dispatched when a connection leaves the profile finish; `client_caps` recorded at each
+   2025-era `initialize`; catalog per connection (upstream `ttlMs` or 60 s; last good catalog
+   served up to 24 h when an upstream fails, else omitted and logged) with sticky exposed names,
+   description prefix, character stripping and 4 KB cap, forwarded fields only `name`, `title`,
+   `description`, `inputSchema`, `outputSchema`, `annotations`; `tools/list` with `cacheScope:
+   "private"`, `ttlMs: 0`; `tools/call` refused when its serialised arguments contain the presented
+   bearer token; per-invocation upstream progress tokens; redaction of every credential of the
+   connection in five forms from results, `structuredContent`, errors, progress and definitions;
+   resource content replaced by a text note; concurrency budgets (32 calls, 4 cold catalog fetches,
+   fan-out of 12 connections); `Server-Timing` on JSON responses only; metadata-only log. Check:
+   end-to-end with `keyfix` in two profiles for all three revisions (exact sets, out-of-profile
+   call refused with zero fixture requests, removal then list and call); a barrier holds a
+   credential refresh while the connection is removed from the profile, then the call is refused
+   with no upstream request; two concurrent slow calls each get only their own progress; canaries
+   in a description, progress message, SSE event, structured content and error are redacted in
+   every encoding; a call carrying the gateway token in an argument is refused with nothing
+   recorded; name-mapping tests (48 chars, `.`, collisions needing 8 hex, reordering keeps names);
+   availability: with 4 hung CIMD fetches and 20 streaming calls the owner's sign-in, an approval
+   and a revoke each answer within 2 s; the conformance runs of Signal step 1 pass with the
+   baseline.
+8. **OAuth upstream connections** after 7 (criteria 6, 9, 10 upstream cases). `src/connections/`:
+   discovery through the SDK client's OAuth helpers with the anonymous policy; registration order
+   pre-registered client (`--oauth-client-id`, secret from stdin, stored as its own credential
+   row) → yugate's per-connection CIMD document when the upstream supports it and the issuer is
+   HTTPS → DCR with the per-connection callback → error; non-secret OAuth metadata stored on
+   `connections`; `yugate connection signin <label>` posts to `/admin/connections/<id>/signin`
+   (admin session) for a single-use 5-min ticket URL, the ticket page shows label and upstream URL
+   and needs a passkey assertion, then sets a `__Host-` flow cookie and redirects upstream;
+   callback per connection checks cookie, `state` (hashed, single use, 10 min), connection and
+   generation, `iss` (required when advertised, equal when present); verifier decrypted and
+   deleted on use; token requests with the credentialed policy to the recorded token endpoint;
+   single-flight refresh per (connection, generation) that refreshes only when the failing token
+   is still current, and writes only if the generation is unchanged (compare-and-set); an upstream
+   `invalid_grant` marks `needs_signin`. Check: Signal step 2's two accounts on one upstream; a
+   callback replayed, from another browser, on the other connection's path, with a wrong `iss`
+   and with no `iss` while advertised are all refused; a flow finished after the object restarts
+   (verifier persisted) succeeds; a refresh held by a barrier until after a re-sign-in is
+   discarded; two concurrent 401s cause one upstream refresh and the fixture's strict single-use
+   refresh token is never presented twice; a token endpoint answering 307 to `elsewhere.test`
+   gets no request there.
+9. **Reconnect elicitation** after 8 (criterion 11). `src/mcp/reconnect.ts`, `src/pages/reconnect`:
+   per ADR-0011; reconnect ticket (single use, 10 min, bound to connection, grant and generation)
+   reusing step 8's sign-in page. Check: the era matrix (2026-07-28 with and without URL
+   elicitation in `_meta`; 2025-11-25 with and without it at `initialize`; 2025-06-18) gives the
+   URL request, -32042 or the plain error with the command; the `personal` client calling an
+   `oauthfix-work` tool gets "unknown tool" and no link; a used ticket, a ticket for another
+   connection and a modified `requestState` are refused; the retry after reconnect returns the
+   account.
+10. **Full signal** after 9. `scripts/check-001.sh` runs fixtures, gateway, CLI setup and Signal
+    steps 1–7 in order and stops at the first failure; the secret scan reads every response body,
+    log line, fixture recording and `.wrangler/state` file. Check: `scripts/check-001.sh` exits 0,
+    twice in a row from a clean state, and the coverage step reports every criterion except 12.
+11. **Deploy and live observation** after 10, needs the owner (criterion 12). First a throwaway
+    probe Worker (`scripts/egress-probe/`, deleted afterwards) records from the deployed network:
+    whether a DoH `fetch` to `https://cloudflare-dns.com/dns-query` works (else yugate switches to
+    the `node:dns` backend), and what an unguarded `fetch` does for hostnames that resolve to
+    loopback, RFC 1918 and link-local addresses (the evidence for owner question O2). Then
+    secrets (`YUGATE_KEK_K1` in `secrets.required`; `YUGATE_SETUP_SECRET` put, not required),
+    custom domain, Rate Limiting namespace IDs, setup secret handed to the owner, owner registers
+    the passkey, `wrangler secret delete YUGATE_SETUP_SECRET`, GitHub connection, the four
+    harnesses. Check: `scripts/check-001.sh --deployed https://<subdomain>` exits 0 and the
+    Signal observation passes, with its Evidence recorded.
+
+### Criteria coverage
+
+Every criterion has a case in `scripts/check-001.sh` (R-M12):
+
+| Criterion | Signal step | Built and first checked in Plan step |
+|---|---|---|
+| 1 discovery | 1 (AS metadata scenario), 3 (401 challenge) | 1 |
+| 2 passkeys, setup, add passkey | 2 (sign-in), 3 (setup and add-passkey cases) | 3 |
+| 3 consent, tokens, refresh, grants | 2, 3 (consent and token cases) | 4, 6 |
+| 4 CIMD and DCR | 2 (modern CIMD, legacy DCR) | 4 |
+| 5 eras, Host/Origin | 1, 2 (three revisions), 3 | 1, 7 |
+| 6 CLI, connections, crypto, refresh | 2 (setup through the CLI, two accounts), 3, 5 (scan) | 5, 8 |
+| 7 profiles | 2 (two profiles, removal and re-add) | 5 |
+| 8 tool list and names | 1, 2 | 7 |
+| 9 calls, redaction, progress | 2 (calls, progress), 3 (redaction), 5 (scan) | 7 |
+| 10 attacks | 3 | 2–9 |
+| 11 reconnect | 2 (reconnect), 3 (link misuse) | 9 |
+| 12 deployed, four harnesses | `--deployed` mode and the observation | 11 |
+| 13 availability | 4 | 1, 7 |
 
 ### Outside check
 
@@ -448,68 +696,148 @@ F. **Fixtures** ∥ 2 ∥ 3. `test/fixtures/`: `oauthfix` (OAuth AS with two acc
   (Signal observation), which also tests the consent page with a hand-pasted code (Antigravity).
 - The secret scan and fixture request recorders: the fixtures, not yugate, report what reached
   them, so "no request made" is observed from outside the gateway.
+- The deployed egress probe (step 11): Cloudflare's network, not yugate's code, shows what an
+  unguarded fetch can reach.
 - Cross-review by another vendor's model (pilot step 7) against this plan's Risks list.
 
 ### Target
 
 Raised beyond what was asked (nothing on speed or revocation was asked):
 
-- Gateway-added latency per warm `tools/call` (Server-Timing `total` minus `upstream`): p95 ≤ 10 ms
-  locally (Signal step 5) and p95 ≤ 15 ms deployed, for a harness near the Durable Object's
-  location. Takes: one DO hop, cached upstream client and catalog, no per-request JSON-schema
-  compilation (low-level `Server`), no KV.
-- CPU per MCP request: p99 ≤ 5 ms deployed, so the Free plan stays possible. Takes: the same,
-  plus catalog cache so `tools/list` is a local read.
-- Revocation: the very next request after a revoke fails (no propagation window), which 003's
-  kill switch inherits instead of its "within one second". Takes: tokens checked in the DO, not KV.
+- Gateway-added latency per warm `tools/call` (Server-Timing `total` minus `upstream`, JSON
+  responses): p95 ≤ 10 ms locally (Signal step 6) and p95 ≤ 15 ms deployed for a client near the
+  Durable Object's location, measured by `check-001.sh --deployed` over 200 calls. Takes: one DO
+  hop, cached upstream client and catalog, no per-request JSON-schema compilation, no KV.
+- CPU per MCP request: p99 ≤ 5 ms deployed (Workers observability), so the Free plan stays
+  possible. Takes: the same, plus catalog cache so `tools/list` is a local read.
+- Revocation: the very next request after a revoke fails (no propagation window), also when the
+  library's cleanup fails; 003's kill switch inherits this. Takes: tokens and `grant_meta` checked
+  in the DO.
+- Owner actions under load: sign-in, approval and revoke each ≤ 2 s while four CIMD fetches hang
+  and twenty calls stream (criterion 13). Takes: keyed locks, budgets, edge admission.
 - Tool names ≤ 48 characters (asked: valid MCP names, ≤ 128).
-- Cold start (first request after the object is evicted): gateway-added ≤ 300 ms, recorded in the
-  live observation.
+- Cold start (first request after the object is evicted): gateway-added ≤ 300 ms, measured by
+  `check-001.sh --deployed` after 15 idle minutes.
 
-### Risks (red team: OAuth and MCP attacker, SSRF attacker, credential thief)
+### Risks (red team: OAuth and MCP attacker, SSRF attacker, credential thief, hostile client)
 
 | # | Attack | Cover | Test |
 |---|---|---|---|
-| R1 | Confused deputy: a DCR client named "Claude Code" with the attacker's redirect URI | Consent shows redirect URI and registration method, DCR names marked self-declared, https or loopback redirect only, passkey on every approval, no remembered consent | Step 4 |
-| R2 | Token passthrough or audience confusion between `/mcp`, the admin API and upstreams | Separate token systems; library audience check; upstream requests built from scratch | Step 5, secret scan |
-| R3 | Profile escalation by naming another profile's tool, or a profile in `scope`/params | Grant bound to profile in props and `grant_meta`; lookup only in the profile's catalog; scope fixed to `mcp` | Steps 4, 6 |
-| R4 | Credential leak through upstream echo, logs or errors | Redaction of exact value and base64 form; log field allowlist; generic errors | Steps 6, 9 |
-| R5 | SSRF via upstream URL, CIMD URL, upstream metadata or a redirect | Egress guard on every hop | Step 2 |
-| R6 | Login CSRF: attacker's upstream account attached to the owner's connection | `state` single use, bound to a `__Host-` cookie, PKCE | Step 7 |
-| R7 | Mix-up between upstream authorization servers | Expected issuer per flow, `iss` checked, per-flow redirect handling | Step 7 |
-| R8 | First-passkey takeover by whoever reaches the URL first | Setup secret, consumed atomically, 410 after, rate limited | Step 3 |
-| R9 | Passkey phishing or replay | WebAuthn origin and RP ID binding, user verification required, single-use challenges | Step 3 |
-| R10 | Stolen refresh token | Rotation, one-predecessor window, hashed storage, immediate revoke, 30-day idle expiry | Step 4 |
-| R11 | DCR or sign-in flooding fills storage or locks the owner out | Per-IP and global rate limits, unapproved clients purged, caps on pending flows | Steps 3, 4 |
+| R1 | Confused deputy: a DCR client named "Claude Code", or a lookalike CIMD document, with the attacker's redirect URI | Consent shows redirect URI, CIMD host or self-declared marker as escaped text; https or loopback redirect only (loopback any port, RFC 8252 §7.3); passkey bound to the exact consent; no remembered consent | Step 4 |
+| R2 | Token passthrough or audience confusion between `/mcp`, the admin API, pages and upstreams | Three separate session kinds (ADR-0002); library audience check; upstream requests built from scratch; gateway token in arguments refused | Steps 5, 7; secret scan |
+| R3 | Profile escalation by naming another profile's tool, or a profile in `scope`/params | Grant bound to profile in props and `grant_meta`; lookup only in the profile's catalog; scope fixed to `mcp`; authorization point before dispatch | Steps 4, 7 |
+| R4 | Credential leak through upstream echo, catalog, progress, logs or errors | Redaction in five forms on every forwarded field; allowlisted logger, library `onError`, error boundary, invocation logs off. Residual: an upstream that disguises its own credential another way | Steps 1, 7; secret scan |
+| R5 | SSRF via upstream URL, CIMD URL, upstream metadata or a redirect | Egress guard on every hop; anonymous fetches only after owner sign-in. Residual: see "Residual SSRF risk" and O2 | Steps 2, 4, 11 |
+| R6 | Login CSRF: attacker's upstream account attached to the owner's connection | `state` hashed, single use, bound to a `__Host-` cookie, PKCE, flow started only after a passkey check | Step 8 |
+| R7 | Mix-up between upstream authorization servers | Per-connection callback path; flow bound to issuer and token endpoint; `iss` required when advertised | Step 8 |
+| R8 | First-passkey takeover, or setup locked out by scanners | Setup secret (256-bit), consumed transactionally, gone forever after; per-IP limit with a global ceiling; secret deleted after use | Steps 3, 11 |
+| R9 | Passkey phishing or replay | Origin and RP ID binding, user verification, single-use challenges bound to purpose and content | Steps 3, 4 |
+| R10 | Stolen refresh token | Rotation, one retry within 10 min, reuse revokes the grant, 30-day idle and 90-day absolute expiry, hashed storage, immediate revoke | Step 6 |
+| R11 | DCR, sign-in or CIMD flooding fills storage, burns quota or locks the owner out | Edge admission, rate limits without storage writes, unapproved-client cap and purge, no anonymous CIMD fetch. Residual on Free: the account's daily request quota (O1) | Steps 1, 4, 7 |
 | R12 | Clickjacking the consent page | `frame-ancestors 'none'`, `X-Frame-Options: DENY` | Step 4 |
-| R13 | DNS rebinding against a local run; Host spoofing | Host and Origin check | Steps 1, 6 |
-| R14 | Upstream response bombs | Size caps, timeouts, catalog caps | Step 6 |
-| R15 | Dev allowlist or fixture resolver left on in production | Honoured only with a loopback issuer; non-loopback issuer with allowlist set → 500 | Step 2 |
-| R16 | KEK theft or Cloudflare account takeover | KEK only in Workers secrets; envelope with AAD; residual: account takeover is total, so the account needs a hardware key (Needs) | Step 5 |
-| R17 | Library bug or supply-chain change (oauth provider, SDK, simplewebauthn) | Exact versions, lockfile, `npm ci --ignore-scripts`, upgrades only with the AS tests and attack suite green | All |
-| R18 | Concurrent refresh or code redemption racing inside the DO | In-DO mutex for token endpoint and completion; single-flight upstream refresh | Step 4 |
-| R19 | Malicious upstream tool descriptions (prompt injection) | Not covered in 001: 003 pins tool definitions; product non-goal for result inspection | — |
+| R13 | DNS rebinding against a local run; Host spoofing | Host and Origin check at the edge | Step 1 |
+| R14 | Upstream response bombs | Streaming byte caps per request and per object, timeouts by class, catalog caps | Steps 2, 7 |
+| R15 | Dev mapping or fixture resolver left on in production | Honoured only with a loopback issuer; non-loopback issuer with it set → 500 | Step 2 |
+| R16 | KEK theft or Cloudflare account takeover | KEK only in Workers secrets; envelope with AAD. Residual: account takeover is total (hardware key in Needs); after a KEK exposure, rotation alone is not enough, upstream credentials must be replaced (ADR-0004) | Step 5 |
+| R17 | Library bug or supply-chain change | Exact versions, lockfile, `npm ci --ignore-scripts`, conformance from the lockfile, vendored server hash-checked, library-contract tests and the whole check on every upgrade | Steps 1, 10 |
+| R18 | Concurrent refresh, redemption, revocation or reconnect racing inside the DO | Keyed locks; durable revocation marker; generation compare-and-set; single-flight refresh with token check; interleavings tested with fixture barriers | Steps 6, 7, 8 |
+| R19 | Malicious upstream tool descriptions steering the harness to other tools in the profile | Partial: label prefix, invisible-character stripping, 4 KB cap, confirmation at `connection add` showing co-members; no upstream input requests forwarded. Residual: text injection itself (product non-goal; 003 pins definitions) | Steps 5, 7 |
+| R20 | A credential follows a redirect to another host | Credentialed policy never follows redirects; destination pinned to the connection's origin or token endpoint | Steps 2, 8 |
+| R21 | Re-approval leaves an old profile's grant alive | Per-approval grants, revoke choice on the consent page, `yugate grant revoke`, durable marker | Steps 4, 6 |
+| R22 | Reconnect link or `requestState` replayed or retargeted | Single-use tickets bound to connection, grant and generation; sealed `requestState` with expiry | Step 9 |
+| R23 | Local process steals the CLI login | Strict port, fixed loopback URL, passkey on the login page showing the port, 60 s single-use code, reuse revokes; session file permissions | Step 5 |
 
 **Residual SSRF risk.** Workers give code no DNS API and no way to connect to a checked IP, so the
 DoH answer and the runtime's own lookup can differ (DNS rebinding between check and connect).
-What is left: a hostname that answers public to DoH and private to the runtime within the cache
-window. Its reach is limited because Worker egress leaves Cloudflare's network, not the owner's
-LAN or a cloud metadata service; whether Workers `fetch` itself refuses private addresses is not
-documented and is not relied on.
+Cloudflare documents no connection-time private-address block (two community questions from
+November and December 2026 have no answer). What is left: a hostname that answers public to DoH
+and private to the runtime within the cache window, reaching whatever Cloudflare's egress can
+reach. Step 11's probe records that reach; owner question O2 decides how criterion 10 states it.
+
+### Red team
+
+Both reports were answered on 2026-12-06. Library claims were checked by reading and running the
+installed `@cloudflare/workers-oauth-provider` 1.4.0 and `@modelcontextprotocol/server` 2.4.0
+(P6, P8).
+
+| ID | Severity | Verdict | Where covered |
+|---|---|---|---|
+| R-G1 | High | Fixed | Choices SSRF; step 2 two-origin cases, step 8 token-endpoint redirect; criterion 10 egress; ADR-0005 |
+| R-G2 | High | Fixed (confirmed by P6: predecessor replayed 3 times, successor then refused, expiry slid) | Choices Q2; step 6 refresh matrix; criterion 3, 10; ADR-0006, ADR-0009 |
+| R-G3 | High | Fixed (confirmed by P6) | Choices Grants; steps 4, 6; criterion 3; ADR-0003 |
+| R-G4 | High | Partly fixed: DoH hardened and fail-closed, deployed probe; the guarantee itself returned to the owner (O2) | Step 2, step 11; Residual SSRF risk; ADR-0005 |
+| R-G5 | High | Fixed | Choices Consent; step 4 checks; criterion 3, 10; ADR-0003 |
+| R-G6 | High | Fixed | Choices Upstream auth; step 8; criterion 10 upstream sign-in; ADR-0012 |
+| R-G7 | High | Fixed | Shape; step 7 (authorization point, progress tokens, private cache scope), step 8 (generation compare-and-set, lost refresh); ADR-0012 |
+| R-G8 | High | Fixed, with the stated limit for disguised echoes | Choices Telemetry; steps 1, 7; criterion 9; Signal step 5; ADR-0013 |
+| R-G9 | High | Fixed | Choices Edge, Locks, Authorize; steps 1, 4, 7; criterion 13; ADR-0010 |
+| R-G10 | Medium | Fixed | Steps 3, 5; criterion 2, 10 owner sign-in; ADR-0002 |
+| R-G11 | Medium | Fixed (P7) | Choices Crypto; step 5; criterion 6; ADR-0004 |
+| R-G12 | Medium | Fixed (confirmed by P8: stateless legacy holds no capabilities) | Choices Reconnect; steps 7, 9; criterion 11; ADR-0011 |
+| R-G13 | Medium | Fixed | Signal steps 1, 2 (2025-06-18 client), `--deployed`; steps 1, 10, 11; Target; ADR-0008 |
+| R-G14 | Medium | Partly fixed: provenance, stripping, confirmation, sticky names; text injection stays a product non-goal | Choices Names; steps 5, 7; criterion 8; R19; ADR-0007 |
+| R-M1 | Critical | Fixed (P7); its `getWithMetadata` aside does not apply | Choices Crypto; step 5; ADR-0004 |
+| R-M2 | Critical | Fixed (confirmed by P6: CIMD fetched inside `parseAuthRequest`); quota exposure returned to the owner (O1) | Choices Edge, Authorize; steps 1, 4; criterion 10, 13; ADR-0010 |
+| R-M3 | High | Fixed | Choices SSRF; step 2; ADR-0005 |
+| R-M4 | High | Fixed, except: rejected that the adapter needs `getWithMetadata` (1.4.0 calls only `get`, `put`, `list`, `delete`, P6) and that `clientRegistrationTTL` would expire approved DCR clients after 24 h (the default is 90 days with renewal; yugate never sets 24 h, the alarm purges only unreferenced clients) | Choices Grants; steps 1, 4, 6; criterion 3; ADR-0003, ADR-0009 |
+| R-M5 | High | Fixed | Choices Upstream auth; step 8; ADR-0012 |
+| R-M6 | High | Fixed (Keychain declined: storing via `security -w <value>` exposes the token in the process list; a 0600 file in a 0700 directory is used instead) | Choices CLI; step 5; criterion 10; ADR-0002 |
+| R-M7 | High | Fixed | Choices Locks, SSRF timeouts; steps 2, 7, 8; ADR-0010 |
+| R-M8 | Medium | Fixed | Step 3, step 11; criterion 2, 12 |
+| R-M9 | Medium | Fixed | Choices Consent; steps 3, 4, 9; ADR-0002 |
+| R-M10 | Medium | Fixed | Steps 1, 7; Signal step 5; ADR-0013 |
+| R-M11 | Medium | Fixed: (1) dev HTTPS mapping for CIMD and fixtures, checked first in step 4; (2) MRTR shape read from the spec and SDK (P8); (3) deployed DoH probe and `node:dns` backend; (4) devDependency, never `npx` | Signal; steps 2, 4, 9, 11; ADR-0005, ADR-0008, ADR-0011 |
+| R-M12 | Medium | Fixed | Criteria coverage; Signal steps 2, 4, 7; step 10 |
+| R-M13 | Low | Fixed | Step 7; criterion 8; R19 |
+
+CIMD multi-device semantics (R-M4 and R-G3 together): each approval is its own grant with its own
+ID, which is the unit of revocation, and a durable marker makes revocation immediate. This keeps
+Gemini's per-installation grants and GPT's exact-ID revocation; they do not conflict. Revoking all
+grants of a CIMD client ID at once was rejected because every installation of Claude Code shares
+one, so approving a laptop would log out a desktop.
+
+### Questions for the owner
+
+- **O1 · Cloudflare plan (money).** Recommend **Workers Paid (USD 5 a month)**, now for an extra
+  reason: on Free, the account's 100,000 Worker requests a day is a hard ceiling that anyone on
+  the internet can spend (Cloudflare then answers Error 1027 to everything, the owner included,
+  until 00:00 UTC), and no edge check helps because the rejected request itself counts. On Paid,
+  the same flood costs money instead of availability; the edge checks keep it out of the Durable
+  Object. If Paid: step 11 also sets a Cloudflare billing notification. If Free: nothing in the
+  steps changes, Risk R11 keeps the quota lockout as accepted residual, and the 10 ms CPU and
+  50-subrequest limits keep a profile under about 12 connections and 300 tools. The Rate Limiting
+  binding page names no plan restriction (2026-12-06); if it turns out unavailable on Free, the
+  Worker skips it and in-object limits remain.
+- **O2 · Private-address guarantee (security).** Criterion 10 promises "no request made" to a host
+  that resolves to a private address. yugate can guarantee that only for the address its own DoH
+  lookup returns; Cloudflare documents no connection-time block. Recommend **A**: keep the
+  check-time guard, reword the case to "whose address, as yugate resolves it, is private …
+  (refused at that hop, no request made to it)", record the rebinding residual in Risks, and use
+  step 11's probe as evidence of what Cloudflare's network actually reaches. Alternative **B**:
+  route every upstream request through a pinned-address transport on `cloudflare:sockets`
+  (`connect()` to the checked IP, then TLS with the hostname verified), which adds an HTTP/1.1 and
+  SSE client of yugate's own to step 2 (about two more builder steps) and removes the lint rule
+  against sockets; its own private-address behaviour is also undocumented. Alternative **C**: keep
+  the criterion as written, knowing it is not proven in production. On A the steps are as
+  written; on B step 2 grows and ADR-0005 changes; on C nothing changes and step 11's gate only
+  records the probe.
 
 ### Fields brought in
 
-- **Distributed systems (consistency).** Workers KV is eventually consistent, so a revoked token
-  could still pass at another location; the library's own docs call its KV replay marker "best
-  effort". Changed the design: library on DO SQLite, mutex, single-flight refresh.
-- **Key management.** Envelope encryption with key IDs and AAD binding instead of one key over
-  all rows. Changed the design (rotation cheap in 003, ciphertext not movable).
-- **Network security (SSRF).** One chokepoint instead of per-call checks, because two libraries
-  fetch on their own and follow redirects. Changed the design.
-- **Performance engineering.** Measured CPU (P5): the SDK client's schema validation dominates a
-  150-tool list (~3 ms of 3.5 ms), so the gateway uses a low-level `Server`, caches catalogs and
-  keeps upstream clients warm. Changed the design and set the Target.
-- **Attacking field: red team (OAuth/MCP attacker).** Found R1–R19; added criterion 10 cases.
+- **Distributed systems (consistency and concurrency).** KV's eventual consistency moved the
+  library to DO SQLite; the red team's interleavings (refresh after reconnect, removal during a
+  refresh, revocation during cleanup) added keyed locks, generation compare-and-set and an
+  authorization point before dispatch. Changed the design.
+- **Key management.** Envelope encryption with key IDs and AAD on immutable identifiers; the data
+  key wrapped with AES-GCM so its KEK ID is authenticated. Changed the design.
+- **Network security (SSRF).** One chokepoint with anonymous and credentialed policies. Changed the
+  design.
+- **Performance and availability engineering.** Measured CPU (P5); admission before the object,
+  budgets and no global lock (criterion 13). Changed the design and set the Target.
+- **Observability and privacy.** The library and the platform log on their own; allowlisted
+  logger and invocation logs off. Changed the design.
+- **Attacking field: red team (OAuth/MCP attacker, two outside reviewers).** Found R1–R23; added
+  criterion 10 cases and criterion 13.
 
 ### Prototypes (throwaway, in `$TMPDIR`, 2026-12-06)
 
@@ -529,10 +857,8 @@ documented and is not relied on.
   `OAUTH_KV` adapter: metadata has `S256` only and `authorization_response_iss_parameter_supported: true`;
   unauthenticated `/mcp` → 401 with `resource_metadata`; DCR works; redirect carries `code,state,iss`;
   wrong verifier → `invalid_grant`; second redemption → `invalid_grant` and the first access token
-  then 401; token in query → 401; refresh: replaced token accepted once before its successor is
-  used, refused after; revoke → the next request 401. An unknown `redirect_uri` made
-  `parseAuthRequest` throw (our handler must answer 400). The library's CIMD fetch uses global
-  `fetch` with default redirect following and relies on `global_fetch_strictly_public`.
+  then 401; token in query → 401; revoke → the next request 401. An unknown `redirect_uri` made
+  `parseAuthRequest` throw (our handler must answer 400). P3 exercised DCR only.
 - **P4** Same Worker: `globalThis.fetch` replaced at module scope intercepted every call and
   refused a blocked host; a DoH `fetch` failed locally (no DNS in the sandbox), so local runs need
   the DoH fixture; loopback was reachable under `workerd` with `global_fetch_strictly_public`.
@@ -542,6 +868,41 @@ documented and is not relied on.
   2 KB 0.03 ms; `verifyAuthenticationResponse` 0.29 ms; SDK client `listTools` + server for 150
   tools 3.50 ms. `@simplewebauthn/server` 14.1.0 registration and assertion verified under
   `workerd`, wrong origin refused.
+- **P6** Installed `@cloudflare/workers-oauth-provider@1.4.0` (`--ignore-scripts`), read
+  `dist/oauth-provider.js`, and ran it in Node 24 with the `cloudflare:workers` import stubbed, an
+  in-memory KV and a mapped `fetch`. Source: `handleRefreshTokenGrant` sets
+  `previousRefreshTokenId = providedTokenHash` on every refresh (l. 3923) and slides `expiresAt`
+  with `refreshTokenIdleTTL` (l. 3909); `completeAuthorization` uses
+  `options.revokeExistingGrants ?? !isCimdClient` (l. 5760), writes the new grant, then revokes old
+  ones inside `Promise.allSettled` with errors swallowed, and returns `{ redirectTo }` only;
+  `parseAuthRequest` calls `lookupClient` first (l. 5681), which fetches a CIMD URL; the token
+  endpoint does one client lookup before the grant read and write (l. 3308) and none after; CIMD
+  ids must be `https:` with a path (l. 1304–1335), fetched with default redirect following, 5 KB
+  and 10 s caps; failures logged by `console.warn` with the client ID (l. 4837) and the default
+  `onError` writes `console.warn`; `withCorsHeaders` reflects any `Origin` on metadata, `/token`,
+  `/register` and the API route without `Allow-Credentials`; `ctx.auth` holds `token`, `audience`,
+  `expiresAt`, `scope`, `userId`, `clientId` (no grant ID); the library calls only `get`, `put`,
+  `list`, `delete` on `OAUTH_KV`; `clientRegistrationTTL` defaults to 90 days with renewal. Run
+  output: `completeAuthorization keys: [ 'redirectTo' ] | code parts: 3 | grant id from code
+  matches stored grant: true | CIMD fetches during /authorize: 3`; `grants after CIMD
+  re-approval: 2 | old work access token still works: 200`; `thief replays of predecessor P: 200
+  200 200 | legit N1 after thief: 400`; `grant expiresAt slid to ~now+30d: 2592000`; `DCR: …
+  after re-approval: 1 | first DCR token now: 401`; `current id == sha256(new RT): true | previous
+  id == sha256(presented RT): true`; `/token preflight ACAO: https://evil.test | ACAC: null`.
+- **P7** WebCrypto in Node 24: credential sealed with AES-GCM under a data key (AAD
+  `yugate/cred/v1:<conn>:api_key`), data key wrapped with AES-GCM under k1 then rewrapped under k2
+  (AAD `yugate/dek/v1:<conn>:<kek id>`): ciphertext unchanged and decrypts; the wrapped key with its
+  KEK-ID label swapped is refused; the ciphertext opened as another connection is refused.
+- **P8** `@modelcontextprotocol/server@2.4.0` types and source: `InputRequiredResult { resultType:
+  'input_required', inputRequests?, requestState? }`, builder `inputRequired()` with
+  `inputRequired.elicitUrl(params without mode and elicitationId)`; `ProtocolErrorCode.UrlElicitationRequired
+  = -32042` and `UrlElicitationRequiredError(elicitations)`; on a 2026-07-28 request a thrown -32042
+  becomes an internal error, on a 2025-era request it is rethrown unchanged; "Per-request instances
+  that never saw an initialize (stateless legacy) hold nothing, so gates refuse there." Spec pages
+  (Firecrawl, 2026-12-06): MRTR server requirements 4–7 (integrity-protect `requestState`, bind
+  principal, expiry and request; only declared input request kinds); 2025-11-25 -32042 with
+  `data.elicitations`; 2026-07-28 URL mode without `elicitationId`; caching `cacheScope`
+  `"public"`/`"private"`, `ttlMs >= 0`.
 
 ## Evidence
 
