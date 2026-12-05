@@ -15,6 +15,7 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/check-001.XXXXXX")"
 LIVE="$WORK/live-passed"
 : >"$LIVE"
 SERVER=""
+STUBS=""
 # Keep wrangler out of the home directory (its dev registry and logs).
 export WRANGLER_SEND_METRICS=false WRANGLER_LOG_PATH="$WORK/wrangler-logs"
 export WRANGLER_REGISTRY_PATH="$WORK/registry" MINIFLARE_REGISTRY_PATH="$WORK/registry"
@@ -25,7 +26,7 @@ stop_gateway() {
   wait "$SERVER" 2>/dev/null || true
   SERVER=""
 }
-trap 'stop_gateway; rm -rf "$WORK"' EXIT
+trap 'stop_gateway; [ -z "$STUBS" ] || kill "$STUBS" 2>/dev/null || true; rm -rf "$WORK"' EXIT
 
 fail() {
   echo "FAIL [$CURRENT] $*" >&2
@@ -42,11 +43,11 @@ expect_status() { # expected, curl args...
   [ "$got" = "$want" ] || fail "$CASE: expected $want, got $got for $*"
 }
 
-start_gateway() {
+start_gateway() { # extra wrangler dev args...
   if req -o /dev/null "$ISSUER/" 2>/dev/null; then fail "port $PORT is already in use"; fi
   rm -rf "$STATE"
   node_modules/.bin/wrangler dev --local --ip 127.0.0.1 --port "$PORT" --persist-to "$STATE" \
-    --var "YUGATE_ISSUER:$ISSUER" --show-interactive-dev-session=false >"$WORK/gateway.log" 2>&1 &
+    --var "YUGATE_ISSUER:$ISSUER" "$@" --show-interactive-dev-session=false >"$WORK/gateway.log" 2>&1 &
   SERVER=$!
   for _ in $(seq 1 60); do
     req -o /dev/null "$ISSUER/.well-known/oauth-authorization-server" 2>/dev/null && return 0
@@ -113,6 +114,41 @@ stage_gateway() {
   stop_gateway
 }
 
+# Plan step 2: the lint rule, and the guard under workerd with the library's own CIMD fetch.
+stage_egress() {
+  CASE=egress-lint-sockets
+  for code in 'import { connect } from "cloudflare:sockets"; connect;' 'await import("cloudflare:sockets");' \
+    'export * from "cloudflare:sockets";'; do
+    if echo "$code" | node_modules/.bin/eslint --stdin --stdin-filename src/egress/probe.ts >"$WORK/lint.log"; then
+      fail "$CASE: lint allows: $code"
+    fi
+    grep -q 'ADR-0005' "$WORK/lint.log" || fail "$CASE: refused for another reason: $code"
+  done
+  passed "$CASE"
+
+  CASE=live-egress
+  node test/egress/live-stubs.mjs "$WORK/ports" "$WORK/stubs.log" &
+  STUBS=$!
+  for _ in $(seq 1 50); do [ -s "$WORK/ports" ] && break; sleep 0.1; done
+  read -r doh cimd elsewhere <"$WORK/ports" || fail "$CASE: stubs did not start"
+  start_gateway --var "YUGATE_DEV_DOH_URL:http://127.0.0.1:$doh/dns-query" --var "YUGATE_DEV_ORIGINS:{\
+\"https://cimd.test\":\"http://127.0.0.1:$cimd\",\"https://elsewhere.test\":\"http://127.0.0.1:$elsewhere\",\
+\"https://private.test\":\"http://127.0.0.1:$elsewhere\"}"
+  # The token endpoint looks the client up first, which fetches its metadata document.
+  for url in https://cimd.test/redirect.json https://cimd.test/to-private.json https://private.test/c.json; do
+    req -o /dev/null -X POST "$ISSUER/token" -d grant_type=authorization_code -d code=x --data-urlencode "client_id=$url" ||
+      fail "$CASE: no answer for $url"
+  done
+  grep -v '"server":"doh"' "$WORK/stubs.log" >"$WORK/arrived" || fail "$CASE: nothing reached the stubs"
+  printf '{"server":"%s","path":"%s","credentials":false}\n' \
+    cimd /redirect.json elsewhere /moved cimd /to-private.json >"$WORK/expected"
+  diff "$WORK/expected" "$WORK/arrived" || fail "$CASE: wrong requests reached the stubs"
+  grep -q '"name":"private.test"' "$WORK/stubs.log" || fail "$CASE: private.test was never looked up"
+  passed "$CASE"
+  stop_gateway
+  kill "$STUBS" && STUBS=""
+}
+
 stage_coverage() {
   node scripts/check-001/coverage.mjs "$WORK/vitest.json" "$LIVE" || fail "coverage"
 }
@@ -129,7 +165,7 @@ PENDING=(
 )
 
 [ $# -eq 0 ] || { echo "FAIL: unknown argument $1 (--deployed is built in Plan step 11)" >&2; exit 2; }
-for CURRENT in install static tests gateway coverage; do
+for CURRENT in install static tests gateway egress coverage; do
   echo "== $CURRENT"
   "stage_$CURRENT"
 done

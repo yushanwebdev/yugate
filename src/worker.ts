@@ -1,7 +1,10 @@
 // Must stay first: silences library console output before any library loads.
 import "./log/console";
+// Second: replaces the global fetch before any library can use it (ADR-0005).
+import "./egress/install";
 
 import { isOwnHostAndOrigin, parseIssuer } from "./admission";
+import { egressConfig } from "./egress/config";
 import type { Env } from "./env";
 import { serverError, withErrorBoundary } from "./log/boundary";
 import { log } from "./log/logger";
@@ -49,6 +52,10 @@ async function admit(request: Request, env: Env, route: Route | undefined): Prom
   const issuer = parseIssuer(env.YUGATE_ISSUER);
   if (!issuer) {
     log("error", { code: "issuer_not_configured", status: 500 });
+    return serverError();
+  }
+  if (!egressConfig(env, issuer)) {
+    log("error", { code: "egress_dev_config", status: 500 });
     return serverError();
   }
   if (!isOwnHostAndOrigin(request, issuer)) return refuse(403);

@@ -988,6 +988,80 @@ and route for `/register` and `/authorize`, 60 for `/token`.
 workflow (not pushed); CIMD under `workerd` (step 4; only the advertisement is checked); signed-in
 requests to `/mcp` (the handler answers 501 until step 7) and `/authorize` (404 until step 4).
 
+### Plan step 2 (2026-12-06): egress guard
+
+**Check first.** With stubs in `src/egress/` (every call throwing `not implemented`), `vitest run
+test/egress` gave `Test Files  5 failed (5)`, `Tests  163 failed | 1 passed (164)`, e.g.
+`expected 'Error: not implemented' to be 'private_address'`, `expected 405 to be 500`; the one pass,
+`egress-size`, only counts the table. `egress-lint-sockets` before the ESLint rule: `FAIL [egress]
+egress-lint-sockets: refused for another reason`. `live-egress` with the `globalThis.fetch =` line
+removed: `FAIL [egress] live-egress: nothing reached the stubs`.
+
+**Run** (`npm run typecheck`, `npm run lint`: exit 0):
+
+```
+$ PORT=8797 scripts/check-001.sh      (exit 0; 8787 was held by another process)
+ ✓ test/egress/table.test.ts (107 tests)
+ ✓ test/egress/policy.test.ts (28 tests)
+ ✓ test/egress/limits.test.ts (10 tests)
+ ✓ test/egress/install.test.ts (11 tests)
+ ✓ test/egress/resolve.test.ts (8 tests)
+ Test Files  10 passed (10)
+      Tests  196 passed (196)
+== egress
+  ok egress-lint-sockets
+  ok live-egress
+== coverage
+64 cases passed, touching criteria 1, 3, 5, 9, 10, 13
+$ python3 scripts/check-docs.py check
+Doc check passed: links, @imports, env vars and task files are fine.
+```
+
+**Criterion 10, egress cases (guard level; the attack suite's end-to-end forms come with the routes
+that fetch).**
+
+- `egress-url`, `egress-doh`: 97 refused URLs and DNS answers, none sending a request to its target
+  (URL refusals also make no lookup). `egress-accept`, `egress-normalise` are the controls.
+- `egress-redirect-credentialed`: `keyfix` answers 301/302/303/307/308 to `elsewhere` → `redirect`
+  error, zero requests at `elsewhere`. `egress-destination`: only the recorded origin or exact token
+  endpoint.
+- `egress-redirect-anonymous`: the same redirects followed; the request at `elsewhere` has only
+  `accept` and `mcp-protocol-version`. Also `egress-anonymous`, `egress-redirect-hops`,
+  `-refused`, `-mode`, `egress-doh-url`.
+- `egress-cap`: chunked 200 MB bodies aborted and cancelled within one 64 KB chunk of each cap;
+  `egress-budget` (24 MB across responses), `egress-timeout`, `egress-doh-client`, `egress-cache`,
+  `egress-node-dns`.
+- `egress-install`: `globalThis.fetch` is the guard after the Worker module loads.
+  `egress-dev-config`, `egress-dev-500`, `egress-dev-map`: the mapping needs a loopback issuer.
+- `egress-lint-sockets`: static import, `import()` and re-export of `cloudflare:sockets` refused.
+- `live-egress` (`wrangler dev --local`, stubs in `test/egress/live-stubs.mjs`): `POST /token` with
+  URL client IDs makes the library fetch their metadata through the guard. Reached the stubs:
+  `cimd /redirect.json`, `elsewhere /moved`, `cimd /to-private.json`, none with credentials;
+  nothing for the redirect to, or the client ID on, a name that resolves to `10.0.0.1`.
+
+**Deviations from the Plan and ADR-0005.**
+
+- The DoH request uses `redirect: 'manual'` and accepts only status 200: `workerd` throws on
+  `'error'` without the `fetch_redirect_error` flag.
+- Every IPv6 form that embeds an IPv4 address (mapped, NAT64, 6to4, Teredo) is refused whatever it
+  embeds, as all lie outside the allowed part of `2000::/3`; the embedded address is never decoded.
+- "10 s to first byte" is measured to the response headers.
+- The global guard sends a GET of the DoH URL itself without a lookup, because `workerd`'s
+  `node:dns` calls the global `fetch`.
+- The 24 MB budget counts a response's bytes until its body ends or is cancelled, not for as long as
+  the caller keeps them.
+
+**Found for step 11.** In `workerd`, `node:dns` is itself a global `fetch` to
+`cloudflare-dns.com/dns-query` (seen by replacing `globalThis.fetch`), so the second backend does not
+help if that fetch fails from a deployed Worker. It also reports no truncation flag.
+
+**Residual (O2 = A).** Addresses are checked as yugate's DoH lookup resolves them; the runtime's own
+lookup can differ (DNS rebinding).
+
+**Not verified.** Anything deployed; real DoH answers (every test uses a stub); `node:dns` answers
+(a fake and a call-shape check only); the credentialed path under real `workerd` networking (no
+route uses it until steps 5, 7, 8).
+
 ## Review
 
 Written by cross-review: findings with evidence, and the verdict.
