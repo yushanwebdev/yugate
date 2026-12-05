@@ -3,6 +3,7 @@
  * Each area exports its own routes; add one line here per area.
  */
 import { adminRoutes } from "./admin/routes";
+import { cliLoginRoutes } from "./cli-login/routes";
 import { mcpRoutes } from "./mcp/routes";
 import { oauthRoutes } from "./oauth/routes";
 import { passkeyRoutes } from "./passkeys/routes";
@@ -24,6 +25,7 @@ export const ROUTES: readonly Route[] = [
   ...oauthRoutes,
   ...passkeyRoutes,
   ...adminRoutes,
+  ...cliLoginRoutes,
 ];
 
 export const findRoute = (pathname: string): Route | undefined => ROUTES.find((r) => r.path === pathname);

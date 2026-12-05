@@ -133,3 +133,11 @@ crypto-record-copied	6
 crypto-client-secret-survives	6
 crypto-kek-closed	6
 redact-forms	10
+cli-port	6,10
+cli-s256	6,10
+cli-page	6,10
+cli-post-origin	6,10
+cli-redeem	6,10
+cli-verifier	6,10
+cli-expired	6,10
+cli-reuse	6,10

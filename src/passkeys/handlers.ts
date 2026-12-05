@@ -45,18 +45,19 @@ const json = (body: unknown, status = 200, headers: HeadersInit = {}) => {
 };
 const refuse = (status: number, error: string, headers: HeadersInit = {}) => json({ error }, status, headers);
 
+/** A browser POST from a yugate page: the issuer's `Origin`, and same-origin when the browser says. */
+export function isOwnPagePost(request: Request, issuer: URL): boolean {
+  const site = request.headers.get("Sec-Fetch-Site");
+  return request.headers.get("Origin") === issuer.origin && (site === null || site === "same-origin");
+}
+
 function handler(handle: (context: Context) => Response | Promise<Response>) {
   return async (request: Request, env: Env): Promise<Response> => {
     const issuer = parseIssuer(env.YUGATE_ISSUER);
     const owner = env.OWNER;
     if (!issuer || !owner) throw new Error("page handler outside the object");
     // Every browser POST must come from a yugate page.
-    if (request.method === "POST") {
-      const site = request.headers.get("Sec-Fetch-Site");
-      if (request.headers.get("Origin") !== issuer.origin || (site !== null && site !== "same-origin")) {
-        return refuse(403, "forbidden_origin");
-      }
-    }
+    if (request.method === "POST" && !isOwnPagePost(request, issuer)) return refuse(403, "forbidden_origin");
     return handle({ request, env, issuer, owner, storage: owner.storage });
   };
 }

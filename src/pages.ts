@@ -1,4 +1,5 @@
 import { adminHandlers } from "./admin/handlers";
+import { cliLoginHandlers } from "./cli-login/handlers";
 import type { Env } from "./env";
 import { passkeyHandlers } from "./passkeys/handlers";
 
@@ -11,6 +12,7 @@ type Handler = (request: Request, env: Env, ctx: ExecutionContext) => Promise<Re
 const handlers: Record<string, Handler> = {
   ...passkeyHandlers,
   ...adminHandlers,
+  ...cliLoginHandlers,
 };
 
 export const pagesHandler = {

@@ -9,7 +9,7 @@ export interface Passkey {
   backedUp: boolean;
 }
 
-export type Purpose = "setup" | "signin" | "add";
+export type Purpose = "setup" | "signin" | "add" | "cli";
 
 /** True for good once setup was consumed or any passkey exists, also after a partial restore. */
 export const setupClosed = (sql: SqlStorage): boolean =>
