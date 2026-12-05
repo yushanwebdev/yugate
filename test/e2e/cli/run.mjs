@@ -118,6 +118,19 @@ async function refused(args, expected, options) {
   return result;
 }
 
+/** The command line at a real (pseudo-)terminal. */
+function terminal(command, steps, env = {}) {
+  return new Promise((resolve) => {
+    const child = spawn("python3", ["-I", "test/e2e/cli/terminal.py", command, JSON.stringify(steps)], {
+      env: { ...process.env, ...env, YUGATE_CONFIG_DIR: config, YUGATE_URL: "" },
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+    let out = "";
+    child.stdout.on("data", (d) => (out += d));
+    child.on("close", (code) => resolve({ code, out }));
+  });
+}
+
 async function until(read, what) {
   for (let i = 0; i < 200; i++) {
     const value = read();
@@ -342,6 +355,21 @@ async function run() {
       assert.match(await ok(["profile", "list"]), /personal\s+keyfix/);
     });
 
+    await check("live-cli-terminal", async () => {
+      const command = "node cli/yugate.mjs connection add typed https://keyfix.test/mcp --api-key-stdin";
+      // The key is typed and not echoed; a no saves nothing.
+      const typed = await terminal(command, [["API key: ", `${key}\r`], ["[y/N] ", "n\r"]]);
+      assert.equal(typed.code, 1, typed.out);
+      assert.match(typed.out, /whoami[\s\S]*Nothing was saved/);
+      assert.ok(!typed.out.includes(key), "the typed key was echoed");
+      // The key is piped, so the answer is asked of the terminal itself.
+      const piped = await terminal(`printf '%s\\n' "$KEY" | ${command}`, [["[y/N] ", "y\r"]], { KEY: key });
+      assert.equal(piped.code, 0, piped.out);
+      assert.match(piped.out, /Added typed to default/);
+      assert.ok(!piped.out.includes(key));
+      await ok(["profile", "remove", "default", "typed"]);
+    });
+
     await check("live-cli-connection-refused", async () => {
       await refused(add("Key_Fix", ["--yes"]), /label/i, { input: `${key}\n` });
       await refused(add("keyfix", ["--yes"]), /already/, { input: `${key}\n` });
@@ -358,7 +386,7 @@ async function run() {
       await refused(add("moved", ["--yes"]), /redirect/i, { input: `${key}\n` });
       await control(keyfix, "DELETE", "/faults");
       assert.deepEqual(await requests(elsewhere), []);
-      assert.equal(count("connections"), 3);
+      assert.equal(count("connections"), 4);
     });
 
     await check("live-cli-no-auth", async () => {

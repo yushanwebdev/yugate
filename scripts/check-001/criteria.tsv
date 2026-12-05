@@ -150,6 +150,7 @@ live-cli-bad-port	10
 live-cli-profiles	7
 live-cli-connection-declined	6
 live-cli-connection-add	6,7
+live-cli-terminal	6
 live-cli-connection-refused	6,10
 live-cli-no-auth	6
 live-cli-step-up	6,10

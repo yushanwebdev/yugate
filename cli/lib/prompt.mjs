@@ -13,9 +13,10 @@ function ask(source, output, prompt, hidden) {
   const reader = createInterface({ input: source, output: echo, terminal: true });
   return new Promise((resolve) => {
     reader.once("line", (line) => {
+      // Before close(), whose handler would otherwise answer first, with nothing.
+      resolve(line);
       reader.close();
       if (hidden) output.write("\n");
-      resolve(line);
     });
     reader.once("close", () => resolve(""));
   });
