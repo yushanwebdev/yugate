@@ -11,6 +11,8 @@ npm ci --ignore-scripts
 ```
 
 - One test file (fast loop): `npx --no-install vitest run test/edge.test.ts`
+- Fixture smoke tests (Node, not vitest): `npm run test:fixtures`; all fixtures running until Ctrl-C:
+  `node scripts/fixtures.mjs --manifest <file>` (interfaces: `test/fixtures/README.md`)
 - Run the app: `npm run dev` → `http://127.0.0.1:8787` (not `localhost`: a foreign `Host` gets 403)
 
 ```sh verify

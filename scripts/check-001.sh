@@ -149,6 +149,32 @@ stage_egress() {
   kill "$STUBS" && STUBS=""
 }
 
+# Plan step F: each fixture's smoke test, the vendored server's SOURCE hashes among them.
+stage_fixtures() {
+  node --test --test-timeout=30000 --test-reporter=spec --test-reporter-destination=stdout \
+    --test-reporter=./test/fixtures/lib/case-reporter.mjs --test-reporter-destination="$WORK/fixtures-passed" \
+    'test/fixtures/smoke/*.smoke.mjs' || fail "fixture smoke tests"
+  cat "$WORK/fixtures-passed" >>"$LIVE"
+
+  # The gateway under workerd reaches the running fixtures through the egress guard's dev mapping.
+  CASE=live-fixtures
+  node scripts/fixtures.mjs --manifest "$WORK/fixtures.json" --record-dir "$WORK/records" &
+  STUBS=$!
+  for _ in $(seq 1 100); do [ -s "$WORK/fixtures.json" ] && break; sleep 0.1; done
+  [ -s "$WORK/fixtures.json" ] || fail "$CASE: fixtures did not start"
+  gateway_var() { node -p "require(process.argv[1]).env.$2" "$1"; }
+  start_gateway --var "YUGATE_DEV_DOH_URL:$(gateway_var "$WORK/fixtures.json" YUGATE_DEV_DOH_URL)" \
+    --var "YUGATE_DEV_ORIGINS:$(gateway_var "$WORK/fixtures.json" YUGATE_DEV_ORIGINS)"
+  # The token endpoint looks the client up first, which fetches its metadata document.
+  req -o /dev/null -X POST "$ISSUER/token" -d grant_type=authorization_code -d code=x \
+    --data-urlencode client_id=https://cimd.test/modern.json || fail "$CASE: no answer"
+  grep -q '"path":"/modern.json"' "$WORK/records/cimdfix.jsonl" || fail "$CASE: cimdfix got no request"
+  grep -q 'name=cimd.test' "$WORK/records/dohfix.jsonl" || fail "$CASE: dohfix was not asked"
+  passed "$CASE"
+  stop_gateway
+  kill "$STUBS" && wait "$STUBS" && STUBS=""
+}
+
 stage_coverage() {
   node scripts/check-001/coverage.mjs "$WORK/vitest.json" "$LIVE" || fail "coverage"
 }
@@ -165,7 +191,7 @@ PENDING=(
 )
 
 [ $# -eq 0 ] || { echo "FAIL: unknown argument $1 (--deployed is built in Plan step 11)" >&2; exit 2; }
-for CURRENT in install static tests gateway egress coverage; do
+for CURRENT in install static tests gateway egress fixtures coverage; do
   echo "== $CURRENT"
   "stage_$CURRENT"
 done
