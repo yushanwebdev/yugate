@@ -8,9 +8,11 @@ CI runs the `sh bootstrap` block, then the `sh verify` block. Only put commands 
 
 ```sh bootstrap
 npm ci --ignore-scripts
+npx --no-install playwright install --with-deps chromium-headless-shell
 ```
 
 - One test file (fast loop): `npx --no-install vitest run test/edge.test.ts`
+- Passkey pages in a real browser: `node test/e2e/passkeys/run.mjs` (headless Chromium, own gateway)
 - Run the app: `npm run dev` → `http://127.0.0.1:8787` (not `localhost`: a foreign `Host` gets 403)
 
 ```sh verify
@@ -55,6 +57,10 @@ Delete a row once the mistake is impossible.
 - The library only warns about a missing `global_fetch_strictly_public` flag, and `console.*` is
   silenced: keep `./log/console` the first import of `src/worker.ts`.
 - `@cloudflare/vitest-pool-workers` is deprecated; tests use its successor `@cloudflare/vitest-plugin`.
+- WebAuthn takes no IP address as an RP ID: to use `/setup` or `/login` locally, run
+  `npm run dev -- --var YUGATE_ISSUER:http://localhost:8787 --var YUGATE_SETUP_SECRET:<random>`.
+- Headless Chromium does not start in a macOS Seatbelt sandbox (`bootstrap_check_in ... Permission
+  denied`): run the browser check and `scripts/check-001.sh` outside it.
 - TypeScript stays on 6.0: `typescript-eslint` 8 does not accept 7.
 - In a sandbox that cannot write `~/Library`, point `WRANGLER_LOG_PATH`, `WRANGLER_REGISTRY_PATH`
   and `MINIFLARE_REGISTRY_PATH` at a temp directory (`scripts/check-001.sh` already does).

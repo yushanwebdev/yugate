@@ -113,6 +113,11 @@ stage_gateway() {
   stop_gateway
 }
 
+# Owner sign-in in headless Chromium; starts and stops its own gateway on a localhost issuer.
+stage_passkeys() {
+  node test/e2e/passkeys/run.mjs "$LIVE" "$WORK" "$PORT" || fail "passkeys"
+}
+
 stage_coverage() {
   node scripts/check-001/coverage.mjs "$WORK/vitest.json" "$LIVE" || fail "coverage"
 }
@@ -129,7 +134,7 @@ PENDING=(
 )
 
 [ $# -eq 0 ] || { echo "FAIL: unknown argument $1 (--deployed is built in Plan step 11)" >&2; exit 2; }
-for CURRENT in install static tests gateway coverage; do
+for CURRENT in install static tests gateway passkeys coverage; do
   echo "== $CURRENT"
   "stage_$CURRENT"
 done
