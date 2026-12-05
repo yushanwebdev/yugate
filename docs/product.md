@@ -56,11 +56,22 @@ The journeys that must keep working. Each should have an end-to-end test; link i
   approving again.
 - A harness can list and call only the tools of its profile's connections; any other call is
   refused before anything is sent upstream.
-- Every tool name starts with its connection's label, so tools never collide, even between two
-  connections of the same upstream server. A connection's label never changes.
+- Every tool name is `<label>__<upstream tool name>`, at most 48 characters from `A-Za-z0-9_-`
+  (longer or clashing names are shortened with a hash), so tools never collide, even between two
+  connections of the same upstream server, and fit harnesses' 64-character limits. A connection's
+  label never changes. A call is resolved by looking its name up in the profile's tool list, never
+  by parsing it (`docs/decisions/ADR-0007-tool-name-format.md`).
 - The owner signs in with a passkey only; yugate registers and checks its own passkeys.
-- Connection credentials are encrypted at rest with a key held as a Workers secret, write-only in
-  the panel, and never sent to a harness or written to a log.
+- Connection credentials are encrypted at rest (envelope encryption: a data key per credential,
+  wrapped by a key-encryption key held as a Workers secret and recorded by key ID), write-only in
+  the panel, and never sent to a harness or written to a log; an upstream that echoes one has it
+  redacted.
+- All state lives in one SQLite-backed Durable Object, and every token is checked there, so a
+  revocation takes effect on the very next request (`docs/decisions/ADR-0001-one-durable-object-oauth-on-sqlite.md`).
+- Harness tokens and admin sessions are separate systems; neither is accepted where the other
+  belongs, and no harness token is ever sent upstream (`docs/decisions/ADR-0002-no-token-passthrough-separate-admin-auth.md`).
+- Every outbound request goes through the egress guard, which refuses private and special-purpose
+  addresses at every hop (`docs/decisions/ADR-0005-egress-guard-ssrf.md`).
 - The activity log keeps call metadata, not argument values, for 90 days.
 
 ## Glossary
@@ -74,9 +85,14 @@ When the code name differs from the domain term, say so here.
 | Harness | An AI agent app that connects to yugate as an MCP client, e.g. Claude Code or Codex | not in code yet (MCP calls it a client) |
 | Upstream server | A remote MCP server yugate can connect to, e.g. GitHub's or Notion's. Not configured by itself; see Connection | not in code yet |
 | Connection | One configured instance of an upstream server, with its own label and credential, e.g. `github-work`. The same upstream server can have several connections | `Connection` (not in code yet) |
-| Connection label | A connection's unique, unchangeable name (lowercase letters, digits, hyphens); every tool name from that connection starts with it | `Connection.label` (not in code yet) |
+| Connection label | A connection's unique, unchangeable name (1 to 16 lowercase letters, digits and single inner hyphens); every tool name from that connection starts with it and `__` | `Connection.label` (not in code yet) |
 | Connection credential | The OAuth tokens or API key yugate holds for one connection | not in code yet |
 | Profile | A named set of connections, e.g. `work` or `personal`. One connection can be in several profiles. A `default` profile always exists | `Profile` (not in code yet) |
-| Grant | The owner's approval of one harness on the consent page, bound to one profile; the harness's tokens belong to it | `Grant` (not in code yet) |
+| Grant | The owner's approval of one harness on the consent page, bound to one profile; the harness's tokens belong to it | `Grant` (not in code yet; the OAuth library's grant plus a `grant_meta` row) |
+| Exposed tool name | The name a harness sees and calls: `<label>__<upstream tool name>`, at most 48 characters | `exposed_name` (not in code yet) |
+| Tool catalog | yugate's cached list of one connection's tools, mapping exposed names to upstream names | `tool_catalog` (not in code yet) |
+| Admin session | The owner's signed-in session for the `yugate` command line (and the panel in 002), separate from any harness token | `admin_sessions` (not in code yet) |
+| Key-encryption key | The secret key (a Workers secret, with a key ID) that wraps each credential's own data key | `KEK`, secret `YUGATE_KEK_<ID>` (not in code yet) |
+| Egress guard | The one place every outbound request from yugate passes, refusing non-HTTPS and private or special-purpose addresses | `egress` (not in code yet) |
 | Tool policy | Allow, ask or deny, set per tool for one profile or for all profiles | not in code yet |
 | Kill switch | One action that refuses every harness at once | not in code yet |
