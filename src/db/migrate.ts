@@ -1,4 +1,5 @@
 import { PASSKEYS_MIGRATION } from "./migrations/002-passkeys";
+import { CONSENT_MIGRATION } from "./migrations/003-consent";
 import { ADMIN_MIGRATION } from "./migrations/004-admin";
 
 /**
@@ -8,6 +9,7 @@ import { ADMIN_MIGRATION } from "./migrations/004-admin";
 const MIGRATIONS: string[] = [
   "CREATE TABLE oauth_kv (k TEXT PRIMARY KEY, v TEXT NOT NULL, exp INTEGER, meta TEXT)",
   PASSKEYS_MIGRATION,
+  CONSENT_MIGRATION,
   ADMIN_MIGRATION,
 ];
 

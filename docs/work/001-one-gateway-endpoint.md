@@ -577,8 +577,8 @@ F. **Fixtures** ∥ 2 ∥ 3. `test/fixtures/`: `oauthfix`, `keyfix`, `cimdfix`, 
    as text; two installations sharing one CIMD client ID hold two grants; a re-approval with the
    revoke box checked leaves the old grant's access token refused before the new code is
    redeemable; framed consent blocked; `scope=mcp profile:personal` ignored; redirect URI mismatch
-   400; `conformance authorization --scenario authorization-code-grant` passes when driven by
-   Playwright.
+   400; the `conformance authorization` suite, run without `--scenario` because the pinned suite
+   cannot run `authorization-code-grant` alone, passes when driven by Playwright.
 5. **Admin sessions, CLI, profiles, API-key connections, envelope crypto** ∥ 4, after 1–3
    (criteria 6, 7). `src/admin/`, `src/crypto/`, `cli/`: CLI loopback login as in Choices; admin
    API (bearer admin session only; harness tokens refused; changing calls need `auth_at` within
@@ -1230,6 +1230,121 @@ After `npm ci --ignore-scripts`: `npm run typecheck`, `npm run lint` exit 0; `np
 `113 cases passed, touching criteria 1, 2, 3, 5, 9, 10, 13`.
 `python3 scripts/check-docs.py check`: `Doc check passed`.
 
+### Plan step 4 (2026-12-06): authorize gate, consent, completion, `grant_meta`
+
+**Check first.** With `src/authorize/concurrency.ts` a stub and no routes, `vitest run
+test/authorize` gave `Tests  15 failed | 1 passed (16)`, e.g. `[authz-anonymous] expected 404 to be
+200`, `[authz-syntax] expected 404 to be 400`, `[authz-register-limit] expected 201 to be 429`,
+`[authz-lock] Error: not implemented`. The pass, `authz-dev-localhost`, confirms what step 2 already
+did: the dev mapping accepts a `localhost` issuer. Added later: `authz-race` (seen to fail without
+the per-consent lock), `live-authz-cimd-budget`'s retry (failed: the refused approval had consumed
+the consent) and `authz-code`, which passed at once because PKCE and code reuse are the library's.
+
+The browser checks were written after the code, so each protection was removed in turn and restored:
+
+| Removed | Failed |
+|---|---|
+| the routes | `authz-anonymous` and 11 more; `live-authz-anonymous`: 404 instead of 200 |
+| session gate before the client lookup | `authz-anonymous`, `live-authz-anonymous` |
+| consent handle, profile and revocation choice in the binding | `authz-binding`; `live-authz-cross-tab`: 200 instead of 400 |
+| POST `Origin` check | `authz-post-origin`; `live-authz-cross-origin`: 200 instead of 403 |
+| library cleanup of revoked grants | `authz-regrant`, `live-authz-reapprove` |
+| HTML escaping | `authz-consent-page`, `live-authz-html` |
+| `scope: ['mcp']` | `authz-approve` |
+| per-consent lock | `authz-race` |
+| DCR admission | `authz-register-limit`, `authz-register-cap` |
+| `frame-ancestors` and `X-Frame-Options` | `live-authz-framed` |
+| CIMD budget (99 instead of 4) | `live-authz-cimd-budget`: 400 instead of 503 |
+| CIMD revoke boxes unticked | `live-authz-two-installs` |
+| `localhost` as loopback in the egress config | `authz-dev-localhost` |
+
+**Runs** (outside the macOS sandbox; Chromium cannot start in it):
+
+```
+$ npm run typecheck      (exit 0)
+$ npm run lint           (exit 0)
+$ npm test
+ Test Files  12 passed (12)
+      Tests  223 passed (223)
+$ npm run test:fixtures
+ℹ tests 24   ℹ pass 24   ℹ fail 0
+$ PORT=8813 scripts/check-001.sh      (exit 0)
+== authorize
+  ok live-authz-anonymous
+  ok live-authz-cimd-local
+  ok live-authz-modern
+  ok live-authz-legacy
+  ok live-authz-html
+  ok live-authz-params
+  ok live-authz-two-installs
+  ok live-authz-reapprove
+  ok live-authz-reapprove-token
+  ok live-authz-cross-tab
+  ok live-authz-cross-origin
+  ok live-authz-changed
+  ok live-authz-framed
+  ok live-authz-redirect-400
+  ok live-authz-cimd-budget
+✓ authorization-server-metadata-endpoint: 2 passed, 0 failed
+✓ authorization-code-grant: 1 passed, 0 failed
+Total: 3 passed, 0 failed
+  ok live-authz-code-grant
+  ok live-authz-no-admin
+148 cases passed, touching criteria 1, 2, 3, 4, 5, 9, 10, 13
+check-001: built stages passed; 8 stages pending, so the 001 signal is not met yet
+$ python3 scripts/check-docs.py check
+Doc check passed: links, @imports, env vars and task files are fine.
+```
+
+**Running gateway** (`npm run dev`, now on `http://localhost:8787`):
+
+```
+"issuer":"http://localhost:8787"
+GET /authorize, well-formed, signed out        200, sign-in button, frame-ancestors 'none', DENY, no-store
+GET /authorize, code_challenge_method=plain    400, no Location
+POST /authorize/approve without Origin         403
+POST /authorize/approve, own Origin, no session 401 {"error":"sign_in_required"}
+GET http://127.0.0.1:8787/... (foreign Host)   403
+```
+
+**Criterion 4 (the authorization half passes locally).** A CIMD client (`cimd.test/modern.json`,
+resolved under `workerd` through the dev mapping) and a DCR client each pass the consent page and get
+tokens for the profile picked (`live-authz-cimd-local`, `-modern`, `-legacy`). Tool use is step 7.
+
+**Criterion 3 (partial).** Done: the consent page's facts, the other approvals with a revoke choice,
+`default` preselected, the bound passkey assertion, 1-hour access token with a refresh token, scope
+`mcp`, `iss`, one grant per approval also for a shared CIMD client ID. Not built here: the refresh
+rule, 90 days, `yugate grant list|revoke` (step 6).
+
+**Criterion 10, authorization cases (pass locally).** Redirect mismatch (`authz-redirect-mismatch`,
+`live-authz-redirect-400`); code without its verifier or redeemed twice (`authz-code`); profile named
+in the request (`authz-consent-page`, `live-authz-params`); no outbound request without a session
+(`authz-anonymous`, `live-authz-anonymous`: zero requests at `cimdfix` and no lookup of it); approval
+for another consent, profile or revocation choice, or from another origin (`authz-binding`,
+`authz-post-origin`, `live-authz-cross-tab`, `-cross-origin`); HTML in client metadata
+(`live-authz-html`); framing (`live-authz-framed`).
+
+**Deviations from the Plan.**
+
+- Code is in `src/authorize/` and `src/pages/consent.ts`, not `src/oauth/authorize.ts` and
+  `src/consent/`. `SCOPE` moved to `src/oauth/scope.ts` to avoid an import cycle.
+- A `consents` table (not in the storage layout) holds what each pending page showed, keyed by the
+  hash of the library's handle, so the challenge can be bound to it.
+- `conformance authorization` runs without `--scenario`: alone, `authorization-code-grant` fails with
+  `Invalid authorization server metadata`, because it reads the metadata scenario's result.
+- Revoked grants are marked, then cleaned up by the library in the same request. The retry by alarm,
+  and the `grant_meta` checks at `/token` and `/mcp`, are steps 6 and 7: until then a grant whose
+  cleanup failed is marked but not refused.
+- Numbers the Plan does not give: 30 registrations per IP an hour in the object. At the cap of 100
+  unapproved clients, those older than 24 hours are deleted on the spot (the alarm is not built).
+- The consent page has no Deny button, and an approval does not move the session's `auth_at`.
+- Until step 5 creates `profiles`, the picker offers `default` (id `default`).
+
+**Not verified.** Anything deployed; a real harness or authenticator; browsers other than headless
+Chromium; the picker against step 5's real `profiles` table (the checks create the table with the
+Plan's two columns); the 5-second lock wait through HTTP (`authz-lock` checks the lock alone); the CI
+workflow (not pushed); `python3 scripts/check-docs.py run` after this change.
+
 ### Plan step 5 (2026-12-06): admin sessions, CLI login, profiles, API-key connections, envelope crypto
 
 **Check first.** Against stubs, before each part was written:
@@ -1353,6 +1468,31 @@ Chromium (the sign-in page sends `no-referrer`; its POSTs still carried `Origin`
 `open`/`xdg-open` starting the browser (tests use `--no-browser`); the command line and
 `terminal.py` on Linux or in CI; a real upstream API-key server; `tool_catalog` and exposed names
 (step 7).
+
+### Merge of Plan steps 4 and 5 (2026-12-06)
+
+Schema order: 001, 002-passkeys, 003-consent (step 4), 004-admin (step 5); local `.wrangler` state
+was deleted first. The consent picker now reads step 5's `profiles` table, so the fallback for a
+missing table (step 4, "Chosen" and "Not verified" above) is gone, and `authz-real-profiles` checks
+that a profile made by the admin area's code is offered and granted.
+
+After `npm ci --ignore-scripts`: `npm run typecheck`, `npm run lint` exit 0; `npm test` gave
+`Test Files  18 passed (18)`, `Tests  253 passed (253)`; `npm run test:fixtures` gave `tests 24`,
+`pass 24`, `fail 0`. `PORT=8821 scripts/check-001.sh` (outside the macOS sandbox, exit 0), with
+every `live-authz-*` and `live-cli-*` case ok:
+
+```
+✓ authorization-server-metadata-endpoint: 2 passed, 0 failed
+✓ authorization-code-grant: 1 passed, 0 failed
+194 cases passed, touching criteria 1, 2, 3, 4, 5, 6, 7, 9, 10, 13
+check-001: built stages passed; 8 stages pending, so the 001 signal is not met yet
+```
+
+`python3 scripts/check-docs.py check`: `Doc check passed`.
+
+**Not verified.** A profile made with `yugate profile create` then picked in the browser (the
+browser stage of step 4 inserts its profiles into the table); `python3 scripts/check-docs.py run`;
+anything deployed, on Linux or in CI.
 
 ## Review
 

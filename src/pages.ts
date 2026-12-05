@@ -1,5 +1,6 @@
 import { adminHandlers } from "./admin/handlers";
 import { cliLoginHandlers } from "./cli-login/handlers";
+import { authorizeHandlers } from "./authorize/handlers";
 import type { Env } from "./env";
 import { passkeyHandlers } from "./passkeys/handlers";
 
@@ -13,6 +14,7 @@ const handlers: Record<string, Handler> = {
   ...passkeyHandlers,
   ...adminHandlers,
   ...cliLoginHandlers,
+  ...authorizeHandlers,
 };
 
 export const pagesHandler = {

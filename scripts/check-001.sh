@@ -9,7 +9,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 PORT="${PORT:-8787}"
-ISSUER="http://127.0.0.1:$PORT"
+ISSUER="http://localhost:$PORT"
 STATE=".wrangler/state/check-001"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/check-001.XXXXXX")"
 LIVE="$WORK/live-passed"
@@ -94,7 +94,7 @@ stage_gateway() {
     expect_status 403 -X POST -H 'Host: evil.test' "$ISSUER$path"
     expect_status 403 -X POST -H 'Origin: https://evil.test' "$ISSUER$path"
   done
-  expect_status 403 -H "Host: localhost:$PORT" "$ISSUER/.well-known/oauth-authorization-server"
+  expect_status 403 -H "Host: 127.0.0.1:$PORT" "$ISSUER/.well-known/oauth-authorization-server"
   passed "$CASE"
 
   CASE=live-edge
@@ -180,6 +180,12 @@ stage_passkeys() {
   node test/e2e/passkeys/run.mjs "$LIVE" "$WORK" "$PORT" || fail "passkeys"
 }
 
+# Plan step 4: consent and approval in headless Chromium against the fixtures, and the conformance
+# authorization-code-grant scenario; starts and stops its own gateway.
+stage_authorize() {
+  node test/e2e/authorize/run.mjs "$LIVE" "$WORK" "$PORT" || fail "authorize"
+}
+
 # Plan step 5: the `yugate` command line; starts the fixtures and its own gateway on a localhost issuer.
 stage_cli() {
   node test/e2e/cli/run.mjs "$LIVE" "$WORK" "$PORT" || fail "cli"
@@ -190,7 +196,7 @@ stage_coverage() {
 }
 
 PENDING=(
-  "Signal 1: conformance server runs, vendored reference server hashes, authorization-code-grant (steps F, 4, 7)"
+  "Signal 1: conformance server runs, vendored reference server hashes (steps F, 7)"
   "Signal 2: end-to-end with three scripted clients (steps 4-9)"
   "Signal 3: attack suite (steps 2-9)"
   "Signal 4: availability (step 7)"
@@ -201,7 +207,7 @@ PENDING=(
 )
 
 [ $# -eq 0 ] || { echo "FAIL: unknown argument $1 (--deployed is built in Plan step 11)" >&2; exit 2; }
-for CURRENT in install static tests gateway egress fixtures passkeys cli coverage; do
+for CURRENT in install static tests gateway egress fixtures passkeys authorize cli coverage; do
   echo "== $CURRENT"
   "stage_$CURRENT"
 done

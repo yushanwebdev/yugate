@@ -1,3 +1,5 @@
+import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
+import type { AuthorizeState } from "./authorize/state";
 import type { Gateway } from "./gateway";
 import type { SetupLimiter } from "./passkeys/limit";
 
@@ -13,7 +15,9 @@ export interface Env {
   /** Key-encryption key `k1` that wraps credential data keys: base64 of 32 bytes (ADR-0004). */
   YUGATE_KEK_K1?: string;
   /** Set by the object for its page handlers; never a binding. */
-  OWNER?: { storage: DurableObjectStorage; setupLimiter: SetupLimiter };
+  OWNER?: { storage: DurableObjectStorage; setupLimiter: SetupLimiter; authorize: AuthorizeState };
+  /** Added by the OAuth library for its default handler. */
+  OAUTH_PROVIDER?: OAuthHelpers;
   /** Rate Limiting bindings; skipped when unbound (ADR-0010). */
   RL_ANON?: RateLimit;
   RL_TOKEN?: RateLimit;

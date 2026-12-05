@@ -13,11 +13,12 @@ npx --no-install playwright install --with-deps chromium-headless-shell
 
 - One test file (fast loop): `npx --no-install vitest run test/edge.test.ts`
 - Passkey pages in a real browser: `node test/e2e/passkeys/run.mjs` (headless Chromium, own gateway)
+- Consent and approval in a real browser against the fixtures: `node test/e2e/authorize/run.mjs`
 - The `yugate` command line: `node cli/yugate.mjs --help`; end to end in a real browser (own gateway
   and fixtures, needs `python3`): `node test/e2e/cli/run.mjs`
 - Fixture smoke tests (Node, not vitest): `npm run test:fixtures`; all fixtures running until Ctrl-C:
   `node scripts/fixtures.mjs --manifest <file>` (interfaces: `test/fixtures/README.md`)
-- Run the app: `npm run dev` → `http://127.0.0.1:8787` (not `localhost`: a foreign `Host` gets 403)
+- Run the app: `npm run dev` → `http://localhost:8787` (not `127.0.0.1`: a foreign `Host` gets 403)
 
 ```sh verify
 npm run typecheck
@@ -63,8 +64,8 @@ Delete a row once the mistake is impossible.
 - The library only warns about a missing `global_fetch_strictly_public` flag, and `console.*` is
   silenced: keep `./log/console` the first import of `src/worker.ts`.
 - `@cloudflare/vitest-pool-workers` is deprecated; tests use its successor `@cloudflare/vitest-plugin`.
-- WebAuthn takes no IP address as an RP ID: to use `/setup` or `/login` locally, run
-  `npm run dev -- --var YUGATE_ISSUER:http://localhost:8787 --var YUGATE_SETUP_SECRET:<random>`.
+- WebAuthn takes no IP address as an RP ID, so local runs use a `localhost` issuer. To register the
+  first passkey locally: `npm run dev -- --var YUGATE_SETUP_SECRET:<random>`.
 - Headless Chromium does not start in a macOS Seatbelt sandbox (`bootstrap_check_in ... Permission
   denied`): run the browser check and `scripts/check-001.sh` outside it.
 - TypeScript stays on 6.0: `typescript-eslint` 8 does not accept 7.

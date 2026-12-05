@@ -4,6 +4,7 @@
  */
 import { adminRoutes } from "./admin/routes";
 import { cliLoginRoutes } from "./cli-login/routes";
+import { authorizeRoutes } from "./authorize/routes";
 import { mcpRoutes } from "./mcp/routes";
 import { oauthRoutes } from "./oauth/routes";
 import { passkeyRoutes } from "./passkeys/routes";
@@ -26,6 +27,7 @@ export const ROUTES: readonly Route[] = [
   ...passkeyRoutes,
   ...adminRoutes,
   ...cliLoginRoutes,
+  ...authorizeRoutes,
 ];
 
 export const findRoute = (pathname: string): Route | undefined => ROUTES.find((r) => r.path === pathname);
