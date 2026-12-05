@@ -13,6 +13,8 @@ npx --no-install playwright install --with-deps chromium-headless-shell
 
 - One test file (fast loop): `npx --no-install vitest run test/edge.test.ts`
 - Passkey pages in a real browser: `node test/e2e/passkeys/run.mjs` (headless Chromium, own gateway)
+- The `yugate` command line: `node cli/yugate.mjs --help`; end to end in a real browser (own gateway
+  and fixtures, needs `python3`): `node test/e2e/cli/run.mjs`
 - Fixture smoke tests (Node, not vitest): `npm run test:fixtures`; all fixtures running until Ctrl-C:
   `node scripts/fixtures.mjs --manifest <file>` (interfaces: `test/fixtures/README.md`)
 - Run the app: `npm run dev` → `http://127.0.0.1:8787` (not `localhost`: a foreign `Host` gets 403)
@@ -30,6 +32,8 @@ scripts/check-001.sh
   object repeats; `src/gateway.ts` is the Durable Object.
 - Each area exports its routes (`src/<area>/routes.ts`, listed in `src/routes.ts`) and its page
   handlers (listed in `src/pages.ts`). A path that is not listed gets 404 at the edge.
+- `cli/` is the `yugate` command line: plain Node with no dependencies, using only the admin API
+  (`src/admin/`) and the sign-in routes (`src/cli-login/`).
 - Every test title starts with `[case-id]`, and the id has a row in `scripts/check-001/criteria.tsv`.
 
 ## Rules
@@ -69,6 +73,8 @@ Delete a row once the mistake is impossible.
 
 - `globalThis.fetch` is the egress guard (`src/egress/`): an anonymous GET only. Anything with a
   credential or a body goes through `credentialedFetch`.
+- The MCP SDK client wraps whatever its custom `fetch` throws: to report an egress refusal, keep the
+  `EgressError` aside (`src/connections/upstream.ts`).
 - `workerd` has no `fetch` `redirect: "error"`, and its `node:dns` calls the global `fetch` against
   `cloudflare-dns.com`, so the `node:dns` resolver is not independent of the DoH one.
 
