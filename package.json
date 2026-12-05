@@ -6,6 +6,9 @@
   "engines": {
     "node": ">=24"
   },
+  "bin": {
+    "yugate": "cli/yugate.mjs"
+  },
   "scripts": {
     "dev": "wrangler dev --local --ip 127.0.0.1 --port 8787 --var YUGATE_ISSUER:http://127.0.0.1:8787",
     "test": "vitest run",

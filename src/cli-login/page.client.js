@@ -6,8 +6,6 @@ async function post(path, body) {
   const response = await fetch(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    // The page's policy is no-referrer, under which a browser may send `Origin: null` on a POST.
-    referrerPolicy: "same-origin",
     body: JSON.stringify(body),
   });
   const result = await response.json().catch(() => ({}));
