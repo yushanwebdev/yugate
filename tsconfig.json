@@ -12,5 +12,7 @@
     "verbatimModuleSyntax": true,
     "skipLibCheck": true
   },
-  "include": ["src", "test", "vitest.config.ts"]
+  "include": ["src", "test", "vitest.config.ts"],
+  // Vendored and never edited (ADR-0008); test/fixtures/conformance-ref/SOURCE pins it.
+  "exclude": ["test/fixtures/conformance-ref"]
 }
