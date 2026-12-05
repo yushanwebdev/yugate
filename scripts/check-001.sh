@@ -1,0 +1,137 @@
+#!/usr/bin/env bash
+# The signal of docs/work/001-one-gateway-endpoint.md. Local only: no Cloudflare account or login.
+#
+# Stages run in order and stop at the first failure. A built stage that cannot run fails; a stage
+# whose Plan step is not built yet is listed as PENDING. To add one: write stage_<name>, move its
+# line from PENDING into the run list at the bottom, and add its cases to check-001/criteria.tsv.
+# Plan step 10 removes PENDING altogether.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+PORT="${PORT:-8787}"
+ISSUER="http://127.0.0.1:$PORT"
+STATE=".wrangler/state/check-001"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/check-001.XXXXXX")"
+LIVE="$WORK/live-passed"
+: >"$LIVE"
+SERVER=""
+# Keep wrangler out of the home directory (its dev registry and logs).
+export WRANGLER_SEND_METRICS=false WRANGLER_LOG_PATH="$WORK/wrangler-logs"
+export WRANGLER_REGISTRY_PATH="$WORK/registry" MINIFLARE_REGISTRY_PATH="$WORK/registry"
+
+stop_gateway() {
+  [ -n "$SERVER" ] || return 0
+  kill "$SERVER" 2>/dev/null || true
+  wait "$SERVER" 2>/dev/null || true
+  SERVER=""
+}
+trap 'stop_gateway; rm -rf "$WORK"' EXIT
+
+fail() {
+  echo "FAIL [$CURRENT] $*" >&2
+  if [ -f "$WORK/gateway.log" ]; then tail -20 "$WORK/gateway.log" >&2; fi
+  exit 1
+}
+passed() { echo "$1" >>"$LIVE"; echo "  ok $1"; }
+req() { curl -sS --noproxy '*' --max-time 10 "$@"; }
+status() { req -o /dev/null -w '%{http_code}' "$@"; }
+expect_status() { # expected, curl args...
+  local want="$1" got
+  shift
+  got="$(status "$@")" || fail "$CASE: no answer from $*"
+  [ "$got" = "$want" ] || fail "$CASE: expected $want, got $got for $*"
+}
+
+start_gateway() {
+  if req -o /dev/null "$ISSUER/" 2>/dev/null; then fail "port $PORT is already in use"; fi
+  rm -rf "$STATE"
+  node_modules/.bin/wrangler dev --local --ip 127.0.0.1 --port "$PORT" --persist-to "$STATE" \
+    --var "YUGATE_ISSUER:$ISSUER" --show-interactive-dev-session=false >"$WORK/gateway.log" 2>&1 &
+  SERVER=$!
+  for _ in $(seq 1 60); do
+    req -o /dev/null "$ISSUER/.well-known/oauth-authorization-server" 2>/dev/null && return 0
+    kill -0 "$SERVER" 2>/dev/null || fail "wrangler dev exited"
+    sleep 0.5
+  done
+  fail "wrangler dev did not answer within 30 s"
+}
+
+stage_install() {
+  [ -x node_modules/.bin/conformance ] || fail "run: npm ci --ignore-scripts"
+}
+
+stage_static() {
+  node_modules/.bin/tsc --noEmit -p tsconfig.json || fail typecheck
+  node_modules/.bin/eslint . || fail lint
+}
+
+stage_tests() {
+  node_modules/.bin/vitest run --silent=passed-only --reporter=default --reporter=json \
+    --outputFile.json="$WORK/vitest.json" || fail "vitest"
+}
+
+stage_gateway() {
+  start_gateway
+
+  CASE=live-401
+  req -D "$WORK/headers" -o /dev/null -X POST "$ISSUER/mcp" || fail "$CASE: no answer"
+  grep -q '^HTTP/1.1 401' "$WORK/headers" || fail "$CASE: not 401"
+  grep -qi "^www-authenticate: Bearer .*resource_metadata=\"$ISSUER/.well-known/oauth-protected-resource/mcp\"" \
+    "$WORK/headers" || fail "$CASE: no resource_metadata"
+  passed "$CASE"
+
+  CASE=live-discovery
+  req -f "$ISSUER/.well-known/oauth-protected-resource/mcp" | grep -q "\"resource\":\"$ISSUER/mcp\"" ||
+    fail "$CASE: protected resource metadata"
+  req -f "$ISSUER/.well-known/oauth-authorization-server" >"$WORK/as.json" || fail "$CASE: AS metadata"
+  grep -q '"code_challenge_methods_supported":\["S256"\]' "$WORK/as.json" || fail "$CASE: S256 only"
+  grep -q '"authorization_response_iss_parameter_supported":true' "$WORK/as.json" || fail "$CASE: iss"
+  passed "$CASE"
+
+  CASE=live-host-origin
+  for path in /mcp /token /register; do
+    expect_status 403 -X POST -H 'Host: evil.test' "$ISSUER$path"
+    expect_status 403 -X POST -H 'Origin: https://evil.test' "$ISSUER$path"
+  done
+  expect_status 403 -H "Host: localhost:$PORT" "$ISSUER/.well-known/oauth-authorization-server"
+  passed "$CASE"
+
+  CASE=live-edge
+  expect_status 404 "$ISSUER/nothing"
+  expect_status 405 "$ISSUER/mcp"
+  head -c 20000 /dev/zero >"$WORK/big"
+  expect_status 413 -X POST --data-binary "@$WORK/big" "$ISSUER/register"
+  expect_status 413 -X POST -H 'Transfer-Encoding: chunked' --data-binary "@$WORK/big" "$ISSUER/token"
+  passed "$CASE"
+
+  CASE=live-as-metadata
+  node_modules/.bin/conformance authorization --url "$ISSUER" \
+    --scenario authorization-server-metadata-endpoint -o "$WORK/conformance" ||
+    fail "$CASE: conformance scenario"
+  passed "$CASE"
+
+  stop_gateway
+}
+
+stage_coverage() {
+  node scripts/check-001/coverage.mjs "$WORK/vitest.json" "$LIVE" || fail "coverage"
+}
+
+PENDING=(
+  "Signal 1: conformance server runs, vendored reference server hashes, authorization-code-grant (steps F, 4, 7)"
+  "Signal 2: end-to-end with three scripted clients (steps 4-9)"
+  "Signal 3: attack suite (steps 2-9)"
+  "Signal 4: availability (step 7)"
+  "Signal 5: secret scan (step 10)"
+  "Signal 6: latency guard (step 10)"
+  "Signal 7: every criterion except 12 has a passing case (step 10)"
+  "--deployed <url> (step 11)"
+)
+
+[ $# -eq 0 ] || { echo "FAIL: unknown argument $1 (--deployed is built in Plan step 11)" >&2; exit 2; }
+for CURRENT in install static tests gateway coverage; do
+  echo "== $CURRENT"
+  "stage_$CURRENT"
+done
+printf 'PENDING %s\n' "${PENDING[@]}"
+echo "check-001: built stages passed; ${#PENDING[@]} stages pending, so the 001 signal is not met yet"
