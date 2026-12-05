@@ -173,32 +173,32 @@ async function grant(
   choice: Choice,
 ): Promise<Response> {
   const grantRef = randomToken();
-  let approved;
-  let completed;
+  let issued;
   try {
-    // Consumes the library's transaction, bound by cookie to the browser that was shown the page.
-    approved = await oauth.approveConsent(request, handle);
-    deleteConsent(storage.sql, handleHash);
-    const authRequest = approved.request;
-    // Looks the client up again: a document that no longer lists the redirect URI is refused.
-    completed = await lookingUp(state, authRequest.clientId, () =>
-      oauth.completeAuthorization({
-        request: authRequest,
+    // The budget is taken first: a refused approval consumes nothing and can be tried again.
+    issued = await lookingUp(state, consent.request.clientId, async () => {
+      // Consumes the library's transaction, bound by cookie to the browser that was shown the page.
+      const approved = await oauth.approveConsent(request, handle);
+      deleteConsent(storage.sql, handleHash);
+      // Looks the client up again: a document that no longer lists the redirect URI is refused.
+      const completed = await oauth.completeAuthorization({
+        request: approved.request,
         userId: OWNER_ID,
         scope: [SCOPE],
         metadata: { grantRef },
         props: { profileId: choice.profileId, grantRef },
         revokeExistingGrants: false,
-      }),
-    );
+      });
+      return { redirectTo: completed.redirectTo, headers: approved.headers };
+    });
   } catch (error) {
     logError(error, { method: "POST", route: "/authorize/approve", status: 400 });
     return refuse(400, "authorization_failed");
   }
-  if (!completed) return busy();
+  if (!issued) return busy();
 
   // The library returns only the redirect: the grant ID is in the code, checked against our mark.
-  const grantId = new URL(completed.redirectTo).searchParams.get("code")?.split(":")[1] ?? "";
+  const grantId = new URL(issued.redirectTo).searchParams.get("code")?.split(":")[1] ?? "";
   const stored = (await new SqliteKV(storage.sql).get(`grant:${OWNER_ID}:${grantId}`, "json")) as {
     metadata?: { grantRef?: unknown };
   } | null;
@@ -218,7 +218,7 @@ async function grant(
     choice.revoke,
   );
   await cleanUpRevoked(storage.sql, oauth, choice.revoke);
-  return json({ redirectTo: completed.redirectTo }, 200, approved.headers);
+  return json({ redirectTo: issued.redirectTo }, 200, issued.headers);
 }
 
 export const authorizeHandlers = {

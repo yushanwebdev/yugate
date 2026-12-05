@@ -2,10 +2,11 @@
 // Client ID Metadata Documents and the browser are checked in test/e2e/authorize/run.mjs.
 import { describe, expect, it, vi } from "vitest";
 import { KeyedLock, Slots } from "../../src/authorize/concurrency";
+import { SqliteKV } from "../../src/db/oauth-kv";
 import { egressConfig } from "../../src/egress/config";
 import { ISSUER } from "../helpers";
 import {
-  REDIRECT, approve, asOwner, authorizePath, challengeFor, mcpStatus, openConsent, redeem, rows, seedProfiles,
+  REDIRECT, VERIFIER, approve, asOwner, authorizePath, challengeFor, mcpStatus, openConsent, redeem, rows, seedProfiles,
 } from "./helpers";
 
 const refusedPage = async (response: Response) => {
@@ -119,6 +120,36 @@ describe("/authorize", () => {
     });
   });
 
+  it("[authz-code] refuses a code without its verifier, and a second redemption revokes the first", async () => {
+    await asOwner(async (owner) => {
+      const client = await owner.register();
+      const { handle } = await openConsent(owner, client);
+      const { redirectTo } = await (await approve(owner, { handle })).json<{ redirectTo: string }>();
+      const code = new URL(redirectTo).searchParams.get("code") as string;
+      const exchange = async (verifier: string) => {
+        const response = await owner.instance.fetch(
+          new Request(`${ISSUER}/token`, {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: new URLSearchParams({
+              grant_type: "authorization_code", code, client_id: client, redirect_uri: REDIRECT,
+              ...(verifier ? { code_verifier: verifier } : {}),
+            }).toString(),
+          }),
+        );
+        return { status: response.status, body: await response.json<{ error?: string; access_token?: string }>() };
+      };
+      for (const wrong of ["", "w".repeat(64)]) {
+        expect((await exchange(wrong)).status).toBe(400);
+      }
+      const first = await exchange(VERIFIER);
+      expect(first.status).toBe(200);
+      expect(await mcpStatus(owner, first.body.access_token ?? "")).toBe(501);
+      expect(await exchange(VERIFIER)).toMatchObject({ status: 400, body: { error: "invalid_grant" } });
+      expect(await mcpStatus(owner, first.body.access_token ?? "")).toBe(401);
+    });
+  });
+
   it("[authz-binding] refuses an assertion made for another consent, profile or revocation choice", async () => {
     await asOwner(async (owner) => {
       seedProfiles(owner, ["work"]);
@@ -194,6 +225,28 @@ describe("/authorize", () => {
       const answers = await Promise.all([approve(owner, { handle }, challenge), approve(owner, { handle }, challenge)]);
       expect(answers.map((r) => r.status).sort()).toEqual([200, 400]);
       expect((await owner.post("/authorize/challenge", { handle, profile: "default", revoke: [] })).status).toBe(400);
+      expect(rows(owner, "SELECT * FROM grant_meta")).toHaveLength(1);
+    });
+  });
+
+  it("[authz-race] issues one grant when a second challenge is approved while the first completes", async () => {
+    await asOwner(async (owner) => {
+      const { handle } = await openConsent(owner, await owner.register());
+      const original = Reflect.get(SqliteKV.prototype, "get") as SqliteKV["get"];
+      let second: Promise<Response> | undefined;
+      // The library reads, then deletes, its consent transaction: start the other approval between.
+      const spy = vi.spyOn(SqliteKV.prototype, "get").mockImplementation(async function (this: SqliteKV, key, options) {
+        const found = await original.call(this, key, options);
+        if (key.startsWith("transaction:") && !second) {
+          second = approve(owner, { handle });
+          await new Promise((resolve) => setTimeout(resolve, 200));
+        }
+        return found;
+      });
+      const first = await approve(owner, { handle });
+      const answers = [first.status, (await (second as Promise<Response>)).status];
+      spy.mockRestore();
+      expect(answers).toEqual([200, 400]);
       expect(rows(owner, "SELECT * FROM grant_meta")).toHaveLength(1);
     });
   });
