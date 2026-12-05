@@ -395,6 +395,7 @@ Written by pilot: each question put to the user, the answer, and the date.
 - 2026-12-06 · Gate · GitHub repo → **new public repo** under yushanwebdev (`yugate`), via the `github-me` SSH alias. Created at release (stage 5).
 - 2026-12-06 · Pilot · Step 1 builder questions: rate limits 20/min per IP and route for `/register` and `/authorize`, 60/min for `/token` — **kept**; Rate Limiting namespace ids confirmed at deploy (step 11). AGENTS.md rules as the builder wrote them — **kept**.
 - 2026-12-06 · Pilot · Step 2 builder questions: the `node:dns` backup resolver is not independent of DoH in workerd → **kept for now; step 11 treats a failed deployed DoH probe as a blocker needing a new decision**, not an automatic switch. Public IPv4 embedded in mapped/NAT64/6to4/Teredo IPv6 → **refused** (stricter reading of "embedded IPv4 checked"). ADR-0005's `redirect: 'error'` → `'manual'` + 200-only (workerd rejects `'error'` without a flag): **ADR wording change pending human review** (AGENTS.md rule), raised at the next gate.
+- 2026-12-06 · Pilot · Step 3 builder questions: `npm run dev` moves to a `localhost` issuer (passkeys reject an IP RP ID) → **yes, done in step 4/5** with the AGENTS.md "Run the app" line. Browser sessions get a **12-hour absolute lifetime** (matches admin sessions; strengthens, so no owner gate). In-object rate limit on `/login/options` → **yes, with step 7's in-memory buckets**.
 
 ## Plan
 
