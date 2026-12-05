@@ -1,5 +1,5 @@
 ---
-status: open # open | building | shipped | dropped
+status: building # open | building | shipped | dropped
 created: 2026-12-06
 shipped: # YYYY-MM-DD, set by release
 ---
@@ -119,7 +119,7 @@ Pass: all target harnesses do. Fail: any one does not.
 
 ## Acceptance criteria
 
-- [ ] 1. A harness given only the gateway URL can find out how to sign in: an unauthenticated
+- [x] 1. A harness given only the gateway URL can find out how to sign in: an unauthenticated
       request gets HTTP 401 with a `WWW-Authenticate` header naming the Protected Resource
       Metadata document (RFC 9728), and that document names an authorization server whose
       metadata (RFC 8414) advertises PKCE `S256` and `authorization_response_iss_parameter_supported`.
@@ -907,6 +907,90 @@ one, so approving a laptop would log out a desktop.
 ## Evidence
 
 Written by build: the commands run and their output, per acceptance criterion, and what was not verified.
+
+### Plan step 1 (2026-12-06): skeleton, edge admission, discovery, logger, KV adapter, library contract
+
+**Check first.** With stubs in place (`worker.fetch` answering 501, the adapter throwing, the logger
+empty), `vitest run` gave `Tests  29 failed | 1 passed (30)`. Examples:
+`[edge-401] expected 501 to be 401`, `[discovery-prm] expected 501 to be 200`,
+`[kv-get] Error: not implemented`, `[lib-shape] Error: not implemented`,
+`[log-boundary-object] no such table: oauth_kv`. The one early pass, `[log-invocation-off]`, reads
+`wrangler.jsonc`, which was written first. It and two checks added after the code
+(`[edge-object-host-origin]`, `[edge-challenge-parity]`) were then seen to fail by breaking what they
+check: `expected true to be false`, `expected [ 400, 404 ] to deeply equal [ 403, 403 ]`, and a
+challenge without `scope="mcp"`.
+
+**`scripts/check-001.sh`** (exit 0, run by `python3 scripts/check-docs.py run` after
+`npm ci --ignore-scripts`):
+
+```
+== install
+== static
+== tests
+ ✓ test/discovery.test.ts (2 tests)
+ ✓ test/logger.test.ts (6 tests)
+ ✓ test/library-contract.test.ts (5 tests)
+ ✓ test/oauth-kv.test.ts (5 tests)
+ ✓ test/edge.test.ts (14 tests)
+ Test Files  5 passed (5)
+      Tests  32 passed (32)
+== gateway
+  ok live-401
+  ok live-discovery
+  ok live-host-origin
+  ok live-edge
+Running client scenario for authorization server 'authorization-server-metadata-endpoint' against server: http://127.0.0.1:8787
+[authorization-server-metadata     ] SUCCESS Valid authorization server metadata response
+[authorization-server-metadata-cimd] SUCCESS Authorization server metadata includes client_id_metadata_document_supported=true
+Passed: 2/2, 0 failed, 0 warnings
+  ok live-as-metadata
+== coverage
+37 cases passed, touching criteria 1, 3, 5, 9, 10, 13
+PENDING Signal 1 ... Signal 7, --deployed (8 lines)
+check-001: built stages passed; 8 stages pending, so the 001 signal is not met yet
+```
+
+**Criterion 1 (passes).** `npm run dev`, then:
+
+```
+$ curl -si -X POST http://127.0.0.1:8787/mcp
+HTTP/1.1 401 Unauthorized
+Cache-Control: no-store
+WWW-Authenticate: Bearer realm="OAuth", resource_metadata="http://127.0.0.1:8787/.well-known/oauth-protected-resource/mcp", scope="mcp"
+$ curl http://127.0.0.1:8787/.well-known/oauth-protected-resource/mcp
+{"resource":"http://127.0.0.1:8787/mcp","authorization_servers":["http://127.0.0.1:8787"],"scopes_supported":["mcp"],"bearer_methods_supported":["header"]}
+$ curl http://127.0.0.1:8787/.well-known/oauth-authorization-server   (excerpt)
+"issuer":"http://127.0.0.1:8787" ... "code_challenge_methods_supported":["S256"],"authorization_response_iss_parameter_supported":true,"client_id_metadata_document_supported":true
+```
+
+Cases: `edge-401`, `edge-challenge-parity`, `discovery-prm`, `discovery-as`, `live-401`,
+`live-discovery`, `live-as-metadata`.
+
+**Criterion 5 (partial: Host and Origin only; the protocol eras are step 7).** `edge-host-origin`
+(six foreign `Host`/`Origin` forms on all six routes of step 1), `edge-host-origin-e2e`,
+`edge-object-host-origin`, `edge-own-origin`, `edge-issuer-config`, and `live-host-origin` under
+`wrangler dev --local` (403 for a foreign `Host` and `Origin` on `/mcp`, `/token`, `/register`, and
+for `Host: localhost:8787`). Routes added by later steps need their own rows.
+
+**Criterion 13 (partial: edge refusals and the edge rate limit; the 2-second availability case is
+step 7).** `edge-401` (object request counter 0), `edge-bearer`, `edge-allowlist`, `edge-body-cap`
+(none reach the object), `edge-rate-limit`, `edge-rate-limit-bound` (429 with `Retry-After: 60`
+from the configured binding), `live-edge`. The in-memory buckets inside the object are not built.
+
+**Supporting criteria 3, 9, 10 (partial).** `kv-*` (absolute and relative expiry, metadata in
+`list`, paging 2,345 keys), `lib-*` (ADR-0009: `owner:<grantId>:<secret>`, `grant:owner:<grantId>`,
+refresh token IDs as SHA-256 hex, `completeAuthorization` returns only `redirectTo`, only
+get/put/list/delete), `log-*` (allowlist, `console.*`, `onError` code only, generic 500 with one
+line from the object and the Worker, invocation logs off), `edge-library-401`.
+
+**Deviations from the Plan.** Tests use `@cloudflare/vitest-plugin` 1.10.3 with Vitest 5.1.2:
+`@cloudflare/vitest-pool-workers` is deprecated under that new name. TypeScript is 6.0.3 because
+`typescript-eslint` 8.74.0 does not accept 7. Rate limits (not given by the Plan): 20 per 60 s per IP
+and route for `/register` and `/authorize`, 60 for `/token`.
+
+**Not verified.** Anything deployed; the real Rate Limiting binding (only Miniflare's); the CI
+workflow (not pushed); CIMD under `workerd` (step 4; only the advertisement is checked); signed-in
+requests to `/mcp` (the handler answers 501 until step 7) and `/authorize` (404 until step 4).
 
 ## Review
 
