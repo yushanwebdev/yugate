@@ -57,3 +57,7 @@ egress-timeout	13
 egress-doh-client	10
 egress-cache	10
 egress-node-dns	10
+egress-install	10
+egress-dev-config	10
+egress-dev-500	10
+egress-dev-map	10
