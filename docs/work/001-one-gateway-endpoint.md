@@ -225,8 +225,10 @@ Pass: all target harnesses do. Fail: any one does not.
         sign-in or reconnect link used twice or for another connection, or a modified
         `requestState` (refused).
       - Egress: a Client ID Metadata Document, upstream server or upstream metadata URL whose host
-        is an IP literal or resolves to a private, loopback, link-local or other special-purpose
-        address, or that redirects to one (refused at that hop, no request made to it); an
+        is an IP literal or whose address, as yugate's own DoH lookup resolves it, is private,
+        loopback, link-local or other special-purpose, or that redirects to one (refused at that
+        hop, no request made to it; DNS rebinding between that lookup and Cloudflare's connection
+        is a recorded residual risk); an
         upstream server URL that is not HTTPS or not on port 443 (refused); an address lookup that
         fails, is truncated or returns nothing (refused); a redirect in answer to a request that
         carries a credential (not followed: no request reaches the redirect target); a credential-free
@@ -290,11 +292,11 @@ Pass: all target harnesses do. Fail: any one does not.
 - A Cloudflare account with Workers and Durable Objects, for deploy and the live observation only
   (the check script runs without it): **missing**, owner: user. Protect it with a hardware key or
   passkey: whoever controls the account controls yugate's secrets and code.
-- Which Cloudflare plan, Workers Free or Workers Paid (USD 5 a month): **missing**, owner: user.
-  Recommendation (revised after the red team): Paid; see the owner questions in the Plan. Needed
-  only at deploy.
-- The owner's answer on egress to private addresses (Plan, owner question O2): **missing**, owner:
-  user. Changes only criterion 10's wording and step 11's gate, not the build of steps 1 to 10.
+- Which Cloudflare plan, Workers Free or Workers Paid (USD 5 a month): **present: Workers Free
+  (owner decision 2026-12-06)**, owner: user. Needed only at deploy.
+- The owner's answer on egress to private addresses (Decisions, O2): **present: option A
+  (owner decision 2026-12-06)**, owner: user. Changes only criterion 10's wording and step 11's
+  gate, not the build of steps 1 to 10.
 - The subdomain of the owner's Cloudflare domain that will serve yugate, e.g. `gate.<owner-domain>`:
   **missing**, owner: user; needed only at deploy, not for build or tests.
 - A passkey authenticator (Touch ID or a security key) for the owner: **present** (macOS), owner: user.
@@ -434,7 +436,7 @@ one object with strongly consistent SQLite; `agents` (`McpAgent`, deprecated) is
 |---|---|---|---|---|
 | Q1 | Library or hand-rolled authorization server | `@cloudflare/workers-oauth-provider` 1.4.0 inside the Durable Object on a SQLite `OAUTH_KV` adapter, **wrapped** at `/authorize`, consent completion and `/token`; the library internals yugate reads are pinned by contract tests | Keeps reviewed PKCE, CIMD, DCR, `iss` and resource binding; the wrapper adds what 1.4.0 lacks (refresh reuse detection, durable revocation, anonymous-fetch gate) | P3, P6; ADR-0001, ADR-0009 |
 | Q2 | Refresh rotation | Library rotation plus yugate's rule: the just-replaced token is accepted once within 10 minutes; a second or late presentation, or any older token, revokes the grant; grant ends 30 days unused and 90 days after approval | 1.4.0 accepts the predecessor indefinitely and keeps it as predecessor, so a thief can mint tokens forever (P6); RFC 9700 §4.14.2 reuse detection | P6; ADR-0006 |
-| Q3 | Workers Free or Paid | **Owner's money; recommendation now Paid** (owner question O1) | Free's daily request quota is an anonymous lockout lever; CPU cliff | P5; Red team R-M2 |
+| Q3 | Workers Free or Paid | **Workers Free** (owner decision 2026-12-06, O1) | Free's daily request quota is an anonymous lockout lever; CPU cliff | P5; Red team R-M2 |
 | Q4 | Conformance | Exact devDependency `0.2.0-alpha.12`, `npm ci --ignore-scripts`, run from `node_modules/.bin`; adapter, per-check baseline, allowed skips, missing-scenario and stale-entry failures; vendored reference server hash-checked | `latest` has no 2026-07-28; `npx` bypasses the lockfile | P1, P2; ADR-0008 |
 | Q4b | AS coverage | Own tests for every AS behaviour plus the suite's two AS scenarios; they run in every `check-001.sh`, so a library upgrade reruns them | The suite covers no authorization server | P1 |
 | Q5 | Harness protocol facts | Logged per request; recorded in Evidence by the live observation | No fetched doc states any harness's revision | — |
@@ -665,7 +667,7 @@ F. **Fixtures** ∥ 2 ∥ 3. `test/fixtures/`: `oauthfix`, `keyfix`, `cimdfix`, 
     probe Worker (`scripts/egress-probe/`, deleted afterwards) records from the deployed network:
     whether a DoH `fetch` to `https://cloudflare-dns.com/dns-query` works (else yugate switches to
     the `node:dns` backend), and what an unguarded `fetch` does for hostnames that resolve to
-    loopback, RFC 1918 and link-local addresses (the evidence for owner question O2). Then
+    loopback, RFC 1918 and link-local addresses (the evidence for the O2 decision, option A). Then
     secrets (`YUGATE_KEK_K1` in `secrets.required`; `YUGATE_SETUP_SECRET` put, not required),
     custom domain, Rate Limiting namespace IDs, setup secret handed to the owner, owner registers
     the passkey, `wrangler secret delete YUGATE_SETUP_SECRET`, GitHub connection, the four
@@ -731,13 +733,13 @@ Raised beyond what was asked (nothing on speed or revocation was asked):
 | R2 | Token passthrough or audience confusion between `/mcp`, the admin API, pages and upstreams | Three separate session kinds (ADR-0002); library audience check; upstream requests built from scratch; gateway token in arguments refused | Steps 5, 7; secret scan |
 | R3 | Profile escalation by naming another profile's tool, or a profile in `scope`/params | Grant bound to profile in props and `grant_meta`; lookup only in the profile's catalog; scope fixed to `mcp`; authorization point before dispatch | Steps 4, 7 |
 | R4 | Credential leak through upstream echo, catalog, progress, logs or errors | Redaction in five forms on every forwarded field; allowlisted logger, library `onError`, error boundary, invocation logs off. Residual: an upstream that disguises its own credential another way | Steps 1, 7; secret scan |
-| R5 | SSRF via upstream URL, CIMD URL, upstream metadata or a redirect | Egress guard on every hop; anonymous fetches only after owner sign-in. Residual: see "Residual SSRF risk" and O2 | Steps 2, 4, 11 |
+| R5 | SSRF via upstream URL, CIMD URL, upstream metadata or a redirect | Egress guard on every hop; anonymous fetches only after owner sign-in. Residual: see "Residual SSRF risk" (O2, decided as option A) | Steps 2, 4, 11 |
 | R6 | Login CSRF: attacker's upstream account attached to the owner's connection | `state` hashed, single use, bound to a `__Host-` cookie, PKCE, flow started only after a passkey check | Step 8 |
 | R7 | Mix-up between upstream authorization servers | Per-connection callback path; flow bound to issuer and token endpoint; `iss` required when advertised | Step 8 |
 | R8 | First-passkey takeover, or setup locked out by scanners | Setup secret (256-bit), consumed transactionally, gone forever after; per-IP limit with a global ceiling; secret deleted after use | Steps 3, 11 |
 | R9 | Passkey phishing or replay | Origin and RP ID binding, user verification, single-use challenges bound to purpose and content | Steps 3, 4 |
 | R10 | Stolen refresh token | Rotation, one retry within 10 min, reuse revokes the grant, 30-day idle and 90-day absolute expiry, hashed storage, immediate revoke | Step 6 |
-| R11 | DCR, sign-in or CIMD flooding fills storage, burns quota or locks the owner out | Edge admission, rate limits without storage writes, unapproved-client cap and purge, no anonymous CIMD fetch. Residual on Free: the account's daily request quota (O1) | Steps 1, 4, 7 |
+| R11 | DCR, sign-in or CIMD flooding fills storage, burns quota or locks the owner out | Edge admission, rate limits without storage writes, unapproved-client cap and purge, no anonymous CIMD fetch. Residual on Free, **accepted by the owner** (O1, 2026-12-06): the account's daily request quota; profiles stay under about 12 connections and 300 tools; a p99 above 7 ms is the signal to upgrade | Steps 1, 4, 7 |
 | R12 | Clickjacking the consent page | `frame-ancestors 'none'`, `X-Frame-Options: DENY` | Step 4 |
 | R13 | DNS rebinding against a local run; Host spoofing | Host and Origin check at the edge | Step 1 |
 | R14 | Upstream response bombs | Streaming byte caps per request and per object, timeouts by class, catalog caps | Steps 2, 7 |
@@ -756,7 +758,9 @@ DoH answer and the runtime's own lookup can differ (DNS rebinding between check 
 Cloudflare documents no connection-time private-address block (two community questions from
 November and December 2026 have no answer). What is left: a hostname that answers public to DoH
 and private to the runtime within the cache window, reaching whatever Cloudflare's egress can
-reach. Step 11's probe records that reach; owner question O2 decides how criterion 10 states it.
+reach. Step 11's probe records that reach. The owner decided O2 as option A (2026-12-06):
+criterion 10 states the guarantee for the address yugate's own DoH lookup resolves, and the
+rebinding gap above is the recorded residual risk.
 
 ### Red team
 
@@ -769,7 +773,7 @@ installed `@cloudflare/workers-oauth-provider` 1.4.0 and `@modelcontextprotocol/
 | R-G1 | High | Fixed | Choices SSRF; step 2 two-origin cases, step 8 token-endpoint redirect; criterion 10 egress; ADR-0005 |
 | R-G2 | High | Fixed (confirmed by P6: predecessor replayed 3 times, successor then refused, expiry slid) | Choices Q2; step 6 refresh matrix; criterion 3, 10; ADR-0006, ADR-0009 |
 | R-G3 | High | Fixed (confirmed by P6) | Choices Grants; steps 4, 6; criterion 3; ADR-0003 |
-| R-G4 | High | Partly fixed: DoH hardened and fail-closed, deployed probe; the guarantee itself returned to the owner (O2) | Step 2, step 11; Residual SSRF risk; ADR-0005 |
+| R-G4 | High | Partly fixed: DoH hardened and fail-closed, deployed probe; the guarantee is option A of O2 (owner decision 2026-12-06) | Step 2, step 11; Residual SSRF risk; ADR-0005 |
 | R-G5 | High | Fixed | Choices Consent; step 4 checks; criterion 3, 10; ADR-0003 |
 | R-G6 | High | Fixed | Choices Upstream auth; step 8; criterion 10 upstream sign-in; ADR-0012 |
 | R-G7 | High | Fixed | Shape; step 7 (authorization point, progress tokens, private cache scope), step 8 (generation compare-and-set, lost refresh); ADR-0012 |
@@ -781,7 +785,7 @@ installed `@cloudflare/workers-oauth-provider` 1.4.0 and `@modelcontextprotocol/
 | R-G13 | Medium | Fixed | Signal steps 1, 2 (2025-06-18 client), `--deployed`; steps 1, 10, 11; Target; ADR-0008 |
 | R-G14 | Medium | Partly fixed: provenance, stripping, confirmation, sticky names; text injection stays a product non-goal | Choices Names; steps 5, 7; criterion 8; R19; ADR-0007 |
 | R-M1 | Critical | Fixed (P7); its `getWithMetadata` aside does not apply | Choices Crypto; step 5; ADR-0004 |
-| R-M2 | Critical | Fixed (confirmed by P6: CIMD fetched inside `parseAuthRequest`); quota exposure returned to the owner (O1) | Choices Edge, Authorize; steps 1, 4; criterion 10, 13; ADR-0010 |
+| R-M2 | Critical | Fixed (confirmed by P6: CIMD fetched inside `parseAuthRequest`); quota exposure accepted by the owner on Free (O1, R11) | Choices Edge, Authorize; steps 1, 4; criterion 10, 13; ADR-0010 |
 | R-M3 | High | Fixed | Choices SSRF; step 2; ADR-0005 |
 | R-M4 | High | Fixed, except: rejected that the adapter needs `getWithMetadata` (1.4.0 calls only `get`, `put`, `list`, `delete`, P6) and that `clientRegistrationTTL` would expire approved DCR clients after 24 h (the default is 90 days with renewal; yugate never sets 24 h, the alarm purges only unreferenced clients) | Choices Grants; steps 1, 4, 6; criterion 3; ADR-0003, ADR-0009 |
 | R-M5 | High | Fixed | Choices Upstream auth; step 8; ADR-0012 |
@@ -802,29 +806,17 @@ one, so approving a laptop would log out a desktop.
 
 ### Questions for the owner
 
-- **O1 · Cloudflare plan (money).** Recommend **Workers Paid (USD 5 a month)**, now for an extra
-  reason: on Free, the account's 100,000 Worker requests a day is a hard ceiling that anyone on
-  the internet can spend (Cloudflare then answers Error 1027 to everything, the owner included,
-  until 00:00 UTC), and no edge check helps because the rejected request itself counts. On Paid,
-  the same flood costs money instead of availability; the edge checks keep it out of the Durable
-  Object. If Paid: step 11 also sets a Cloudflare billing notification. If Free: nothing in the
-  steps changes, Risk R11 keeps the quota lockout as accepted residual, and the 10 ms CPU and
-  50-subrequest limits keep a profile under about 12 connections and 300 tools. The Rate Limiting
-  binding page names no plan restriction (2026-12-06); if it turns out unavailable on Free, the
-  Worker skips it and in-object limits remain.
-- **O2 · Private-address guarantee (security).** Criterion 10 promises "no request made" to a host
-  that resolves to a private address. yugate can guarantee that only for the address its own DoH
-  lookup returns; Cloudflare documents no connection-time block. Recommend **A**: keep the
-  check-time guard, reword the case to "whose address, as yugate resolves it, is private …
-  (refused at that hop, no request made to it)", record the rebinding residual in Risks, and use
-  step 11's probe as evidence of what Cloudflare's network actually reaches. Alternative **B**:
-  route every upstream request through a pinned-address transport on `cloudflare:sockets`
-  (`connect()` to the checked IP, then TLS with the hostname verified), which adds an HTTP/1.1 and
-  SSE client of yugate's own to step 2 (about two more builder steps) and removes the lint rule
-  against sockets; its own private-address behaviour is also undocumented. Alternative **C**: keep
-  the criterion as written, knowing it is not proven in production. On A the steps are as
-  written; on B step 2 grows and ADR-0005 changes; on C nothing changes and step 11's gate only
-  records the probe.
+- **O1 · Cloudflare plan (money). Decided 2026-12-06: Workers Free** (see Decisions). Accepted
+  residual R11: the account's daily request quota can lock the owner out until 00:00 UTC. The
+  10 ms CPU and 50-subrequest limits keep a profile under about 12 connections and 300 tools; a
+  p99 above 7 ms in the live observation is the signal to upgrade. The Rate Limiting binding page
+  names no plan restriction (2026-12-06); if it turns out unavailable on Free, the Worker skips it
+  and in-object limits remain.
+- **O2 · Private-address guarantee (security). Decided 2026-12-06: option A** (see Decisions).
+  Criterion 10 states the guarantee for the address yugate's own DoH lookup returns; the
+  DNS-rebinding gap between that lookup and Cloudflare's connection is recorded in the Residual
+  SSRF risk note; step 11's probe records what Cloudflare's network actually reaches. Options B
+  (pinned-address transport) and C (criterion as written) were not chosen.
 
 ### Fields brought in
 
