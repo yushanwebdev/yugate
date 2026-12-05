@@ -394,6 +394,7 @@ Written by pilot: each question put to the user, the answer, and the date.
 - 2026-12-06 · Gate (O2) · Private-address guarantee → **A: refused as yugate's own DNS lookup resolves it**. Criterion 10's egress case is worded that way; the DNS-rebinding residual risk is recorded; step 11's probe records what Cloudflare's network actually reaches. (User asked for a plain explanation first; given.)
 - 2026-12-06 · Gate · GitHub repo → **new public repo** under yushanwebdev (`yugate`), via the `github-me` SSH alias. Created at release (stage 5).
 - 2026-12-06 · Pilot · Step 1 builder questions: rate limits 20/min per IP and route for `/register` and `/authorize`, 60/min for `/token` — **kept**; Rate Limiting namespace ids confirmed at deploy (step 11). AGENTS.md rules as the builder wrote them — **kept**.
+- 2026-12-06 · Pilot · Step 2 builder questions: the `node:dns` backup resolver is not independent of DoH in workerd → **kept for now; step 11 treats a failed deployed DoH probe as a blocker needing a new decision**, not an automatic switch. Public IPv4 embedded in mapped/NAT64/6to4/Teredo IPv6 → **refused** (stricter reading of "embedded IPv4 checked"). ADR-0005's `redirect: 'error'` → `'manual'` + 200-only (workerd rejects `'error'` without a flag): **ADR wording change pending human review** (AGENTS.md rule), raised at the next gate.
 
 ## Plan
 
