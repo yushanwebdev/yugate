@@ -113,3 +113,9 @@ fix-canaries	10
 fix-launcher	10
 live-fixtures	10
 passkey-session-absolute	2
+crypto-roundtrip	6
+crypto-aad	6
+crypto-rewrap	6
+crypto-kek-label	6
+crypto-moved	6
+crypto-kek-missing	6
