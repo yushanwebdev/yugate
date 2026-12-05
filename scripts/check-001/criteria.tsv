@@ -61,3 +61,5 @@ egress-install	10
 egress-dev-config	10
 egress-dev-500	10
 egress-dev-map	10
+egress-lint-sockets	10
+live-egress	10

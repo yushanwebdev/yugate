@@ -12,7 +12,17 @@ export default tseslint.config(
     rules: { "no-console": "error" },
   },
   {
-    files: ["scripts/**/*.mjs"],
+    // Raw sockets would bypass the egress guard (ADR-0005).
+    rules: {
+      "no-restricted-imports": ["error", { paths: [{ name: "cloudflare:sockets", message: "Forbidden by ADR-0005." }] }],
+      "no-restricted-syntax": [
+        "error",
+        { selector: "ImportExpression[source.value='cloudflare:sockets']", message: "Forbidden by ADR-0005." },
+      ],
+    },
+  },
+  {
+    files: ["scripts/**/*.mjs", "test/**/*.mjs"],
     languageOptions: { globals: { process: "readonly", console: "readonly", URL: "readonly" } },
   },
 );
