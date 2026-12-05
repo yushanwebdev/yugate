@@ -13,6 +13,8 @@ npx --no-install playwright install --with-deps chromium-headless-shell
 
 - One test file (fast loop): `npx --no-install vitest run test/edge.test.ts`
 - Passkey pages in a real browser: `node test/e2e/passkeys/run.mjs` (headless Chromium, own gateway)
+- Fixture smoke tests (Node, not vitest): `npm run test:fixtures`; all fixtures running until Ctrl-C:
+  `node scripts/fixtures.mjs --manifest <file>` (interfaces: `test/fixtures/README.md`)
 - Run the app: `npm run dev` → `http://127.0.0.1:8787` (not `localhost`: a foreign `Host` gets 403)
 
 ```sh verify

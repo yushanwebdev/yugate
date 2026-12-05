@@ -2,7 +2,8 @@ import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["node_modules/", ".wrangler/", ".scratch/"] },
+  // The last one is vendored and never edited (ADR-0008).
+  { ignores: ["node_modules/", ".wrangler/", ".scratch/", "test/fixtures/conformance-ref/"] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

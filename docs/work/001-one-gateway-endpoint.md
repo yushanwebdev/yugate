@@ -1158,6 +1158,77 @@ After `npm ci --ignore-scripts`: `npm run typecheck`, `npm run lint` exit 0; `np
 sandbox, exit 0): `88 cases passed, touching criteria 1, 2, 3, 5, 9, 10, 13`.
 `python3 scripts/check-docs.py check`: `Doc check passed`.
 
+### Plan step F (2026-12-06): fixtures
+
+Interfaces: `test/fixtures/README.md`.
+
+**Check first.** With every fixture a stub answering 501 (`makeCanaries` empty, `verifySource`
+returning `not implemented`, `scripts/fixtures.mjs` exiting 1), `node --test
+'test/fixtures/smoke/*.smoke.mjs'` gave `tests 24`, `pass 0`, `fail 24`. `live-fixtures` came after
+the fixtures, so it was seen to fail by not passing `YUGATE_DEV_ORIGINS`:
+`FAIL [fixtures] live-fixtures: cimdfix got no request`.
+
+**Run.** `python3 scripts/check-docs.py run` (the `sh bootstrap` and `sh verify` blocks; `PORT=8798`),
+exit 0:
+
+```
+ Test Files  10 passed (10)
+      Tests  196 passed (196)
+== fixtures
+ℹ tests 24
+ℹ pass 24
+ℹ fail 0
+  ok live-fixtures
+== coverage
+89 cases passed, touching criteria 1, 3, 5, 9, 10, 13
+check-001: built stages passed; 8 stages pending, so the 001 signal is not met yet
+$ python3 scripts/check-docs.py check
+Doc check passed: links, @imports, env vars and task files are fine.
+```
+
+`npm run test:fixtures` also passed 24/24 eight times in a row.
+
+**Smoke cases** (`test/fixtures/smoke/`): `fix-keyfix-{auth,record,echo,progress,hold,catalog}`,
+`fix-oauthfix-{discovery,accounts,pkce,iss,preregistered,refresh,revoke,hold,page}` (driven by the
+SDK client's own OAuth helpers), `fix-cimdfix-{documents,slow}`, `fix-elsewhere-record`,
+`fix-dohfix-{table,control}`, `fix-conf-{source,server}`, `fix-canaries`, `fix-launcher`.
+`criteria.tsv` needs a criterion per case, so all are listed under 10, which other cases already
+cover; they test the fixtures, not yugate.
+
+- **Recorders** are JSON lines, read back by `fix-keyfix-record` and `fix-launcher`.
+- **`SOURCE`** (`fix-conf-source`): `everything-server.ts` `4502608417f4…65bcc4`, `LICENSE`
+  `0382b0057770…41be58a`, commit `f44482ba17df816d3176962a11cdf36aec9bda00`. The repository has no
+  tag for 0.2.0-alpha.12; that commit is the one npm's provenance attestation records for the
+  published package. An edited or extra file is reported.
+- **Reference server against the suite, directly** (no gateway): `conformance server
+  --requirements 2026-07-28` exit 0, `Total: 147 passed, 37 failed` (the failures listed are
+  unscored `extension` and `pending` scenarios); `--requirements 2025-11-25` exit 0, `Total: 84
+  passed, 0 failed`.
+- **`live-fixtures`**: under `wrangler dev --local`, a `POST /token` with
+  `client_id=https://cimd.test/modern.json` reaches `cimdfix` after a lookup at `dohfix`.
+
+**Deviations.**
+
+- `conf` has no recorder or control API: its files may not be edited, and a proxy in front would
+  change what the conformance suite sees.
+- `tsconfig.json` and `eslint.config.js` exclude the vendored directory.
+- The vendored server runs under `tsx` with `test/fixtures/tsconfig.ref.json`, on
+  `@modelcontextprotocol/sdk` 1.32.2 (the version the suite already installed; its example lockfile
+  at that commit has 1.29.0), `express` 5.3.0, `zod` 4.6.7, `cors` 2.8.6, all exact devDependencies.
+  A preload keeps its `listen` on loopback.
+
+**Not verified.** A real browser against `oauthfix`'s pages (only the form, its POST and the TLS
+listener); CIMD parsing of the `cimdfix` documents by the library (step 4; only the fetch is seen);
+the gateway as an MCP client of any fixture (steps 7 and 8); anything on Linux or in CI.
+
+### Merge of Plan step F (2026-12-06)
+
+After `npm ci --ignore-scripts`: `npm run typecheck`, `npm run lint` exit 0; `npm test` gave
+`Test Files  11 passed (11)`, `Tests  205 passed (205)`; `npm run test:fixtures` gave `tests 24`,
+`pass 24`, `fail 0`. `scripts/check-001.sh` (outside the macOS sandbox, exit 0):
+`113 cases passed, touching criteria 1, 2, 3, 5, 9, 10, 13`.
+`python3 scripts/check-docs.py check`: `Doc check passed`.
+
 ## Review
 
 Written by cross-review: findings with evidence, and the verdict.
