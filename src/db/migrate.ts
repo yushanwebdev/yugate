@@ -1,9 +1,12 @@
+import { PASSKEYS_MIGRATION } from "./migrations/002-passkeys";
+
 /**
  * Append-only list of schema migrations; the index + 1 is the schema version kept in `meta`.
  * Later tables (001 plan, Storage layout) are added as new entries, never by editing old ones.
  */
 const MIGRATIONS: string[] = [
   "CREATE TABLE oauth_kv (k TEXT PRIMARY KEY, v TEXT NOT NULL, exp INTEGER, meta TEXT)",
+  PASSKEYS_MIGRATION,
 ];
 
 export function migrate(storage: DurableObjectStorage): void {

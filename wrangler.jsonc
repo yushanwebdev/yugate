@@ -5,6 +5,8 @@
   "compatibility_date": "2026-12-01",
   // global_fetch_strictly_public is required by the OAuth library for CIMD (ADR-0005).
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  // The passkey pages' scripts, served same-origin as text (src/pages/assets.ts).
+  "rules": [{ "type": "Text", "globs": ["**/*.client.js", "**/index.umd.min.js"], "fallthrough": true }],
   "durable_objects": { "bindings": [{ "name": "GATEWAY", "class_name": "Gateway" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Gateway"] }],
   // Coarse per-client-IP limits applied by the Worker before the object (ADR-0010).

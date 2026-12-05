@@ -4,6 +4,7 @@
  */
 import { mcpRoutes } from "./mcp/routes";
 import { oauthRoutes } from "./oauth/routes";
+import { passkeyRoutes } from "./passkeys/routes";
 
 export interface Route {
   /** Exact pathname. */
@@ -20,6 +21,7 @@ export interface Route {
 export const ROUTES: readonly Route[] = [
   ...mcpRoutes,
   ...oauthRoutes,
+  ...passkeyRoutes,
 ];
 
 export const findRoute = (pathname: string): Route | undefined => ROUTES.find((r) => r.path === pathname);

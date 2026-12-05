@@ -1,4 +1,5 @@
 import type { Gateway } from "./gateway";
+import type { SetupLimiter } from "./passkeys/limit";
 
 export interface Env {
   GATEWAY: DurableObjectNamespace<Gateway>;
@@ -7,6 +8,10 @@ export interface Env {
   /** Local runs only, with a loopback issuer (src/egress/config.ts). */
   YUGATE_DEV_ORIGINS?: string;
   YUGATE_DEV_DOH_URL?: string;
+  /** One-time secret for registering the first passkey; deleted after use. */
+  YUGATE_SETUP_SECRET?: string;
+  /** Set by the object for its page handlers; never a binding. */
+  OWNER?: { storage: DurableObjectStorage; setupLimiter: SetupLimiter };
   /** Rate Limiting bindings; skipped when unbound (ADR-0010). */
   RL_ANON?: RateLimit;
   RL_TOKEN?: RateLimit;
