@@ -1,9 +1,14 @@
 import type { Gateway } from "./gateway";
+import type { SetupLimiter } from "./passkeys/limit";
 
 export interface Env {
   GATEWAY: DurableObjectNamespace<Gateway>;
   /** The gateway's public origin, e.g. https://gate.example.com. */
   YUGATE_ISSUER?: string;
+  /** One-time secret for registering the first passkey; deleted after use. */
+  YUGATE_SETUP_SECRET?: string;
+  /** Set by the object for its page handlers; never a binding. */
+  OWNER?: { storage: DurableObjectStorage; setupLimiter: SetupLimiter };
   /** Rate Limiting bindings; skipped when unbound (ADR-0010). */
   RL_ANON?: RateLimit;
   RL_TOKEN?: RateLimit;

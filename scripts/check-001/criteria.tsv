@@ -36,3 +36,12 @@ live-discovery	1
 live-host-origin	5,10
 live-edge	13
 live-as-metadata	1
+passkey-limit	2
+passkey-setup-txn	2,10
+passkey-setup-race	2,10
+passkey-setup-gone	2
+passkey-setup-secret	2
+passkey-post-origin	2
+passkey-headers	2
+passkey-add-fresh	2
+passkey-session-idle	2

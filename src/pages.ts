@@ -1,4 +1,5 @@
 import type { Env } from "./env";
+import { passkeyHandlers } from "./passkeys/handlers";
 
 /**
  * Every route the OAuth library does not serve itself. Each area (passkeys, consent, CLI login,
@@ -6,7 +7,9 @@ import type { Env } from "./env";
  */
 type Handler = (request: Request, env: Env, ctx: ExecutionContext) => Promise<Response>;
 
-const handlers: Record<string, Handler> = {};
+const handlers: Record<string, Handler> = {
+  ...passkeyHandlers,
+};
 
 export const pagesHandler = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
