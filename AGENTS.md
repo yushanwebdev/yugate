@@ -1,0 +1,72 @@
+# AGENTS.md
+
+yugate: a single-owner MCP gateway on Cloudflare Workers with one SQLite Durable Object.
+
+## Commands
+
+CI runs the `sh bootstrap` block, then the `sh verify` block. Only put commands that finish in them.
+
+```sh bootstrap
+npm ci --ignore-scripts
+```
+
+- One test file (fast loop): `npx --no-install vitest run test/edge.test.ts`
+- Run the app: `npm run dev` → `http://127.0.0.1:8787` (not `localhost`: a foreign `Host` gets 403)
+
+```sh verify
+npm run typecheck
+npm run lint
+npm test
+scripts/check-001.sh
+```
+
+## Layout
+
+- `src/worker.ts` refuses what it can before the object; `src/admission.ts` holds the checks the
+  object repeats; `src/gateway.ts` is the Durable Object.
+- Each area exports its routes (`src/<area>/routes.ts`, listed in `src/routes.ts`) and its page
+  handlers (listed in `src/pages.ts`). A path that is not listed gets 404 at the edge.
+- Every test title starts with `[case-id]`, and the id has a row in `scripts/check-001/criteria.tsv`.
+
+## Rules
+
+A rule with nothing enforcing it is a guideline. When the same mistake happens twice, add the rule
+here and enforce it at the highest level that works (design, types, lint, test, prose last).
+Delete a row once the mistake is impossible.
+
+| Rule | Enforced by |
+|---|---|
+| Every env var the code reads is in `.env.example` with a comment | `scripts/check-docs.py check` |
+| Documented commands still run | `scripts/check-docs.py run` |
+| `.scratch/` is never committed | `scripts/check-docs.py check` |
+| Only the allowlisted logger writes logs (ADR-0013) | lint `no-console`, `test/logger.test.ts` |
+| A library upgrade keeps the internals yugate reads (ADR-0009) | `test/library-contract.test.ts` |
+| Never edit vendored conformance files (`test/fixtures/conformance-ref/`) | human review |
+| Never edit the Decisions section of a file in `docs/work/` | human review |
+| Changes to an ADR in `docs/decisions/` go to a human | human review |
+| Anything that weakens a security case of 001 criterion 10 goes to a human | human review |
+| Ask a human before deploying (`wrangler deploy`) | human review |
+| Ask a human before changing secrets (`wrangler secret`) | human review |
+| Ask a human before breaking a public API or external contract, e.g. tool names | human review |
+| Once deployed, ask a human before writing a database migration or deleting data | human review |
+
+## Gotchas
+
+- The library only warns about a missing `global_fetch_strictly_public` flag, and `console.*` is
+  silenced: keep `./log/console` the first import of `src/worker.ts`.
+- `@cloudflare/vitest-pool-workers` is deprecated; tests use its successor `@cloudflare/vitest-plugin`.
+- TypeScript stays on 6.0: `typescript-eslint` 8 does not accept 7.
+- In a sandbox that cannot write `~/Library`, point `WRANGLER_LOG_PATH`, `WRANGLER_REGISTRY_PATH`
+  and `MINIFLARE_REGISTRY_PATH` at a temp directory (`scripts/check-001.sh` already does).
+
+## Read when
+
+- Before naming a concept or changing what the product does: `docs/product.md`
+- Before starting a piece of work: its file in `docs/work/`
+- Before changing a design choice: the ADRs in `docs/decisions/`
+- Before relying on a library or protocol fact: `docs/research/`
+
+Each piece of work has one file in `docs/work/`. Only files with `status: open` or `building` describe
+current work; a shipped one is history, so check its file paths against the code before relying on them.
+Throwaway notes go in `.scratch/`.
+If your change makes a line in these docs untrue, fix or delete that line in the same PR, and report the commands you ran and their output.
