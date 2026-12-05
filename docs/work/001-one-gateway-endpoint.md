@@ -388,6 +388,10 @@ Written by pilot: each question put to the user, the answer, and the date.
 - 2026-12-06 · Pilot · The first passkey is registered only with a **one-time setup secret** created at deploy (stops whoever reaches the URL first from claiming it).
 - 2026-12-06 · Pilot · New connections join `default` unless profiles are named; consent pre-selects `default`.
 - 2026-12-06 · Pilot · The 001 CLI also manages profiles (the 001 end-to-end test needs two profiles before the panel exists).
+- 2026-12-06 · Gate (O1) · Cloudflare plan → **Workers Free**. Accepted risk: anyone can exhaust the account's 100,000 requests/day and lock the owner out until 00:00 UTC (R11); profiles stay under about 12 connections and 300 tools for the 10 ms CPU limit; a p99 above 7 ms in the live observation is the signal to upgrade.
+- 2026-12-06 · Gate (O2) · Private-address guarantee → **A: refused as yugate's own DNS lookup resolves it**. Criterion 10's egress case is worded that way; the DNS-rebinding residual risk is recorded; step 11's probe records what Cloudflare's network actually reaches. (User asked for a plain explanation first; given.)
+- 2026-12-06 · Gate · GitHub repo → **new public repo** under yushanwebdev (`yugate`), via the `github-me` SSH alias. Created at release (stage 5).
+- 2026-12-06 · Pilot · Step 1 builder questions: rate limits 20/min per IP and route for `/register` and `/authorize`, 60/min for `/token` — **kept**; Rate Limiting namespace ids confirmed at deploy (step 11). AGENTS.md rules as the builder wrote them — **kept**.
 
 ## Plan
 
