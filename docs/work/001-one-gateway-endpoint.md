@@ -1229,6 +1229,130 @@ After `npm ci --ignore-scripts`: `npm run typecheck`, `npm run lint` exit 0; `np
 `113 cases passed, touching criteria 1, 2, 3, 5, 9, 10, 13`.
 `python3 scripts/check-docs.py check`: `Doc check passed`.
 
+### Plan step 5 (2026-12-06): admin sessions, CLI login, profiles, API-key connections, envelope crypto
+
+**Check first.** Against stubs, before each part was written:
+
+- browser-session cap: `passkey-session-absolute` failed (a busy session ran past 12 hours);
+- crypto: `Tests  6 failed (6)`, `Error: not implemented`;
+- admin API: `Tests  12 failed | 1 passed (13)`, e.g. `expected [ '/admin/profiles', null, 404 ] to
+  deeply equal [ '/admin/profiles', null, 401 ]`. The pass, `admin-session-not-at-mcp`, relies on
+  step 1's token-shape refusal and was never seen to fail;
+- redaction: `redact-forms`, `Error: not implemented`;
+- CLI sign-in routes: `Tests  8 failed (8)`, e.g. `expected [ '80@evil.test', 404 ] to deeply equal
+  [ '80@evil.test', 400 ]`;
+- `test/e2e/cli/run.mjs`, before `cli/` existed: `MODULE_NOT_FOUND` where `/yugate login/` was expected.
+
+The end-to-end run then found three defects, each fixed: profile names cut to one character in
+`list`; an egress refusal reported without its reason (the MCP SDK wraps it); and a key or answer
+typed at a terminal read as empty (`live-cli-terminal`).
+
+**The checks fail when their protection is removed** (one change at a time, then restored):
+
+| Removed | Failed |
+|---|---|
+| revocation on a replayed code | `cli-reuse` |
+| the 10-minute step-up | `admin-step-up` |
+| the verifier comparison | `cli-verifier` |
+| the 60 s expiry | `cli-expired` |
+| the strict port pattern | `cli-port` |
+| the kind in the credential AAD | `crypto-aad`, `crypto-moved` |
+| the KEK ID in the data-key AAD | `crypto-aad`, `crypto-kek-label` |
+| the challenge's binding to port, PKCE challenge and state | `live-cli-login-bound` |
+| redaction of the previewed tool list | `live-cli-connection-declined` |
+| the session file permission check | `live-cli-session-file` |
+| resolving a prompt before closing it | `live-cli-terminal` |
+
+**Run** (after `npm ci --ignore-scripts`, outside the macOS sandbox, `PORT=8811`): `npm run
+typecheck` and `npm run lint` exit 0; `npm test` gave `Test Files  17 passed (17)`, `Tests  234
+passed (234)`; `npm run test:fixtures` gave `tests 24`, `pass 24`, `fail 0`;
+`python3 scripts/check-docs.py check` gave `Doc check passed`. `scripts/check-001.sh` exit 0:
+
+```
+== cli
+  ok live-cli-signed-out
+  ok live-cli-login
+  ok live-cli-login-bound
+  ok live-cli-session-file
+  ok live-cli-admin-session-only
+  ok live-cli-bad-port
+  ok live-cli-profiles
+  ok live-cli-connection-declined
+  ok live-cli-connection-add
+  ok live-cli-terminal
+  ok live-cli-connection-refused
+  ok live-cli-no-auth
+  ok live-cli-step-up
+  ok live-cli-code-reuse
+  ok live-cli-no-plaintext
+  ok live-cli-kek-missing
+== coverage
+158 cases passed, touching criteria 1, 2, 3, 5, 6, 7, 9, 10, 13
+check-001: built stages passed; 8 stages pending, so the 001 signal is not met yet
+```
+
+**The command line against `wrangler dev --local` and `keyfix`** (excerpt):
+
+```
+$ yugate connection add keyfix https://keyfix.test/mcp --api-key-stdin --profile work --profile personal
+keyfix → https://keyfix.test/mcp
+
+Tools (7):
+  whoami  Returns the account this call was made as
+  slow  Sends progress, then answers
+  ...
+It joins these profiles, next to their connections:
+  work: (none)
+  personal: (none)
+
+Added keyfix to work, personal.
+$ yugate profile remove personal keyfix
+Removed keyfix from personal.
+$ yugate profile list
+default   keyfix-three, keyfix-two
+personal  (none)
+work      keyfix
+$ yugate connection list          (gateway restarted without YUGATE_KEK_K1)
+conf          none     ready                  https://conf.test/mcp    default
+keyfix        api_key  key k1 not configured  https://keyfix.test/mcp  personal, work
+```
+
+**Criterion 7 (passes).** `profile-default`, `profile-membership`, `live-cli-profiles`,
+`live-cli-connection-add`.
+
+**Criterion 6 (partial: OAuth sign-in and upstream refresh are step 8).** CLI sign-in (`cli-*`,
+`live-cli-login*`, `live-cli-session-file`), separation of the token systems (`admin-no-session`,
+`admin-harness-token` with a token the library issued, `admin-session-not-at-mcp`,
+`live-cli-admin-session-only`), session lifetime and step-up (`admin-session-lifetime`,
+`admin-step-up`, `live-cli-step-up`), labels and input (`connection-label`, `connection-input`),
+confirmation and discovery (`live-cli-connection-*`, `live-cli-terminal`, `live-cli-no-auth` against
+the vendored reference server), envelope encryption (`crypto-*`), and no key, KEK, setup secret,
+admin session or CLI code in the stored data or the gateway log (`live-cli-no-plaintext`).
+
+**Criterion 10, command-line and owner-sign-in cases (pass locally).** Malformed port, wrong
+verifier, expired and reused code (the reuse revokes the session), stale step-up, an admin session
+at `/mcp` and a harness token at the admin API. A redirect in answer to the keyed discovery request
+is not followed and `elsewhere` records nothing (`live-cli-connection-refused`).
+
+**Chosen here (not given by the Plan).**
+
+- Admin API: `/admin/profiles`, `/admin/profiles/add`, `/admin/profiles/remove`,
+  `/admin/connections`, `/admin/connections/preview`; names travel in JSON bodies, since routes are
+  exact paths. Every POST, the preview included, needs the step-up.
+- Command line: `--url` or `YUGATE_URL` names the gateway; `--no-browser` only prints the sign-in
+  URL; the session is in `~/.config/yugate/session.json` (`$XDG_CONFIG_HOME`, `YUGATE_CONFIG_DIR`).
+- Profile names follow the label rule. Any redemption attempt spends a CLI code.
+- An API key is sent as `Authorization: Bearer`; `api_key_header` is stored empty and nothing sets it.
+- `connection add` without `--api-key-stdin` or `--no-auth` is refused until step 8.
+- The previewed tool list has the key redacted in criterion 9's forms (`src/connections/redact.ts`).
+- `@modelcontextprotocol/client` moved from `devDependencies` to `dependencies`, same version.
+
+**Not verified.** Anything deployed; a real authenticator, and browsers other than headless
+Chromium (the sign-in page sends `no-referrer`; its POSTs still carried `Origin` in Chromium);
+`open`/`xdg-open` starting the browser (tests use `--no-browser`); the command line and
+`terminal.py` on Linux or in CI; a real upstream API-key server; `tool_catalog` and exposed names
+(step 7).
+
 ## Review
 
 Written by cross-review: findings with evidence, and the verdict.
