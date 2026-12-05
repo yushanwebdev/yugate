@@ -59,6 +59,11 @@ Delete a row once the mistake is impossible.
 - In a sandbox that cannot write `~/Library`, point `WRANGLER_LOG_PATH`, `WRANGLER_REGISTRY_PATH`
   and `MINIFLARE_REGISTRY_PATH` at a temp directory (`scripts/check-001.sh` already does).
 
+- `globalThis.fetch` is the egress guard (`src/egress/`): an anonymous GET only. Anything with a
+  credential or a body goes through `credentialedFetch`.
+- `workerd` has no `fetch` `redirect: "error"`, and its `node:dns` calls the global `fetch` against
+  `cloudflare-dns.com`, so the `node:dns` resolver is not independent of the DoH one.
+
 ## Read when
 
 - Before naming a concept or changing what the product does: `docs/product.md`
