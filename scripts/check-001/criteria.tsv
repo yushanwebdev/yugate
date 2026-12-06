@@ -461,3 +461,5 @@ token-bogus-code	10
 token-resource-repeat	10
 token-refresh-point-lookup	3,10,13
 authz-cimd-classifier	13
+scan-selftest-field	9
+scan-selftest-session-header	9
