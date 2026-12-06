@@ -82,6 +82,7 @@ Delete a row once the mistake is impossible.
 | Every env var the code reads is in `.env.example` with a comment | `scripts/check-docs.py check` |
 | Documented commands still run | `scripts/check-docs.py run` |
 | `.scratch/` is never committed | `scripts/check-docs.py check` |
+| `/token` forwards only the body it parsed, parsed the way the library parses it | `test/token/round2.test.ts` `[token-parse-differential]`, `[token-leading-question-mark]` |
 | Only the allowlisted logger writes logs (ADR-0013) | lint `no-console`, `test/logger.test.ts` |
 | A library upgrade keeps the internals yugate reads (ADR-0009) | `test/library-contract.test.ts` |
 | Never edit vendored conformance files (`test/fixtures/conformance-ref/`) | human review |
@@ -112,11 +113,16 @@ Delete a row once the mistake is impossible.
   `EgressError` aside (`src/connections/upstream.ts`).
 - `/token` answers only for grants it has a `grant_meta` record of, and never looks a client up for any other: a check that needs the
   library's own client lookup (a Client ID Metadata Document fetch) seeds a grant first with `test/e2e/grants/seed.mjs`.
-- `src/token/handler.ts` is the only way to the OAuth library for `/token`: it refuses what it cannot read the
-  way the library does (a repeated parameter, an empty client parameter, a non-form body, a client assertion
-  without `client_id`) and a `client_id` that is not the grant's, before any grant check passes. The library drops
-  empty `client_id` values before it counts repeats (`[lib-empty-client-param]`), and fetches a Client ID Metadata
-  Document before comparing clients. Retired refresh hashes are kept until the grant ends (ADR-0006 says eight).
+- `src/token/handler.ts` is the only way to the OAuth library for `/token`. It parses the body with the library's own
+  parser (`request.formData()`, which keeps a leading `?` in the first key; `new URLSearchParams(text)` strips it) and
+  forwards only a canonical re-encoding of what it parsed, never the raw bytes. It refuses what it cannot read the way the
+  library does (a repeated parameter other than an identical `resource`, an empty client parameter, a non-form body) and a
+  `client_id` that is not the grant's, before any grant check passes. With a client assertion and no `client_id` it compares
+  the assertion's claimed `iss` (unverified, as the library reads it) with the grant's client; the library verifies the
+  signature. A code that is not the grant's recorded `authCodeId` is refused before forwarding. The library drops empty
+  `client_id` values before it counts repeats (`[lib-empty-client-param]`), and fetches a Client ID Metadata
+  Document before comparing clients. Retired refresh hashes are kept until the grant ends (ADR-0006 says eight) and are
+  looked up by primary key, never read whole.
 - Approvals already begun (owner session and passkey) take their metadata lookups from `AuthorizeState.approvals`,
   not `cimd`: anonymous `/authorize` traffic that fills `cimd` must not refuse the owner (criterion 13).
 - `workerd` has no `fetch` `redirect: "error"`, and its `node:dns` calls the global `fetch` against

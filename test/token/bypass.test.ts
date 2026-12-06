@@ -83,12 +83,14 @@ describe("repeated and empty client parameters", () => {
           }),
         );
       const bodies = [
-        `${base}&foo=1&foo=2`, `${base}&resource=https://gate.test/mcp&resource=https://gate.test/mcp`,
+        `${base}&foo=1&foo=2`, `${base}&resource=https://gate.test/mcp&resource=https://other.test/mcp`,
         `${base}&scope=mcp&scope=mcp`, `${base}&redirect_uri=a&redirect_uri=b`,
         `${base}&client_id=`, `${base}&client_secret=`, `${base}&client_assertion=`, `${base}&client_assertion_type=`,
-        `grant_type=refresh_token&client_assertion=a.b.c&client_assertion_type=x&refresh_token=${grant.tokens.refresh_token}`,
       ];
       for (const body of bodies) expect([body, ...(await refused(await send(body)))]).toEqual([body, 400, "invalid_request"]);
+      // An assertion that names no client is the library's to refuse: it has no client to look up either.
+      const nameless = await send(`grant_type=refresh_token&client_assertion=a.b.c&client_assertion_type=x&refresh_token=${grant.tokens.refresh_token}`);
+      expect(await refused(nameless)).toEqual([401, "invalid_client"]);
       const basic = `Basic ${btoa(`${grant.clientId}:`)}`;
       const both = await send(base, { Authorization: basic });
       expect(await refused(both)).toEqual([400, "invalid_request"]);

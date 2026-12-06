@@ -8,8 +8,10 @@
  * lookup, so no anonymous request makes yugate fetch a Client ID Metadata Document. The only way to
  * the library is through `locked()`: a request the wrapper cannot read the same way the library
  * does (a repeated parameter, an empty client parameter, a body that is not a form) is refused here,
- * never forwarded. After the library answered, a grant revoked meanwhile is cleaned up again and
- * the tokens it just issued are not returned.
+ * never forwarded. The body is read with the library's own parser (`formData()`, which keeps a
+ * leading `?` in the first key) and only a canonical re-encoding of what was read is forwarded, so
+ * the two never see different parameters. After the library answered, a grant revoked meanwhile is
+ * cleaned up again and the tokens it just issued are not returned.
  */
 import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import { endedBy } from "../grants/lifetime";
@@ -68,6 +70,41 @@ function readLibraryGrant(sql: SqlStorage, grantId: string, now: number): Librar
   return row ? (JSON.parse(row.v) as LibraryGrant) : null;
 }
 
+/** The library reads a client assertion's issuer only from one this long or shorter (ADR-0009). */
+const CLIENT_ASSERTION_MAX_LENGTH = 16 * 1024;
+
+/** The library's `base64UrlToBytes`: it pads, then `atob` decides what is well formed. */
+const decodeBytes = (segment: string): Uint8Array => {
+  const base64 = segment.replace(/-/g, "+").replace(/_/g, "/");
+  return Uint8Array.from(atob(base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), "=")), (c) => c.charCodeAt(0));
+};
+
+const decodeObject = (segment: string): Record<string, unknown> => {
+  const parsed: unknown = JSON.parse(new TextDecoder().decode(decodeBytes(segment)));
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new Error("not an object");
+  return parsed as Record<string, unknown>;
+};
+
+/**
+ * The issuer a client assertion claims, unverified, read exactly as the library reads it to find
+ * the client of a request without `client_id` (`readClientAssertionIssuer`). It is only compared
+ * with the grant's client before the library is called: the library verifies the signature.
+ */
+export function claimedIssuer(assertion: string): string | undefined {
+  if (assertion.length === 0 || assertion.length > CLIENT_ASSERTION_MAX_LENGTH) return undefined;
+  const parts = assertion.split(".");
+  if (parts.length !== 3 || parts.some((part) => part.length === 0)) return undefined;
+  try {
+    const [header, claims, signature] = parts as [string, string, string];
+    decodeObject(header);
+    const { iss } = decodeObject(claims);
+    decodeBytes(signature);
+    return typeof iss === "string" && iss.length > 0 ? iss : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The library drops empty values of these before it looks for repeats (ADR-0009): refused here. */
 const CLIENT_AUTH_PARAMETERS = ["client_id", "client_secret", "client_assertion", "client_assertion_type"];
 
@@ -96,15 +133,27 @@ export async function handleToken(request: Request, deps: TokenDeps): Promise<Re
   if (type !== "application/x-www-form-urlencoded") {
     return oauthError(400, "invalid_request", "Content-Type must be application/x-www-form-urlencoded");
   }
-  const text = await request.text();
-  const params = new URLSearchParams(text);
-  const again = () => new Request(request.url, { method: request.method, headers: request.headers, body: text });
-  // The library would drop an empty `client_id` before it counts repeats: a body read two ways is refused.
+  // The library's own parser, so both read the same keys: `new URLSearchParams(text)` would drop a leading `?`.
+  let pairs: [string, string][];
+  try {
+    pairs = [...(await request.clone().formData()).entries()].map(([key, value]) => [key, String(value)]);
+  } catch {
+    return oauthError(400, "invalid_request", "Request body must be valid application/x-www-form-urlencoded data");
+  }
+  const params = new URLSearchParams(pairs);
+  // Only this canonical body goes on: what was parsed, never the bytes it came from.
+  const body = params.toString();
+  const forwardHeaders = new Headers(request.headers);
+  forwardHeaders.delete("Content-Length");
+  const again = () => new Request(request.url, { method: request.method, headers: forwardHeaders, body });
+  // `resource` may repeat (RFC 8707); a second value that differs is refused, equal ones are the library's to judge.
   const seen = new Set<string>();
   for (const key of params.keys()) {
+    if (key === "resource") continue;
     if (seen.has(key)) return oauthError(400, "invalid_request", `Request parameter "${key}" must not be repeated`);
     seen.add(key);
   }
+  if (new Set(params.getAll("resource")).size > 1) return oauthError(400, "invalid_request", "Request parameter \"resource\" must not differ between values");
   if (CLIENT_AUTH_PARAMETERS.some((key) => params.get(key) === "")) {
     return oauthError(400, "invalid_request", "A client parameter must not be empty");
   }
@@ -116,11 +165,11 @@ export async function handleToken(request: Request, deps: TokenDeps): Promise<Re
   if (basic.kind === "credentials" && CLIENT_AUTH_PARAMETERS.some((key) => params.has(key))) {
     return oauthError(400, "invalid_request", "Client must not use multiple authentication methods");
   }
-  // The library names the client of an assertion by its issuer: yugate cannot check that one.
-  if (params.has("client_assertion") && !bodyClient) {
-    return oauthError(400, "invalid_request", "client_id is required with a client assertion");
-  }
-  const clientId = basic.kind === "credentials" ? basic.clientId : bodyClient;
+  // Without `client_id` the library names the client of an assertion by its claimed issuer: so does this.
+  const assertion = params.get("client_assertion");
+  const clientId =
+    basic.kind === "credentials" ? basic.clientId
+    : bodyClient ?? (assertion !== null && !params.has("client_secret") ? claimedIssuer(assertion) : undefined);
 
   const grantType = params.get("grant_type");
   const token = params.get("token");
@@ -186,14 +235,16 @@ async function locked({ kind, value, grantId, clientId, again, deps }: Call): Pr
   let replaced: string | undefined;
   let retry = false;
   if (kind === "code") {
+    // Not this grant's code: the library would look the client up before it found that out.
+    if (library.authCodeId !== hash) return invalidGrant();
     if (library.authCodeId === hash && !library.authCodeWrappedKey && clientId === library.clientId) {
       await end("code_reuse");
       return invalidGrant("Authorization code already used");
     }
   } else {
-    const retired = new Set(
-      sql.exec<{ token_hash: string }>("SELECT token_hash FROM retired_refresh WHERE grant_id = ?", grantId).toArray().map((r) => r.token_hash),
-    );
+    // A primary-key lookup: the history of a long-lived grant is never read whole.
+    const wasRetired = sql.exec("SELECT 1 FROM retired_refresh WHERE grant_id = ? AND token_hash = ? LIMIT 1", grantId, hash).toArray().length > 0;
+    const retired: ReadonlySet<string> = new Set(wasRetired ? [hash] : []);
     const verdict = judge(
       hash,
       { current: library.refreshTokenId, previous: library.previousRefreshTokenId },
