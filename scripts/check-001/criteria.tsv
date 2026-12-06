@@ -243,3 +243,15 @@ lib-retry-previous	3,10
 lib-resource-refresh	3,10
 lib-revoke-grant	3
 grant-alarm-platform	13
+mcp-name-basic	8
+mcp-name-chars	8
+mcp-name-48	8
+mcp-name-collision	8
+mcp-name-8hex	8
+mcp-name-sticky	8
+mcp-def-prefix	8
+mcp-def-strip	8
+mcp-def-cap	8
+mcp-def-fields	8
+mcp-def-redact	9
+mcp-def-invalid	8
