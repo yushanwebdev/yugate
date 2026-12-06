@@ -50,6 +50,33 @@ export interface Harness {
   client(era: "modern" | "legacy", options?: { urlElicitation?: boolean }): Promise<Client>;
 }
 
+export type Era = "2026-07-28" | "2025-11-25" | "2025-06-18";
+export const ERAS: Era[] = ["2026-07-28", "2025-11-25", "2025-06-18"];
+
+export interface ToolListed {
+  name: string;
+  description?: string;
+  title?: string;
+  inputSchema?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
+export interface Session {
+  era: Era;
+  /** `tools/list`, with the result object as it came. */
+  list(): Promise<{ tools: ToolListed[]; result: Record<string, any> }>; // eslint-disable-line @typescript-eslint/no-explicit-any
+  /** `tools/call`: the result, or the JSON-RPC error. */
+  call(
+    name: string,
+    args?: Record<string, unknown>,
+    options?: { onprogress?: (p: { progress: number; message?: string }) => void; signal?: AbortSignal },
+  ): Promise<{ result?: Record<string, any>; error?: { code: number; message: string; data?: unknown } }>; // eslint-disable-line @typescript-eslint/no-explicit-any
+  /** The text of the last HTTP response the harness received. */
+  lastText(): string;
+  /** Headers of every response, in order. */
+  headers: Headers[];
+}
+
 export interface Gw {
   owner: Owner;
   upstreams: Map<string, FakeUpstream>;
@@ -57,6 +84,8 @@ export interface Gw {
   connect(label: string, options?: { profiles?: string[]; upstream?: FakeUpstream }): Promise<{ id: string; upstream: FakeUpstream }>;
   /** A new grant for the profile, with its token. */
   grant(profile?: string): Promise<Harness>;
+  /** A harness of this era for the grant. */
+  session(harness: Harness, era: Era, options?: { urlElicitation?: boolean }): Promise<Session>;
   /** Everything the object has sent to the upstream with this label, by JSON-RPC method. */
   sent(label: string): string[];
   rows<T extends Record<string, SqlStorageValue>>(query: string, ...args: unknown[]): T[];
@@ -136,6 +165,73 @@ export function withGateway<T>(fn: (gw: Gw) => Promise<T>): Promise<T> {
               }),
             );
             return client;
+          },
+        };
+      },
+      async session(harness, era, { urlElicitation = false } = {}) {
+        const texts: string[] = [];
+        const headers: Headers[] = [];
+        const spy = async (input: string | URL, init?: RequestInit) => {
+          const response = await owner.instance.fetch(new Request(input, init));
+          headers.push(response.headers);
+          const copy = response.clone();
+          void copy.text().then((t) => texts.push(t), () => {});
+          return response;
+        };
+        const lastText = () => texts[texts.length - 1] ?? "";
+        const errorOf = (e: unknown) => {
+          const { code, message, data } = e as { code: number; message: string; data?: unknown };
+          return { code, message, data };
+        };
+        if (era === "2025-06-18") {
+          await harness.rpc("initialize", {
+            protocolVersion: "2025-06-18",
+            capabilities: urlElicitation ? { elicitation: { url: {} } } : {},
+            clientInfo: { name: "older", version: "1" },
+          });
+          let id = 10;
+          return {
+            era, headers, lastText,
+            async list() {
+              const reply = await harness.rpc("tools/list", {}, { id: ++id });
+              headers.push(reply.headers);
+              texts.push(reply.text);
+              return { tools: reply.final?.result?.tools ?? [], result: reply.final?.result ?? {} };
+            },
+            async call(name, args = {}) {
+              const reply = await harness.rpc("tools/call", { name, arguments: args }, { id: ++id });
+              headers.push(reply.headers);
+              texts.push(reply.text);
+              return { result: reply.final?.result, error: reply.final?.error };
+            },
+          };
+        }
+        const client = new Client(
+          { name: "harness", version: "1.0.0" },
+          {
+            capabilities: urlElicitation ? { elicitation: { url: {} } } : {},
+            ...(era === "2026-07-28" ? { versionNegotiation: { mode: { pin: "2026-07-28" } } } : {}),
+          },
+        );
+        await client.connect(
+          new StreamableHTTPClientTransport(new URL(`${ISSUER}/mcp`), {
+            fetch: spy as typeof fetch,
+            requestInit: { headers: { Authorization: `Bearer ${harness.token}` } },
+          }),
+        );
+        return {
+          era, headers, lastText,
+          async list() {
+            const result = await client.listTools(undefined, { cacheMode: "bypass" });
+            return { tools: result.tools as ToolListed[], result: result as Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
+          },
+          async call(name, args = {}, options = {}) {
+            try {
+              const result = await client.callTool({ name, arguments: args }, options);
+              return { result: result as Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
+            } catch (error) {
+              return { error: errorOf(error) };
+            }
           },
         };
       },

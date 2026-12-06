@@ -4,7 +4,8 @@
  */
 const base64 = (text: string) => btoa(String.fromCharCode(...new TextEncoder().encode(text)));
 
-function forms(secret: string): string[] {
+/** The forms of a credential that criterion 9 names: exact, base64, base64url, URL-encoded, JSON-escaped. */
+export function forms(secret: string): string[] {
   const padded = base64(secret);
   const bare = padded.replace(/=+$/, "");
   return [

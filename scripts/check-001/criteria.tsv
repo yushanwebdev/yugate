@@ -260,3 +260,17 @@ mcp-revoked-marker	3,10
 mcp-grant-age	3,10
 mcp-grant-binding	10
 mcp-grant-unknown	10
+mcp-list-profile-2026-07-28	5,8
+mcp-call-2026-07-28	5,9
+mcp-call-outside-2026-07-28	9,10
+mcp-call-removed-2026-07-28	7,9
+mcp-list-profile-2025-11-25	5,8
+mcp-call-2025-11-25	5,9
+mcp-call-outside-2025-11-25	9,10
+mcp-call-removed-2025-11-25	7,9
+mcp-list-profile-2025-06-18	5,8
+mcp-call-2025-06-18	5,9
+mcp-call-outside-2025-06-18	9,10
+mcp-call-removed-2025-06-18	7,9
+mcp-list-private	8
+mcp-names-sticky	8

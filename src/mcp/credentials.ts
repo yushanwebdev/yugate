@@ -1,0 +1,63 @@
+/**
+ * The connection's credential for one request (plan "Shape": credential, then authorization
+ * point). A small interface so plan step 8 can add OAuth refresh behind it without touching the
+ * call path: `acquire` may wait (a refresh), and says which generation of the connection the
+ * credential belongs to, so the authorization point can refuse a credential that went stale.
+ */
+import { readCredential } from "../connections/credentials";
+import { KekMissing, type CredentialKind, type KekSource } from "../crypto/envelope";
+import type { ConnectionInfo } from "./connections";
+
+export interface Acquired {
+  /** The connection's generation when the credential was read. */
+  generation: number;
+  /** Headers to add to the upstream request. */
+  headers: Record<string, string>;
+  /** Every credential of the connection, to redact from whatever comes back. */
+  secrets: string[];
+}
+
+/** Why a connection cannot be used now; the message is safe to show a harness. */
+export class Unavailable extends Error {
+  constructor(
+    readonly label: string,
+    readonly reason: "needs_signin" | "key_missing",
+    readonly kekId?: string,
+  ) {
+    super(
+      reason === "key_missing"
+        ? `Connection ${label} cannot be used: key ${kekId ?? "?"} is not configured on the gateway.`
+        : `Connection ${label} needs to be signed in again. Run: yugate connection signin ${label}`,
+    );
+  }
+}
+
+export interface CredentialProvider {
+  acquire(deps: { sql: SqlStorage; keks: KekSource }, connection: ConnectionInfo, signal?: AbortSignal): Promise<Acquired>;
+}
+
+const KINDS: CredentialKind[] = ["api_key", "access_token", "refresh_token", "client_secret"];
+
+/** Credentials as stored: an API key is sent as `Authorization: Bearer`; nothing refreshes. */
+export const storedCredentials: CredentialProvider = {
+  async acquire({ sql, keks }, connection) {
+    if (connection.status !== "ready" || connection.kind === "oauth") throw new Unavailable(connection.label, "needs_signin");
+    const secrets: string[] = [];
+    const values = new Map<CredentialKind, string>();
+    try {
+      for (const kind of KINDS) {
+        const value = await readCredential(sql, keks, connection.id, kind);
+        if (value) {
+          values.set(kind, value);
+          secrets.push(value);
+        }
+      }
+    } catch (error) {
+      if (error instanceof KekMissing) throw new Unavailable(connection.label, "key_missing", error.kekId);
+      throw error;
+    }
+    const key = values.get("api_key");
+    if (connection.kind === "api_key" && key === undefined) throw new Unavailable(connection.label, "needs_signin");
+    return { generation: connection.generation, headers: key === undefined ? ({} as Record<string, string>) : { Authorization: `Bearer ${key}` }, secrets };
+  },
+};

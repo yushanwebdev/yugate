@@ -8,9 +8,11 @@ const write = console.log.bind(console);
 /** Replaceable by tests. */
 export const sink = { write: (line: string): void => write(line) };
 
-const EVENTS = new Set(["request", "error", "oauth_error", "console"]);
+const EVENTS = new Set(["request", "mcp", "error", "oauth_error", "console"]);
 const METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]);
 const LEVELS = new Set(["log", "info", "warn", "error", "debug", "trace"]);
+/** JSON-RPC methods `/mcp` logs by name; the handler maps every other one to `other`. */
+const RPC = new Set(["initialize", "ping", "server/discover", "tools/list", "tools/call", "other"]);
 const matches = (pattern: RegExp) => (v: unknown) => typeof v === "string" && pattern.test(v);
 
 const FIELDS: Record<string, (value: unknown) => boolean> = {
@@ -22,6 +24,11 @@ const FIELDS: Record<string, (value: unknown) => boolean> = {
   errorClass: matches(/^[A-Za-z]{1,64}$/),
   code: matches(/^[a-z0-9_]{1,64}$/),
   level: (v) => typeof v === "string" && LEVELS.has(v),
+  // `/mcp` metadata (001 plan step 7): which era, which call, which connection, how long a name.
+  rpc: (v) => typeof v === "string" && RPC.has(v),
+  protocol: matches(/^\d{4}-\d{2}-\d{2}$/),
+  connection: matches(/^[a-z0-9-]{1,16}$/),
+  nameLength: (v) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 256,
 };
 
 export function log(event: string, fields: Record<string, unknown> = {}): void {
