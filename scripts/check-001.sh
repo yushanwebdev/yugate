@@ -214,6 +214,13 @@ stage_conformance() {
   node test/e2e/conformance/run.mjs "$LIVE" "$WORK" "$PORT" || fail "conformance"
 }
 
+# Plan step 8: OAuth upstream connections with the real command line and a passkey on the ticket page,
+# two accounts on one upstream, the callback attacks, a restart mid-flow, refresh races and a redirected
+# token endpoint; starts the fixtures and its own gateway.
+stage_connections() {
+  node test/e2e/connections/run.mjs "$LIVE" "$WORK" "$PORT" || fail "connections"
+}
+
 stage_coverage() {
   node scripts/check-001/coverage.mjs "$WORK/vitest.json" "$LIVE" || fail "coverage"
 }
@@ -228,7 +235,7 @@ PENDING=(
 )
 
 [ $# -eq 0 ] || { echo "FAIL: unknown argument $1 (--deployed is built in Plan step 11)" >&2; exit 2; }
-for CURRENT in install static tests gateway egress fixtures passkeys authorize cli grants mcp conformance coverage; do
+for CURRENT in install static tests gateway egress fixtures passkeys authorize cli grants mcp conformance connections coverage; do
   echo "== $CURRENT"
   "stage_$CURRENT"
 done

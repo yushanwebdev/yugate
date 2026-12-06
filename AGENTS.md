@@ -17,6 +17,9 @@ npx --no-install playwright install --with-deps chromium-headless-shell
 - Grants in a real browser (approved, listed and revoked with the command line, refresh reuse): `node test/e2e/grants/run.mjs`
 - The gateway core in a real browser, all three protocol revisions, and availability under load
   (own gateway and fixtures): `node test/e2e/mcp/run.mjs`
+- OAuth upstream connections in a real browser (add, sign in with a passkey on the ticket page, the
+  callback attacks, a restart mid-flow, refresh races, a redirected token endpoint; own gateway and
+  fixtures): `node test/e2e/connections/run.mjs`
 - The official conformance suite against the gateway, both revisions (own gateway, fixtures, and the
   adapter in `scripts/conformance/`): `node test/e2e/conformance/run.mjs`
 - The `yugate` command line: `node cli/yugate.mjs --help`; end to end in a real browser (own gateway
@@ -43,6 +46,12 @@ scripts/check-001.sh
 - `src/mcp/` is `/mcp`: the grant check, the per-connection tool catalog, sticky exposed tool names,
   `tools/call` with the authorization point, redaction, budgets and in-memory rate buckets.
   `credentials.ts` is the interface step 8 adds refresh behind.
+- `src/connections/` is how yugate is a client of an upstream: API-key rows and, for OAuth,
+  `register.ts` (discovery and the registration order), `setup.ts` (add and preview),
+  `tickets.ts` (`issueTicket` is what step 9's reconnect link calls), `flows.ts` (start and finish
+  of one sign-in), `oauth-credentials.ts` (the provider behind `src/mcp/credentials.ts`: refresh,
+  single flight, compare-and-set) and `handlers.ts` (ticket page, callback, client document).
+  Routes with an id in the path are `prefix: true` entries in `src/routes.ts`.
 - `cli/` is the `yugate` command line: plain Node with no dependencies, using only the admin API
   (`src/admin/`) and the sign-in routes (`src/cli-login/`).
 - Every test title starts with `[case-id]`, and the id has a row in `scripts/check-001/criteria.tsv`.
@@ -96,6 +105,11 @@ Delete a row once the mistake is impossible.
   not `callTool` (which would validate output schemas and mirror `Mcp-Param-*` headers).
 - SDK servers stamp `ttlMs: 0` on every `tools/list`, so the 60 s default only applies to upstreams
   that omit it (the fixture's `stripTtl`).
+- A callback and the ticket page's `start` answer from SQLite only (`upstream_flows`, `tickets`): the
+  object may restart between them. Only a finished flow clears the `__Host-yg_f` cookie, so a stranger's
+  refused request cannot wipe the owner's.
+- `McpState.anonymous` is the egress path for discovery (anonymous GET); a test replaces it together with
+  `McpState.transport`. A PKCE verifier is sealed with kind `pkce_verifier` and wiped when the flow is taken.
 - An upstream asking for input surfaces as `-32021` or `input_required`; both become an error result
   naming the connection.
 
