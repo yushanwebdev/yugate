@@ -468,7 +468,7 @@ async function run() {
       const before = (await toolCalls()).length;
       const responses = { reconnect: { action: "accept" } };
       const state = first.result.requestState;
-      const flipped = `${state.slice(0, -2)}${state.endsWith("A") ? "B" : "A"}${state.slice(-1)}`;
+      const flipped = `${state.slice(0, -2)}${state.at(-2) === "A" ? "B" : "A"}${state.slice(-1)}`;
       for (const bad of [flipped, state.slice(1), `${state}x`, "garbage", modernState]) {
         const refused = await modern.call("oauthfix-work__whoami", { n: 1 }, { requestState: bad, inputResponses: responses });
         assert.equal(refused.error?.code, -32602, `${bad}: ${refused.text}`);

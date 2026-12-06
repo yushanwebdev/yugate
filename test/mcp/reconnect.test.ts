@@ -349,7 +349,8 @@ describe("requestState (criterion 10: a modified requestState is refused)", () =
     const first = (await modernCall(harness, tool, { a: 1 }, { url: true })).final?.result;
     return { harness, tool, state: first?.requestState as string };
   };
-  const flip = (state: string) => `${state.slice(0, -2)}${state.endsWith("A") ? "B" : "A"}${state.slice(-1)}`;
+  // Changes the second-to-last character to a different one (never a no-op, whatever the state holds).
+  const flip = (state: string) => `${state.slice(0, -2)}${state.at(-2) === "A" ? "B" : "A"}${state.slice(-1)}`;
 
   it("[reconnect-state-modified] a retry whose requestState was changed is refused, and sends nothing upstream", async () => {
     await withOAuth(async (ctx) => {
@@ -357,6 +358,7 @@ describe("requestState (criterion 10: a modified requestState is refused)", () =
       expect((await ctx.signIn("oauthfix-work", WORK)).status).toBe(200);
       const seen = ctx.oauth.mcp.of("tools/call").length;
       for (const bad of [flip(state), state.slice(1), `${state}x`, "", "not-a-state", state.replace(/^./, state[0] === "a" ? "b" : "a")]) {
+        expect(bad, "a modified state differs from the issued one").not.toBe(state);
         const retry = await modernCall(harness, tool, { a: 1 }, { url: true, state: bad, responses: { reconnect: { action: "accept" } } });
         expect(retry.final?.error?.code, bad).toBe(-32602);
         expect(retry.final?.result).toBeUndefined();
