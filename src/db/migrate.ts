@@ -1,6 +1,7 @@
 import { PASSKEYS_MIGRATION } from "./migrations/002-passkeys";
 import { CONSENT_MIGRATION } from "./migrations/003-consent";
 import { ADMIN_MIGRATION } from "./migrations/004-admin";
+import { GRANTS_MIGRATION } from "./migrations/005-grants";
 
 /**
  * Append-only list of schema migrations; the index + 1 is the schema version kept in `meta`.
@@ -11,6 +12,7 @@ const MIGRATIONS: string[] = [
   PASSKEYS_MIGRATION,
   CONSENT_MIGRATION,
   ADMIN_MIGRATION,
+  GRANTS_MIGRATION,
 ];
 
 export function migrate(storage: DurableObjectStorage): void {

@@ -49,21 +49,22 @@ describe("logger", () => {
   it("[log-oauth-error] the library's onError logs the code only", async () => {
     const response = await SELF.fetch(`${ISSUER}/token`, {
       method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded", "CF-Connecting-IP": "192.0.2.1" },
-      body: `grant_type=refresh_token&client_id=${SECRET}&refresh_token=${SECRET}`,
+      // The library answers what yugate's own token wrapper leaves to it: this is not a form.
+      headers: { "Content-Type": "application/json", "CF-Connecting-IP": "192.0.2.1" },
+      body: JSON.stringify({ grant_type: "refresh_token", client_id: SECRET, refresh_token: SECRET }),
     });
     expect(response.status).toBeGreaterThanOrEqual(400);
-    expect(parsed()).toEqual([{ event: "oauth_error", status: response.status, code: "invalid_client" }]);
+    expect(parsed()).toEqual([{ event: "oauth_error", status: response.status, code: "invalid_request" }]);
   });
 
   it("[log-boundary-object] an error thrown inside the object yields a generic 500 and one log line", async () => {
     const { status, body } = await inGateway(crypto.randomUUID(), async (instance, state) => {
-      state.storage.sql.exec("DROP TABLE oauth_kv");
+      state.storage.sql.exec("DROP TABLE grant_meta");
       const response = await instance.fetch(
         new Request(`${ISSUER}/token`, {
           method: "POST",
           headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          body: `grant_type=refresh_token&client_id=${SECRET}&refresh_token=${SECRET}`,
+          body: `grant_type=refresh_token&client_id=${SECRET}&refresh_token=owner:${"g".repeat(16)}:${"s".repeat(32)}`,
         }),
       );
       return { status: response.status, body: await response.text() };
