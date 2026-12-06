@@ -2126,6 +2126,8 @@ exit 0
 
 Criteria 1 to 11 and 13 are ticked on this evidence. Criterion 12 waits for Plan step 11 (deploy with the owner).
 
+PR: https://github.com/yushanwebdev/yugate/pull/1 (new public repo `yushanwebdev/yugate`; the earlier repo of that name had been renamed `yugate-old`, whose redirect the new repo replaces).
+
 ## Review
 
 Written by cross-review: findings with evidence, and the verdict.
