@@ -1,12 +1,21 @@
 #!/usr/bin/env bash
 # The signal of docs/work/001-one-gateway-endpoint.md. Local only: no Cloudflare account or login.
 #
-# Stages run in order and stop at the first failure. A built stage that cannot run fails; a stage
-# whose Plan step is not built yet is listed as PENDING. To add one: write stage_<name>, move its
-# line from PENDING into the run list at the bottom, and add its cases to check-001/criteria.tsv.
-# Plan step 10 removes PENDING altogether.
+# Stages run in order and stop at the first failure; each starts from state of its own, removed first,
+# so two runs in a row behave alike. Where they sit in the Signal:
+#   step 1  conformance (the official suite, both revisions; its authorization scenarios in gateway, authorize)
+#   step 2  signal (the three clients, as written), reconnect (every era in depth)
+#   step 3  vitest (tests), egress, passkeys, authorize, grants, connections, reconnect, mcp
+#   step 4  mcp (availability under load)
+#   step 5  scan (the scan checked against itself), signal (the scan over the real run)
+#   step 6  signal (latency guard)
+#   step 7  coverage
+# `--deployed <url>` (Plan step 11) is not built.
+# To add a stage: write stage_<name>, add it to the run list at the bottom, and add its cases to
+# check-001/criteria.tsv.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+rm -rf .wrangler/state/check-001*
 
 PORT="${PORT:-8787}"
 ISSUER="http://localhost:$PORT"
@@ -209,7 +218,8 @@ stage_mcp() {
 }
 
 # Signal step 1: the vendored reference server (hash-checked by the fixtures) connected as `conf`
-# behind the gateway, and the official suite run through the test adapter for both revisions.
+# behind the gateway, and the official suite run through the test adapter for both revisions. It also
+# fails when a scenario of the frozen set has no results or a skipped check is not allowed.
 stage_conformance() {
   node test/e2e/conformance/run.mjs "$LIVE" "$WORK" "$PORT" || fail "conformance"
 }
@@ -228,23 +238,25 @@ stage_reconnect() {
   node test/e2e/reconnect/run.mjs "$LIVE" "$WORK" "$PORT" || fail "reconnect"
 }
 
+# Signal steps 2, 5 and 6: the setup of the Signal through the command line, the three scripted clients
+# (tool lists, calls, the other profile, a profile change, progress, reconnect), the latency guard, and
+# the secret scan over every response, log line, fixture recording and stored file.
+stage_signal() {
+  node test/e2e/signal/run.mjs "$LIVE" "$WORK" "$PORT" || fail "signal"
+}
+
+# Signal step 5, the scan itself: clean sources pass, and a canary planted in each source fails it.
+stage_scan() {
+  node scripts/check-001/scan.mjs "$LIVE" || fail "the secret scan does not catch a planted canary"
+}
+
 stage_coverage() {
   node scripts/check-001/coverage.mjs "$WORK/vitest.json" "$LIVE" || fail "coverage"
 }
 
-PENDING=(
-  "Signal 2: end-to-end with three scripted clients (steps 4-9)"
-  "Signal 3: attack suite (steps 2-9)"
-  "Signal 5: secret scan (step 10)"
-  "Signal 6: latency guard (step 10)"
-  "Signal 7: every criterion except 12 has a passing case (step 10)"
-  "--deployed <url> (step 11)"
-)
-
 [ $# -eq 0 ] || { echo "FAIL: unknown argument $1 (--deployed is built in Plan step 11)" >&2; exit 2; }
-for CURRENT in install static tests gateway egress fixtures passkeys authorize cli grants mcp conformance connections reconnect coverage; do
+for CURRENT in install static tests scan gateway egress fixtures passkeys authorize cli conformance signal grants connections reconnect mcp coverage; do
   echo "== $CURRENT"
   "stage_$CURRENT"
 done
-printf 'PENDING %s\n' "${PENDING[@]}"
-echo "check-001: built stages passed; ${#PENDING[@]} stages pending, so the 001 signal is not met yet"
+echo "check-001: every stage passed (criterion 12 and --deployed are Plan step 11)"
