@@ -1,0 +1,94 @@
+# Checks the conformance suite is expected to fail against the gateway (Signal step 1 of 001).
+# Each group names the line of 001 "Out of scope" it relies on. A stale entry fails the run.
+server:
+  # An upstream server's own requests for input are not passed through (Out of scope: upstream input requests)
+  - input-required-result-basic-elicitation:sep-2322-elicitation-incomplete
+  - input-required-result-basic-list-roots:sep-2322-list-roots-incomplete
+  - input-required-result-basic-sampling:sep-2322-sampling-incomplete
+  - input-required-result-capability-check:sep-2322-respect-client-capabilities
+  - input-required-result-missing-input-response:sep-2322-missing-response-rerequests
+  - input-required-result-multi-round:sep-2322-multi-round-r1
+  - input-required-result-multiple-input-requests:sep-2322-multiple-inputs-incomplete
+  - input-required-result-non-tool-request:sep-2322-non-tool-incomplete
+  - input-required-result-request-state:sep-2322-request-state-incomplete
+  - input-required-result-result-type:sep-2322-result-type-included
+  - input-required-result-tampered-state:sep-2322-reject-tampered-state
+  - input-required-result-validate-input:sep-2322-error-on-protocol-error
+  - input-required-result-validate-input:sep-2322-validate-input-responses
+  # Embedded resources in upstream results become a text note (Out of scope: resource content)
+  - tools-call-embedded-resource:tools-call-embedded-resource
+  - tools-call-mixed-content:tools-call-mixed-content
+  # MCP resources, prompts and completions from upstream servers (Out of scope)
+  - caching:sep-2549-prompts-list-caching-hints
+  - caching:sep-2549-resources-list-caching-hints
+  - caching:sep-2549-resources-templates-list-caching-hints
+  - completion-complete:completion-complete
+  - prompts-get-embedded-resource:prompts-get-embedded-resource
+  - prompts-get-simple:prompts-get-simple
+  - prompts-get-with-args:prompts-get-with-args
+  - prompts-get-with-image:prompts-get-with-image
+  - prompts-list:prompts-list
+  - resources-list:resources-list
+  - resources-read-binary:resources-read-binary
+  - resources-read-text:resources-read-text
+  - resources-templates-read:resources-templates-read
+  - sep-2164-resource-not-found:sep-2164-data-uri
+  - sep-2164-resource-not-found:sep-2164-error-code
+  # The Tasks extension (Out of scope: sampling, roots, logging, the Tasks extension and MCP Apps)
+  - tasks-capability-negotiation:sep-2663-server-rejects-undeclared-client
+  - tasks-capability-negotiation:sep-2663-tasks-methods-non-declaring
+  - tasks-capability-negotiation:tasks-extension-advertised
+  - tasks-capability-negotiation:tasks-per-request-meta-opt-in
+  - tasks-dispatch-and-envelope:sep-2663-durable-create-strong-consistency
+  - tasks-dispatch-and-envelope:sep-2663-legacy-task-param-ignored
+  - tasks-dispatch-and-envelope:sep-2663-tasks-get-invalid-task-id-32602
+  - tasks-dispatch-and-envelope:tasks-immediate-result-shortcut
+  - tasks-dispatch-and-envelope:tasks-result-type-complete-on-non-task-responses
+  - tasks-dispatch-and-envelope:tasks-server-directed-creation-no-hint
+  - tasks-lifecycle:sep-2663-cancel-ack-empty-result
+  - tasks-lifecycle:sep-2663-result-type-task-on-create
+  - tasks-lifecycle:sep-2663-tasks-get-status-completed
+  - tasks-lifecycle:sep-2663-tasks-get-status-failed
+  - tasks-lifecycle:sep-2663-tasks-get-status-working
+  - tasks-lifecycle:sep-2663-tool-error-uses-completed-status
+  - tasks-lifecycle:tasks-cancel-terminal-idempotent-ack
+  - tasks-lifecycle:tasks-sync-tool-call
+  - tasks-mrtr-composition:sep-2663-mrtr-synchronous-before-task-creation
+  - tasks-mrtr-input:sep-2663-tasks-get-status-input-required
+  - tasks-mrtr-input:tasks-mrtr-partial-fulfillment
+  - tasks-mrtr-input:tasks-mrtr-tasks-update-resumes
+  - tasks-request-headers:sep-2663-routing-headers-accepted-on-tasks-get
+  - tasks-request-headers:sep-2663-server-rejects-mismatched-mcp-name-on-tasks-get
+  - tasks-request-headers:tasks-headers-tolerate-mcp-method-on-tools-call
+  - tasks-request-state-removal:tasks-request-state-removal-setup
+  - tasks-required-task-error:sep-2663-server-returns-missing-capability-when-required
+  - tasks-wire-fields:tasks-no-early-ttl-expiry
+  - tasks-wire-fields:tasks-no-related-task-meta-on-inlined-result
+  - tasks-wire-fields:tasks-wire-field-renames
+  # The reference server declares no x-mcp-header tool, so the suite cannot test it, directly or behind the gateway (SEP-2243 parameter mirroring is not forwarded)
+  - http-custom-header-server-validation:sep-2243-server-decode-base64
+  - http-custom-header-server-validation:sep-2243-server-no-xmcp-tool
+  - http-custom-header-server-validation:sep-2243-server-reject-invalid-param-chars
+  - http-custom-header-server-validation:sep-2243-server-reject-param-mismatch
+  - http-custom-header-server-validation:sep-2243-server-validate-param-match
+  # The reference tool needs a client capability the gateway does not pass on (Out of scope: upstream input requests, subscriptions)
+  - server-stateless:sep-2575-missing-capability-http-400
+  - server-stateless:sep-2575-server-rejects-undeclared-capability
+  # Revision 2025-11-25 only: the same lines of Out of scope
+  # MCP resources, prompts and completions from upstream servers (Out of scope)
+  - completion-complete:completion-complete
+  - resources-subscribe:resources-subscribe
+  - resources-unsubscribe:resources-unsubscribe
+  # Sampling, Roots and Logging (Out of scope)
+  - logging-set-level:logging-set-level
+  - tools-call-sampling:tools-call-sampling
+  - tools-call-with-logging:tools-call-with-logging
+  # An upstream server's own requests for input are not passed through (Out of scope: upstream input requests)
+  - tools-call-elicitation:tools-call-elicitation
+  - elicitation-sep1034-defaults:elicitation-sep1034-general
+  - elicitation-sep1330-enums:elicitation-sep1330-general
+  # Legacy harnesses are served statelessly: no Mcp-Session-Id, GET and DELETE on /mcp answer 405 (criterion 5)
+  - server-sse-multiple-streams:server-sse-multiple-streams-session
+  - server-sse-polling:server-sse-polling-session
+  - server-sse-polling:server-sse-priming-event
+  - server-sse-polling:server-sse-retry-field

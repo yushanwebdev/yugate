@@ -11,6 +11,7 @@ import { logError } from "./log/logger";
 import { serverError, withErrorBoundary } from "./log/boundary";
 import { providerOptions } from "./oauth/provider";
 import { SetupLimiter } from "./passkeys/limit";
+import { McpState } from "./mcp/state";
 import { findRoute } from "./routes";
 import { handleToken } from "./token/handler";
 import { TokenState } from "./token/state";
@@ -24,6 +25,8 @@ export class Gateway extends DurableObject<Env> {
   private readonly setupLimiter = new SetupLimiter();
   private readonly authorize = new AuthorizeState();
   private readonly tokens = new TokenState();
+  /** In-memory state of `/mcp`; tests replace its parts. */
+  readonly mcp = new McpState();
   private api?: OAuthHelpers;
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -54,11 +57,17 @@ export class Gateway extends DurableObject<Env> {
 
   override fetch(request: Request): Promise<Response> {
     this.requestCount++;
-    const route = findRoute(new URL(request.url).pathname)?.path;
+    const found = findRoute(new URL(request.url).pathname);
+    const route = found?.path;
     return withErrorBoundary(request, route, async () => {
       const issuer = parseIssuer(this.env.YUGATE_ISSUER);
       if (!issuer) return serverError();
       if (!isOwnHostAndOrigin(request, issuer)) return new Response(null, { status: 403 });
+      // In-memory buckets: a refused request writes nothing (ADR-0010).
+      if (found?.rateLimit) {
+        const wait = this.mcp.rate[found.rateLimit].take(`${found.path}|${request.headers.get("CF-Connecting-IP") ?? "unknown"}`);
+        if (wait) return new Response(null, { status: 429, headers: { "Retry-After": String(wait), "Cache-Control": "no-store" } });
+      }
       if (route === "/register" && request.method === "POST") {
         const refused = admitRegistration(request, this.ctx.storage.sql, this.authorize.registrations);
         if (refused) return refused;
@@ -67,7 +76,7 @@ export class Gateway extends DurableObject<Env> {
       const env = {
         ...this.env,
         OAUTH_KV: new SqliteKV(this.ctx.storage.sql),
-        OWNER: { storage: this.ctx.storage, setupLimiter: this.setupLimiter, authorize: this.authorize, tokens: this.tokens },
+        OWNER: { storage: this.ctx.storage, setupLimiter: this.setupLimiter, authorize: this.authorize, tokens: this.tokens, mcp: this.mcp },
       };
       // A fresh context per request: the library sets `props` and `auth` on it.
       const context = {

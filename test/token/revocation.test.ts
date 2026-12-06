@@ -25,7 +25,7 @@ describe("revocation requests at /token", () => {
       const next = await rotate(owner, grant, grant.tokens.refresh_token);
       expect((await revocation(owner, grant.clientId, grant.tokens.access_token)).status).toBe(200);
       expect(await mcpStatus(owner, grant.tokens.access_token)).toBe(401);
-      expect(await mcpStatus(owner, next.access_token)).toBe(501);
+      expect(await mcpStatus(owner, next.access_token)).toBe(200);
       expect(meta(owner, grant.grantId).revoked_at).toBeNull();
       expect((await refresh(owner, grant.clientId, next.refresh_token)).status).toBe(200);
     });

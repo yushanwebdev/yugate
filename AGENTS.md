@@ -15,6 +15,10 @@ npx --no-install playwright install --with-deps chromium-headless-shell
 - Passkey pages in a real browser: `node test/e2e/passkeys/run.mjs` (headless Chromium, own gateway)
 - Consent and approval in a real browser against the fixtures: `node test/e2e/authorize/run.mjs`
 - Grants in a real browser (approved, listed and revoked with the command line, refresh reuse): `node test/e2e/grants/run.mjs`
+- The gateway core in a real browser, all three protocol revisions, and availability under load
+  (own gateway and fixtures): `node test/e2e/mcp/run.mjs`
+- The official conformance suite against the gateway, both revisions (own gateway, fixtures, and the
+  adapter in `scripts/conformance/`): `node test/e2e/conformance/run.mjs`
 - The `yugate` command line: `node cli/yugate.mjs --help`; end to end in a real browser (own gateway
   and fixtures, needs `python3`): `node test/e2e/cli/run.mjs`
 - Fixture smoke tests (Node, not vitest): `npm run test:fixtures`; all fixtures running until Ctrl-C:
@@ -36,6 +40,9 @@ scripts/check-001.sh
   handlers (listed in `src/pages.ts`). A path that is not listed gets 404 at the edge.
 - `src/token/` wraps every `/token` request (refresh reuse rule, ADR-0006); `src/grants/` holds revocation,
   grant lifetimes and the object's alarm (cleanup retries, purge of unapproved clients).
+- `src/mcp/` is `/mcp`: the grant check, the per-connection tool catalog, sticky exposed tool names,
+  `tools/call` with the authorization point, redaction, budgets and in-memory rate buckets.
+  `credentials.ts` is the interface step 8 adds refresh behind.
 - `cli/` is the `yugate` command line: plain Node with no dependencies, using only the admin API
   (`src/admin/`) and the sign-in routes (`src/cli-login/`).
 - Every test title starts with `[case-id]`, and the id has a row in `scripts/check-001/criteria.tsv`.
@@ -83,6 +90,14 @@ Delete a row once the mistake is impossible.
   library's own client lookup (a Client ID Metadata Document fetch) seeds a grant first with `test/e2e/grants/seed.mjs`.
 - `workerd` has no `fetch` `redirect: "error"`, and its `node:dns` calls the global `fetch` against
   `cloudflare-dns.com`, so the `node:dns` resolver is not independent of the DoH one.
+- Upstream calls run through one shared SDK client per connection; the per-call scope (principal,
+  credential generation) travels in an `AsyncLocalStorage` (`src/mcp/upstream.ts`) into its custom
+  `fetch`, where the authorization point runs synchronously before the send. Use `client.request`,
+  not `callTool` (which would validate output schemas and mirror `Mcp-Param-*` headers).
+- SDK servers stamp `ttlMs: 0` on every `tools/list`, so the 60 s default only applies to upstreams
+  that omit it (the fixture's `stripTtl`).
+- An upstream asking for input surfaces as `-32021` or `input_required`; both become an error result
+  naming the connection.
 
 ## Read when
 
