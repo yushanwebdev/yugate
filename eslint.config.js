@@ -3,7 +3,7 @@ import tseslint from "typescript-eslint";
 
 export default tseslint.config(
   // The last one is vendored and never edited (ADR-0008).
-  { ignores: ["node_modules/", ".wrangler/", ".scratch/", "test/fixtures/conformance-ref/"] },
+  { ignores: ["node_modules/", ".wrangler/", "**/.wrangler/", ".scratch/", "test/fixtures/conformance-ref/"] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
@@ -21,6 +21,11 @@ export default tseslint.config(
         { selector: "ImportExpression[source.value='cloudflare:sockets']", message: "Forbidden by ADR-0005." },
       ],
     },
+  },
+  {
+    // The throwaway probe Worker runs on workerd, not Node.
+    files: ["scripts/egress-probe/worker.mjs"],
+    languageOptions: { globals: { performance: "readonly" } },
   },
   {
     files: ["scripts/**/*.mjs", "test/**/*.mjs"],

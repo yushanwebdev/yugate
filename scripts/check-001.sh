@@ -10,11 +10,18 @@
 #   step 5  scan (the scan checked against itself), signal (the scan over the real run)
 #   step 6  signal (latency guard)
 #   step 7  coverage
-# `--deployed <url>` (Plan step 11) is not built.
+#   11      deployed (the --deployed check rehearsed against a local gateway)
+# `--deployed <url> [--cold-start] [--waive <case-id>]...` (Plan step 11) runs none of these stages: it checks the
+# gateway deployed at <url> over the internet (scripts/check-001/deployed.mjs, steps in docs/deploy.md).
 # To add a stage: write stage_<name>, add it to the run list at the bottom, and add its cases to
 # check-001/criteria.tsv.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# Before any local state is touched: the deployed check needs no wrangler, fixtures, browser or port.
+if [ "${1:-}" = "--deployed" ]; then
+  shift
+  exec node scripts/check-001/deployed.mjs "$@"
+fi
 rm -rf .wrangler/state/check-001*
 
 PORT="${PORT:-8787}"
@@ -250,13 +257,19 @@ stage_scan() {
   node scripts/check-001/scan.mjs "$LIVE" || fail "the secret scan does not catch a planted canary"
 }
 
+# Plan step 11, rehearsed: `--deployed` run against a local gateway with the fixtures, the owner's step done in
+# headless Chromium. It shows the check's logic, not Cloudflare: the real run is docs/deploy.md; starts its own gateway.
+stage_deployed() {
+  node test/e2e/deployed/run.mjs "$LIVE" "$WORK" "$PORT" || fail "deployed rehearsal"
+}
+
 stage_coverage() {
   node scripts/check-001/coverage.mjs "$WORK/vitest.json" "$LIVE" || fail "coverage"
 }
 
-[ $# -eq 0 ] || { echo "FAIL: unknown argument $1 (--deployed is built in Plan step 11)" >&2; exit 2; }
-for CURRENT in install static tests scan gateway egress fixtures passkeys authorize cli conformance signal grants connections reconnect mcp coverage; do
+[ $# -eq 0 ] || { echo "FAIL: unknown argument $1 (the one option is --deployed <url>)" >&2; exit 2; }
+for CURRENT in install static tests scan gateway egress fixtures passkeys authorize cli conformance signal grants connections reconnect mcp deployed coverage; do
   echo "== $CURRENT"
   "stage_$CURRENT"
 done
-echo "check-001: every stage passed (criterion 12 and --deployed are Plan step 11)"
+echo "check-001: every stage passed (criterion 12 is the --deployed check, docs/deploy.md)"
