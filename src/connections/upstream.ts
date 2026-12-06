@@ -6,14 +6,17 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import { EgressError } from "../egress/error";
 import { credentialedFetch } from "../egress/install";
 
-export async function discoverTools(url: string, apiKey: string | null) {
+export async function discoverTools(url: string, apiKey: string | null, apiKeyHeader: string | null = null) {
   const target = new URL(url);
   const send = credentialedFetch({ origin: target.origin }, "tools_list");
   // Kept here because the SDK wraps what its fetch throws.
   let refused: EgressError | undefined;
   const fetch = async (input: string | URL, init?: RequestInit) => {
     const headers = new Headers(init?.headers);
-    if (apiKey !== null) headers.set("Authorization", `Bearer ${apiKey}`);
+    if (apiKey !== null) {
+      if (apiKeyHeader) headers.set(apiKeyHeader, apiKey);
+      else headers.set("Authorization", `Bearer ${apiKey}`);
+    }
     try {
       return await send(input, { ...init, headers });
     } catch (error) {

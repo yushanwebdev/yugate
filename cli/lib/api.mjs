@@ -14,6 +14,7 @@ const messages = {
   invalid_label: () => "A connection label is 1 to 16 lowercase letters, digits and single inner hyphens.",
   invalid_url: () => "The upstream URL must be https on port 443, with a host name and no user or fragment.",
   invalid_api_key: () => "That API key cannot be sent in an HTTP header.",
+  invalid_api_key_header: () => "--api-key-header takes a plain header name (letters, digits and - only), not one yugate or HTTP itself uses (Host, Cookie, Content-*, Mcp-*).",
   profile_exists: () => "That profile already exists.",
   label_exists: () => "That label is already taken.",
   unknown_profile: () => "There is no such profile.",

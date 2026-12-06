@@ -27,18 +27,20 @@ export interface NewConnection {
   url: string;
   auth: AuthKind;
   apiKey: Sealed | null;
+  /** The header the key goes in; null or absent for `Authorization: Bearer`. */
+  apiKeyHeader?: string | null;
   oauth?: NewOAuth;
   profileIds: string[];
 }
 
 /** Saves the connection, its credential and its memberships at once; false when the label is taken. */
 export function saveConnection(storage: DurableObjectStorage, connection: NewConnection, now = Date.now()): boolean {
-  const { id, label, url, auth, apiKey, oauth, profileIds } = connection;
+  const { id, label, url, auth, apiKey, apiKeyHeader, oauth, profileIds } = connection;
   const { sql } = storage;
   return storage.transactionSync(() => {
     if (sql.exec("SELECT 1 FROM connections WHERE label = ?", label).toArray().length) return false;
     sql.exec(
-      "INSERT INTO connections (id, label, upstream_url, auth_kind, status, generation, trust_ack_at, created_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)",
+      "INSERT INTO connections (id, label, upstream_url, auth_kind, status, generation, trust_ack_at, created_at, api_key_header) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)",
       id,
       label,
       url,
@@ -46,6 +48,7 @@ export function saveConnection(storage: DurableObjectStorage, connection: NewCon
       oauth ? "needs_signin" : "ready",
       now,
       now,
+      apiKeyHeader ?? null,
     );
     if (oauth) {
       sql.exec(
@@ -62,12 +65,12 @@ export function saveConnection(storage: DurableObjectStorage, connection: NewCon
   });
 }
 
-type Row = { id: string; label: string; upstream_url: string; auth_kind: string; status: string };
+type Row = { id: string; label: string; upstream_url: string; auth_kind: string; status: string; api_key_header: string | null };
 
 /** What the owner may see: never a credential. A connection whose KEK is gone says which. */
 export function listConnections(sql: SqlStorage, keks: KekSource) {
   return sql
-    .exec<Row>("SELECT id, label, upstream_url, auth_kind, status FROM connections ORDER BY label")
+    .exec<Row>("SELECT id, label, upstream_url, auth_kind, status, api_key_header FROM connections ORDER BY label")
     .toArray()
     .map((row) => {
       const profiles = sql
@@ -88,6 +91,7 @@ export function listConnections(sql: SqlStorage, keks: KekSource) {
         auth: row.auth_kind,
         status: missingKek ? "key_missing" : row.status,
         profiles,
+        ...(row.api_key_header && { apiKeyHeader: row.api_key_header }),
         ...(missingKek && { missingKek }),
       };
     });

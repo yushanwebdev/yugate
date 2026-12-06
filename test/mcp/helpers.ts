@@ -81,7 +81,7 @@ export interface Gw {
   owner: Owner;
   upstreams: Map<string, FakeUpstream>;
   /** Adds an API-key connection `label` to the named profiles (`default` unless told). */
-  connect(label: string, options?: { profiles?: string[]; upstream?: FakeUpstream }): Promise<{ id: string; upstream: FakeUpstream }>;
+  connect(label: string, options?: { profiles?: string[]; upstream?: FakeUpstream; apiKeyHeader?: string }): Promise<{ id: string; upstream: FakeUpstream }>;
   /** A new grant for the profile, with its token. */
   grant(profile?: string): Promise<Harness>;
   /** A harness of this era for the grant. */
@@ -108,7 +108,7 @@ export function withGateway<T>(fn: (gw: Gw) => Promise<T>): Promise<T> {
     const gw: Gw = {
       owner,
       upstreams,
-      async connect(label, { profiles = ["default"], upstream } = {}) {
+      async connect(label, { profiles = ["default"], upstream, apiKeyHeader } = {}) {
         const fake = upstream ?? new FakeUpstream(`canary-${label}-key`);
         const fresh = profiles.filter((p) => !known.has(p));
         if (fresh.length) seedProfiles(owner, fresh);
@@ -116,7 +116,7 @@ export function withGateway<T>(fn: (gw: Gw) => Promise<T>): Promise<T> {
         const id = crypto.randomUUID().replaceAll("-", "");
         const apiKey = await sealCredential(holder.env, id, "api_key", fake.key);
         const saved = saveConnection(owner.state.storage, {
-          id, label, url: `https://${label}.test/mcp`, auth: "api_key", apiKey, profileIds: profiles.map(profileId),
+          id, label, url: `https://${label}.test/mcp`, auth: "api_key", apiKey, apiKeyHeader, profileIds: profiles.map(profileId),
         });
         if (!saved) throw new Error(`label ${label} exists`);
         upstreams.set(label, fake);

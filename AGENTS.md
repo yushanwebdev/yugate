@@ -25,6 +25,12 @@ npx --no-install playwright install --with-deps chromium-headless-shell
   `node test/e2e/reconnect/run.mjs`
 - The official conformance suite against the gateway, both revisions (own gateway, fixtures, and the
   adapter in `scripts/conformance/`): `node test/e2e/conformance/run.mjs`
+- The Signal as written (the three clients, the latency guard, and the secret scan over every response,
+  log line, fixture recording and stored file; own gateway and fixtures): `node test/e2e/signal/run.mjs`.
+  `SIGNAL_PLANT=response|log|recording|state` plants a canary in that source first and the run must fail.
+  The scan checked against itself: `node scripts/check-001/scan.mjs`
+- The whole 001 signal, stage by stage, stopping at the first failure (outside any sandbox; needs
+  `npm ci`, Chromium and `python3`): `scripts/check-001.sh`
 - The `yugate` command line: `node cli/yugate.mjs --help`; end to end in a real browser (own gateway
   and fixtures, needs `python3`): `node test/e2e/cli/run.mjs`
 - Fixture smoke tests (Node, not vitest): `npm run test:fixtures`; all fixtures running until Ctrl-C:
@@ -50,7 +56,10 @@ scripts/check-001.sh
   `tools/call` with the authorization point, redaction, budgets and in-memory rate buckets.
   `credentials.ts` is the interface step 8 adds refresh behind. `reconnect.ts` answers a call to a
   connection that needs signing in again, per protocol era (ADR-0011), and seals `requestState`.
-- `src/connections/` is how yugate is a client of an upstream: API-key rows and, for OAuth,
+- `src/crypto/` is envelope encryption of credentials (`envelope.ts`) and `deriveSubkey` (`subkey.ts`):
+  every key derived from the key-encryption key goes through it, one `info` string per purpose.
+- `src/connections/` is how yugate is a client of an upstream: API-key rows (the key goes in
+  `Authorization: Bearer`, or bare in the header `--api-key-header` named, `api-key-header.ts`) and, for OAuth,
   `register.ts` (discovery and the registration order), `setup.ts` (add and preview),
   `tickets.ts` (`issueTicket` is what step 9's reconnect link calls), `flows.ts` (start and finish
   of one sign-in), `oauth-credentials.ts` (the provider behind `src/mcp/credentials.ts`: refresh,

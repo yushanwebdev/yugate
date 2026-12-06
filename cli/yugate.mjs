@@ -15,7 +15,7 @@ const USAGE = `usage:
   yugate profile list
   yugate profile add <profile> <connection>
   yugate profile remove <profile> <connection>
-  yugate connection add <label> <url> [--profile <name>]... (--api-key-stdin | --no-auth | --oauth) [--yes]
+  yugate connection add <label> <url> [--profile <name>]... (--api-key-stdin [--api-key-header <name>] | --no-auth | --oauth) [--yes]
       with --oauth: [--oauth-client-id <id> [--client-secret-stdin]] for a client registered by hand
   yugate connection signin <label> [--no-browser]
   yugate connection list
@@ -95,12 +95,16 @@ async function connectionAdd(label, url, options) {
   if (options["client-secret-stdin"] && !options["oauth-client-id"]) {
     throw new CliError("--client-secret-stdin needs --oauth-client-id.");
   }
+  if (options["api-key-header"] !== undefined && !options["api-key-stdin"]) {
+    throw new CliError("--api-key-header goes with --api-key-stdin.");
+  }
   const from = input();
   try {
     const request = { label, url, profiles: options.profile ?? [], auth: options.oauth ? "oauth" : options["no-auth"] ? "none" : "api_key" };
     if (request.auth === "api_key") {
       request.apiKey = await from.secret("API key: ");
       if (!request.apiKey) throw new CliError("No API key was given on standard input.");
+      if (options["api-key-header"] !== undefined) request.apiKeyHeader = options["api-key-header"];
     }
     if (request.auth === "oauth" && options["oauth-client-id"]) {
       request.oauthClientId = options["oauth-client-id"];
@@ -174,6 +178,7 @@ async function main(argv) {
       "no-browser": { type: "boolean" },
       profile: { type: "string", multiple: true },
       "api-key-stdin": { type: "boolean" },
+      "api-key-header": { type: "string" },
       "no-auth": { type: "boolean" },
       oauth: { type: "boolean" },
       "oauth-client-id": { type: "string" },

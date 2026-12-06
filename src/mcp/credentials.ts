@@ -44,7 +44,7 @@ export interface CredentialProvider {
 
 const KINDS: CredentialKind[] = ["api_key", "access_token", "refresh_token", "client_secret"];
 
-/** Credentials as stored: an API key or access token is sent as `Authorization: Bearer`; nothing refreshes. */
+/** Credentials as stored: an API key or access token is sent as `Authorization: Bearer` (an API key in its connection's own header, bare, when it has one); nothing refreshes. */
 export const storedCredentials: CredentialProvider = {
   async acquire({ sql, keks }, connection) {
     if (connection.status !== "ready") throw new Unavailable(connection.label, "needs_signin");
@@ -65,6 +65,11 @@ export const storedCredentials: CredentialProvider = {
     // An API key, or the access token of a connection that signed in with OAuth, goes as a Bearer.
     const key = connection.kind === "oauth" ? values.get("access_token") : values.get("api_key");
     if (connection.kind !== "none" && key === undefined) throw new Unavailable(connection.label, "needs_signin");
-    return { generation: connection.generation, headers: key === undefined ? ({} as Record<string, string>) : { Authorization: `Bearer ${key}` }, secrets };
+    const headers: Record<string, string> = {};
+    if (key !== undefined) {
+      if (connection.kind === "api_key" && connection.apiKeyHeader) headers[connection.apiKeyHeader] = key;
+      else headers.Authorization = `Bearer ${key}`;
+    }
+    return { generation: connection.generation, headers, secrets };
   },
 };
