@@ -270,6 +270,7 @@ async function run() {
         assert.ok(!table.includes(grant.access_token) && !table.includes(grant.refresh_token));
       }
       assert.match(table, /Legacy fixture harness\s+dcr\s+default/);
+      console.log(table.trimEnd().replace(/^/gm, "    "));
       const text = JSON.stringify(listed);
       for (const grant of [first, second, legacy]) {
         assert.ok(!text.includes(grant.access_token) && !text.includes(grant.refresh_token));
@@ -301,7 +302,9 @@ async function run() {
       const listed = JSON.parse(await ok(["grant", "list", "--json"]));
       assert.deepEqual(listed.map((g) => g.status), ["revoked", "active", "active"]);
       assert.equal(listed[0].revokeReason, "owner");
-      assert.match(await ok(["grant", "list"]), /revoked \(owner\)/);
+      const after = await ok(["grant", "list"]);
+      assert.match(after, /revoked \(owner\)/);
+      console.log(after.trimEnd().replace(/^/gm, "    "));
       await refused(["grant", "revoke", "n".repeat(16)], /no such grant/);
       await refused(["grant", "revoke", "x"], /16 characters/);
       await refused(["grant", "revoke"], /usage/);

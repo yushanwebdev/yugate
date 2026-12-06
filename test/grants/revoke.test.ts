@@ -1,5 +1,7 @@
 // Plan step 6, ADR-0003 (criterion 3, criterion 10 token cases): durable revocation, its retry by
 // the alarm, and what the alarm purges.
+import { env } from "cloudflare:workers";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SqliteKV } from "../../src/db/oauth-kv";
 import { revokeGrant } from "../../src/grants/revoke";
@@ -217,5 +219,24 @@ describe("the alarm", () => {
       expect(meta(owner, live.grantId).revoked_at).toBeNull();
       expect(await mcpStatus(owner, live.tokens.access_token)).toBe(501);
     });
+  });
+
+  it("[grant-alarm-platform] runs when the platform fires the armed alarm", async () => {
+    const stub = env.GATEWAY.get(env.GATEWAY.idFromName(crypto.randomUUID()));
+    await runInDurableObject(stub, async (_instance, state) => {
+      const registered = Math.floor(Date.now() / 1000) - 30 * 3600;
+      state.storage.sql.exec(
+        "INSERT INTO oauth_kv (k, v, exp, meta) VALUES ('client:old', ?, NULL, NULL)",
+        JSON.stringify({ clientId: "old", registrationDate: registered }),
+      );
+      await state.storage.setAlarm(Date.now() + 1000);
+    });
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    const left = await runInDurableObject(stub, async (_instance, state) =>
+      state.storage.sql.exec("SELECT k FROM oauth_kv WHERE k LIKE 'client:%'").toArray(),
+    );
+    expect(left).toEqual([]);
+    // Nothing else is waiting: the alarm is not armed again.
+    expect(await runDurableObjectAlarm(stub)).toBe(false);
   });
 });

@@ -242,3 +242,4 @@ lib-code-ids	3,10
 lib-retry-previous	3,10
 lib-resource-refresh	3,10
 lib-revoke-grant	3
+grant-alarm-platform	13
