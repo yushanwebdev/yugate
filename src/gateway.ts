@@ -57,11 +57,17 @@ export class Gateway extends DurableObject<Env> {
 
   override fetch(request: Request): Promise<Response> {
     this.requestCount++;
-    const route = findRoute(new URL(request.url).pathname)?.path;
+    const found = findRoute(new URL(request.url).pathname);
+    const route = found?.path;
     return withErrorBoundary(request, route, async () => {
       const issuer = parseIssuer(this.env.YUGATE_ISSUER);
       if (!issuer) return serverError();
       if (!isOwnHostAndOrigin(request, issuer)) return new Response(null, { status: 403 });
+      // In-memory buckets: a refused request writes nothing (ADR-0010).
+      if (found?.rateLimit) {
+        const wait = this.mcp.rate[found.rateLimit].take(`${found.path}|${request.headers.get("CF-Connecting-IP") ?? "unknown"}`);
+        if (wait) return new Response(null, { status: 429, headers: { "Retry-After": String(wait), "Cache-Control": "no-store" } });
+      }
       if (route === "/register" && request.method === "POST") {
         const refused = admitRegistration(request, this.ctx.storage.sql, this.authorize.registrations);
         if (refused) return refused;

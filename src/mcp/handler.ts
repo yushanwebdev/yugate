@@ -99,22 +99,32 @@ export const mcpHandler = {
       ...(parsed === undefined ? {} : { parsedBody: parsed }),
     });
 
-    const total = Date.now() - started;
     const { rpc, protocol } = describe(parsed, request);
-    log("mcp", {
-      method: "POST",
-      route: "/mcp",
-      status: response.status,
-      durationMs: total,
-      grantId: grant.grantId,
-      rpc,
-      protocol: declared?.protocolVersion ?? protocol,
-      connection: scope.outcome.connection,
-      nameLength: scope.outcome.nameLength,
-      code: scope.outcome.code,
-    });
-    // Server-Timing only on a JSON body: a stream's headers go out before its work is done.
-    if (!(response.headers.get("Content-Type") ?? "").includes("application/json")) return response;
+    const finish = () =>
+      log("mcp", {
+        method: "POST",
+        route: "/mcp",
+        status: response.status,
+        durationMs: Date.now() - started,
+        grantId: grant.grantId,
+        rpc,
+        protocol: declared?.protocolVersion ?? protocol,
+        connection: scope.outcome.connection,
+        nameLength: scope.outcome.nameLength,
+        code: scope.outcome.code,
+      });
+    if (!(response.headers.get("Content-Type") ?? "").includes("application/json") || !response.body) {
+      // A stream's headers go out before its work is done: it is logged when its body ends.
+      if (!response.body) {
+        finish();
+        return response;
+      }
+      const done = new TransformStream<Uint8Array, Uint8Array>({ flush: finish });
+      return new Response(response.body.pipeThrough(done), response);
+    }
+    // Server-Timing only on a JSON body, which is complete when it is sent.
+    const total = Date.now() - started;
+    finish();
     const timed = new Response(response.body, response);
     timed.headers.set("Server-Timing", `total;dur=${total}, upstream;dur=${scope.upstreamMs.value}`);
     return timed;

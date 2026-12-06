@@ -4,6 +4,7 @@ import { Slots } from "../authorize/concurrency";
 import type { Destination } from "../egress/guard";
 import { credentialedFetch } from "../egress/install";
 import { storedCredentials, type CredentialProvider } from "./credentials";
+import { RateBuckets } from "./buckets";
 import { Semaphore } from "./limits";
 import type { ExposedTool } from "./definition";
 
@@ -34,6 +35,11 @@ export class McpState {
   readonly catalogs = new Map<string, CatalogEntry>();
   readonly fetching = new Map<string, Promise<CatalogEntry | null>>();
   readonly clients = new Map<string, Promise<Client>>();
+  /**
+   * The precise limits behind the Worker's coarse ones (ADR-0010), per client IP and route, for
+   * routes that anonymous traffic can reach and that spend a row or a secret: twice the edge's numbers.
+   */
+  readonly rate = { RL_ANON: new RateBuckets(40, 60_000), RL_TOKEN: new RateBuckets(120, 60_000) };
   /** When each connection's stored catalog rows were last stamped. */
   readonly stamped = new Map<string, number>();
 }

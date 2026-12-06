@@ -136,6 +136,11 @@ async function dispatch(
       outcome.code = "refused";
       throw refusal();
     }
+    if (isProtocolError(error) && error.code === ProtocolErrorCode.MissingRequiredClientCapability) {
+      // The upstream wants to ask the harness something (elicitation, sampling, roots): not passed on.
+      outcome.code = "upstream_input";
+      return errorResult(`Connection ${connection.label} asked for input, which this gateway does not pass on. The call was not completed.`);
+    }
     if (isProtocolError(error)) {
       outcome.code = "upstream_error";
       const clean = redact({ message: error.message, data: error.data }, acquired.secrets);

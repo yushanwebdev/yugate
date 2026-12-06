@@ -51,10 +51,16 @@ export class FakeUpstream {
   extraTools: string[] = [];
   reverseOrder = false;
   echoInDescription = false;
+  /** Answer `server/discover` as an upstream that only speaks 2025 would: no such method. */
+  legacyOnly = false;
+  /** Take `ttlMs` out of `tools/list` answers (the SDK server stamps one; other servers give none). */
+  stripTtl = false;
   /** Answer `tools/list` with this status instead. */
   failList: number | null = null;
   /** Hold every `tools/list` until released. */
   listGate: ReturnType<typeof gate> | null = null;
+  /** Runs while a `tools/list` is being answered, to count concurrency across upstreams. */
+  onList: (() => Promise<void>) | null = null;
   /** Calls in flight, and the most there were at once, for `tools/list`. */
   listing = 0;
   maxListing = 0;
@@ -176,18 +182,27 @@ export class FakeUpstream {
       }
     }
     this.requests.push(entry);
+    if (this.legacyOnly && entry.rpc === "server/discover") {
+      const { id } = (await request.clone().json()) as { id: unknown };
+      return Response.json({ jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found" } });
+    }
     if (request.headers.get("Authorization") !== `Bearer ${this.key}`) {
       return new Response(null, { status: 401, headers: { "WWW-Authenticate": "Bearer" } });
     }
     if (entry.rpc === "tools/list") {
       this.maxListing = Math.max(this.maxListing, ++this.listing);
       try {
+        if (this.onList) await this.onList();
         if (this.listGate) await this.listGate.pass();
         if (this.failList) return new Response("down", { status: this.failList });
       } finally {
         this.listing--;
       }
     }
-    return this.handler.fetch(request);
+    const response = await this.handler.fetch(request);
+    if (!this.stripTtl || entry.rpc !== "tools/list") return response;
+    const headers = new Headers(response.headers);
+    headers.delete("Content-Length");
+    return new Response((await response.text()).replace(/"ttlMs":\d+,?/g, ""), { status: response.status, headers });
   };
 }

@@ -85,7 +85,12 @@ export function clientFor(deps: UpstreamDeps, connection: ConnectionInfo): Promi
   const created = (async () => {
     const client = new Client(
       { name: "yugate", version: "0.0.0" },
-      { versionNegotiation: { mode: "auto" }, inputRequired: { autoFulfill: false } },
+      {
+        versionNegotiation: { mode: "auto" },
+        inputRequired: { autoFulfill: false },
+        // An upstream that gives no `ttlMs` has its tool list kept for 60 s (criterion 8).
+        defaultCacheTtlMs: 60_000,
+      },
     );
     await client.connect(new StreamableHTTPClientTransport(new URL(connection.url), { fetch: upstreamFetch(deps, connection) }));
     return client;
