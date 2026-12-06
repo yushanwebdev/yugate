@@ -425,3 +425,9 @@ mcp-barrier-guard-removed	9,10
 mcp-barrier-guard-revoked	9,10
 mcp-barrier-guard-allowed	9
 egress-dev-map-authority	10
+mcp-catalog-refreshed-token	9
+mcp-catalog-name-secret	9
+mcp-upstream-32042-2026-07-28	8,11
+mcp-upstream-32042-2025-11-25	8,11
+mcp-upstream-32042-2025-06-18	8,11
+mcp-upstream-error-generic	9

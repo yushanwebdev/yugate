@@ -149,15 +149,18 @@ async function dispatch(
     // The sign-in ended while the call was made (the upstream refused its refresh token).
     const unavailable = call.unavailable ?? (error instanceof Unavailable ? error : undefined);
     if (unavailable) return unavailableAnswer(deps, scope, connection, params, ctx, unavailable);
-    if (isProtocolError(error) && error.code === ProtocolErrorCode.MissingRequiredClientCapability) {
-      // The upstream wants to ask the harness something (elicitation, sampling, roots): not passed on.
+    if (isProtocolError(error) && asksForInput(error)) {
+      // The upstream wants to ask the harness something (elicitation, a URL, sampling, roots): not passed on.
+      // Only yugate's own reconnect may answer -32042, and then with its own link.
       outcome.code = "upstream_input";
       return errorResult(`Connection ${connection.label} asked for input, which this gateway does not pass on. The call was not completed.`);
     }
     if (isProtocolError(error)) {
+      // The code, so a harness can tell a bad argument from a failure; never the upstream's own words or data,
+      // which can carry a link or a credential in a form redaction does not know.
       outcome.code = "upstream_error";
-      const clean = redact({ message: error.message, data: error.data }, call.acquired.secrets);
-      throw new ProtocolError(error.code, String(clean.message), clean.data);
+      const code = Number.isInteger(error.code) && error.code >= -32768 && error.code <= -32000 ? error.code : ProtocolErrorCode.InternalError;
+      throw new ProtocolError(code, `Connection ${connection.label} returned an error (${code}).`);
     }
     const egress = call.egress ?? (error instanceof EgressError ? error : undefined);
     logError(error, { code: "call_failed" });
@@ -198,6 +201,13 @@ async function unavailableAnswer(
   });
 }
 
+/** -32021 and -32042, or any error whose data carries elicitations or input requests meant for the client. */
+function asksForInput(error: { code: number; data?: unknown }): boolean {
+  if (error.code === ProtocolErrorCode.MissingRequiredClientCapability || error.code === ProtocolErrorCode.UrlElicitationRequired) return true;
+  const data = error.data;
+  return typeof data === "object" && data !== null && ("elicitations" in data || "inputRequests" in data || "requestState" in data);
+}
+
 function isProtocolError(error: unknown): error is { code: number; message: string; data?: unknown } {
-  return error instanceof Error && typeof (error as { code?: unknown }).code === "number" && error.name === "ProtocolError";
+  return error instanceof Error && typeof (error as { code?: unknown }).code === "number" && /^(ProtocolError|UrlElicitationRequiredError)$/.test(error.name);
 }

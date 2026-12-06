@@ -5,7 +5,8 @@
  * connection is left out and the failure is logged.
  */
 import type { KekSource } from "../crypto/envelope";
-import { logError } from "../log/logger";
+import { forms } from "../connections/redact";
+import { log, logError } from "../log/logger";
 import { profileConnections, type ConnectionInfo } from "./connections";
 import { exposeDefinition, type ExposedTool } from "./definition";
 import { assignNames } from "./names";
@@ -47,6 +48,9 @@ const stored = (sql: SqlStorage, connectionId: string): StoredRow[] =>
     )
     .toArray();
 
+/** True when `text` holds any of the secrets in a form criterion 9 names. */
+const holdsSecret = (text: string, needles: string[]) => needles.some((needle) => text.includes(needle));
+
 const byName = (a: ExposedTool, b: ExposedTool) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 
 /** The last good catalog from storage, if it is under 24 hours old. */
@@ -69,10 +73,17 @@ async function fetchFresh(deps: CatalogDeps, connection: ConnectionInfo, now: nu
   const ttl = (result as { ttlMs?: unknown }).ttlMs;
   const ttlMs = typeof ttl === "number" && Number.isFinite(ttl) && ttl >= 0 ? Math.min(ttl, MAX_TTL_MS) : DEFAULT_TTL_MS;
 
+  // The scope's secrets, not the first credential's: a refresh during the fetch added its successor.
+  const secrets = scope.acquired.secrets;
+  const needles = [...new Set(secrets.filter(Boolean).flatMap(forms))];
+  let leaked = 0;
   const upstream = new Map<string, unknown>();
   for (const tool of result.tools as unknown[]) {
     const name = (tool as { name?: unknown } | null)?.name;
-    if (typeof name === "string" && name.length > 0 && name.length <= 256 && !upstream.has(name)) upstream.set(name, tool);
+    if (typeof name !== "string" || name.length === 0 || name.length > 256 || upstream.has(name)) continue;
+    // A name is stored and served as it is, so one that holds a credential is left out.
+    if (holdsSecret(name, needles)) leaked++;
+    else upstream.set(name, tool);
   }
   const existing = new Map(stored(sql, connection.id).map((r) => [r.upstream_name, r.exposed_name]));
   const names = await assignNames(connection.label, [...upstream.keys()], existing);
@@ -81,13 +92,19 @@ async function fetchFresh(deps: CatalogDeps, connection: ConnectionInfo, now: nu
   const writes: Array<[string, string, string, string]> = [];
   for (const [name, definition] of upstream) {
     const exposedName = names.get(name) as string;
-    const exposed = exposeDefinition(connection.label, exposedName, definition, acquired.secrets);
+    if (holdsSecret(exposedName, needles)) {
+      leaked++;
+      continue;
+    }
+    const exposed = exposeDefinition(connection.label, exposedName, definition, secrets);
     if (!exposed) continue;
     tools.push(exposed);
     const json = JSON.stringify(exposed);
     if (before.get(name) !== json || existing.get(name) !== exposedName) writes.push([name, exposedName, json, await sha256Hex(json)]);
   }
   tools.sort(byName);
+  // Metadata only: which connection, never the name.
+  if (leaked) log("upstream", { code: "tool_name_secret", connection: connection.label });
 
   const kept = new Set(tools.map((t) => t.name));
   const lastStamp = deps.state.stamped.get(connection.id) ?? 0;
