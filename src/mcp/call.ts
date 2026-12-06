@@ -9,6 +9,7 @@ import { EgressError } from "../egress/error";
 import { logError } from "../log/logger";
 import { findTool, type CatalogDeps } from "./catalog";
 import type { ConnectionInfo } from "./connections";
+import { stillAllowed } from "./authorize";
 import { Unavailable } from "./credentials";
 import { checkState, reconnectAnswer, type ReconnectContext } from "./reconnect";
 import { errorResult, forwardResult } from "./result";
@@ -183,6 +184,12 @@ async function unavailableAnswer(
   ctx: CallContext,
   error: Unavailable,
 ): Promise<Json> {
+  // The authorization point again: the connection may have left the profile, or the grant been revoked,
+  // while the credential was acquired. Then there is no such tool, and no ticket is written.
+  if (!stillAllowed(deps.storage.sql, { grantId: scope.grantId, profileId: scope.profileId }, { id: connection.id, generation: connection.generation })) {
+    scope.outcome.code = "refused";
+    throw refusal();
+  }
   const plain = errorResult(error.message);
   scope.outcome.code = error.reason;
   if (error.reason !== "needs_signin") return plain;

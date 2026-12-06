@@ -431,3 +431,6 @@ mcp-upstream-32042-2026-07-28	8,11
 mcp-upstream-32042-2025-11-25	8,11
 mcp-upstream-32042-2025-06-18	8,11
 mcp-upstream-error-generic	9
+reconnect-barrier-removed	10,11
+reconnect-barrier-revoked	10,11
+reconnect-barrier-allowed	11
