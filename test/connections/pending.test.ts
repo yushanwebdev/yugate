@@ -1,7 +1,7 @@
 // Review round 1, B7 and round 2, B'1 (criterion 6): an OAuth connection is saved in no profile. The owner sees
 // its tools after signing in, and it joins the profiles named when it was added only with the single-use
 // preview token that sight produced, and only while what they saw still holds.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { PRE, rows, withOAuth, type Ctx } from "./helpers";
 
 const LABEL = "oauthfix-work";
@@ -219,6 +219,73 @@ describe("a pending OAuth connection (criterion 6)", () => {
           expect([path, answer.status, answer.body.error]).toEqual([path, 502, "upstream_failed"]);
         }
         expect(members(LABEL)).toEqual([]);
+      });
+    });
+  });
+
+  // Review round 3, R3-2: the profiles shown and the profiles the token is bound to are one snapshot.
+  describe("a membership change while the preview token is being hashed", () => {
+    /** Holds the hash that follows the catalog's (the preview token's) until `release`; `reached` resolves when it waits. */
+    function holdTokenHash() {
+      let release = () => {};
+      let reach = () => {};
+      const reached = new Promise<void>((resolve) => (reach = resolve));
+      const open = new Promise<void>((resolve) => (release = resolve));
+      const real = crypto.subtle.digest.bind(crypto.subtle);
+      let afterCatalog = false;
+      const spy = vi.spyOn(crypto.subtle, "digest").mockImplementation(async (algorithm, data) => {
+        const text = ArrayBuffer.isView(data) ? new TextDecoder().decode(data as Uint8Array) : "";
+        if (afterCatalog) {
+          afterCatalog = false;
+          reach();
+          await open;
+        } else if (text.startsWith("[") && text.includes("__whoami") && text.includes("__described")) {
+          afterCatalog = true;
+        }
+        return real(algorithm, data);
+      });
+      return { reached, release: () => release(), restore: () => spy.mockRestore() };
+    }
+
+    it("[connect-oauth-preview-snapshot] the shown profiles are the ones the token binds: a revert afterwards confirms what the owner saw, and no other", async () => {
+      await withOAuth(async (ctx) => {
+        await register(ctx);
+        expect((await ctx.signIn(LABEL, "work")).status).toBe(200);
+        const hold = holdTokenHash();
+        try {
+          const pending = ctx.admin("/admin/connections/tools", { label: LABEL });
+          await hold.reached;
+          await ctx.gw.connect("someone-else");
+          hold.release();
+          const seen = await pending;
+          expect(seen.status).toBe(200);
+          expect(seen.body.profiles).toEqual([{ name: "default", connections: [] }]);
+          ctx.gw.owner.state.storage.sql.exec("DELETE FROM profile_connections WHERE connection_id IN (SELECT id FROM connections WHERE label = 'someone-else')");
+          const confirmed = await ctx.admin("/admin/connections/confirm", { label: LABEL, previewToken: seen.body.previewToken });
+          expect(confirmed.status, JSON.stringify(confirmed.body)).toBe(200);
+        } finally {
+          hold.restore();
+        }
+      });
+    });
+
+    it("[connect-oauth-preview-snapshot-changed] the change stays: the confirmation is refused", async () => {
+      await withOAuth(async (ctx) => {
+        await register(ctx);
+        expect((await ctx.signIn(LABEL, "work")).status).toBe(200);
+        const hold = holdTokenHash();
+        try {
+          const pending = ctx.admin("/admin/connections/tools", { label: LABEL });
+          await hold.reached;
+          await ctx.gw.connect("someone-else");
+          hold.release();
+          const seen = await pending;
+          const late = await ctx.admin("/admin/connections/confirm", { label: LABEL, previewToken: seen.body.previewToken });
+          expect([late.status, late.body.error]).toEqual([409, "preview_changed"]);
+          expect(members(LABEL)).toEqual([]);
+        } finally {
+          hold.restore();
+        }
       });
     });
   });

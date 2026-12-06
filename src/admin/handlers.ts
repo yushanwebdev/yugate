@@ -7,7 +7,7 @@ import { redact } from "../connections/redact";
 import { oauthConnection } from "../connections/oauth";
 import { choose, prepare, type Refusal } from "../connections/setup";
 import { listConnections, saveConnection, type AuthKind } from "../connections/store";
-import { catalogDigest, confirmPending, issuePreview, pendingProfiles, profileNames, profilesDigest } from "../connections/pending";
+import { catalogDigest, confirmPending, issuePreview, pendingProfiles, profileNames, profilesDigest, profilesSnapshot, snapshotDigest } from "../connections/pending";
 import { sha256Hex } from "../passkeys/session";
 import { issueTicket } from "../connections/tickets";
 import { parseApiKeyHeader } from "../connections/api-key-header";
@@ -224,13 +224,15 @@ const tools = admin(async (context) => {
   const shown = await shownTools(context, found.connection, "/admin/connections/tools");
   if (shown instanceof Response) return shown;
   const { sql } = context.storage;
+  const catalog = await catalogDigest(shown);
+  // One snapshot, taken with nothing awaited after it: what the response shows is what the token binds.
+  const profiles = profilesSnapshot(sql, found.ids);
   const previewToken = await issuePreview(sql, {
     connectionId: found.connection.id,
     generation: found.connection.generation,
-    catalog: await catalogDigest(shown),
-    profiles: profilesDigest(sql, found.ids),
+    catalog,
+    profiles: snapshotDigest(profiles),
   });
-  const profiles = profileNames(sql, found.ids).map((name) => findProfile(sql, name));
   return reply({ tools: shown.map(({ name, description }) => ({ name, description })), profiles, previewToken });
 });
 

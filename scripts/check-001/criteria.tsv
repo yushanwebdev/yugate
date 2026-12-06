@@ -475,3 +475,5 @@ live-oauth-intended-profiles	6,7
 connect-oauth-confirm-catalog-fresh	6,8
 connect-oauth-confirm-catalog-changed-ttl	6,8
 connect-oauth-confirm-catalog-upstream-down	6,8
+connect-oauth-preview-snapshot	6
+connect-oauth-preview-snapshot-changed	6
