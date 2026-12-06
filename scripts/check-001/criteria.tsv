@@ -230,3 +230,11 @@ admin-grants-input	3
 admin-grants-step-up	3,6,10
 admin-grants-auth	6,10
 admin-grants-exact-path	6
+live-token-anonymous	10,13
+live-grant-list	3
+live-grant-revoke	3,10
+live-grant-two-installs	3
+live-grant-revoke-twice	3
+live-grant-reuse	3,10
+live-grant-step-up	6,10
+live-grant-no-secret-logged	9

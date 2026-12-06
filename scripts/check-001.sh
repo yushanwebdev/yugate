@@ -191,6 +191,12 @@ stage_cli() {
   node test/e2e/cli/run.mjs "$LIVE" "$WORK" "$PORT" || fail "cli"
 }
 
+# Plan step 6: grants listed and revoked with the real command line, refresh reuse and the token
+# endpoint from outside; starts the fixtures and its own gateway on a localhost issuer.
+stage_grants() {
+  node test/e2e/grants/run.mjs "$LIVE" "$WORK" "$PORT" || fail "grants"
+}
+
 stage_coverage() {
   node scripts/check-001/coverage.mjs "$WORK/vitest.json" "$LIVE" || fail "coverage"
 }
@@ -207,7 +213,7 @@ PENDING=(
 )
 
 [ $# -eq 0 ] || { echo "FAIL: unknown argument $1 (--deployed is built in Plan step 11)" >&2; exit 2; }
-for CURRENT in install static tests gateway egress fixtures passkeys authorize cli coverage; do
+for CURRENT in install static tests gateway egress fixtures passkeys authorize cli grants coverage; do
   echo "== $CURRENT"
   "stage_$CURRENT"
 done
