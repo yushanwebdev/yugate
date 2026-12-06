@@ -21,7 +21,7 @@ export class RegistrationLimiter {
   }
 }
 
-const UNAPPROVED = "k LIKE 'client:%' AND substr(k, 8) NOT IN (SELECT client_id FROM grant_meta)";
+export const UNAPPROVED = "k LIKE 'client:%' AND substr(k, 8) NOT IN (SELECT client_id FROM grant_meta)";
 
 const unapproved = (sql: SqlStorage, nowS: number) =>
   sql.exec<{ n: number }>(`SELECT count(*) AS n FROM oauth_kv WHERE ${UNAPPROVED} AND (exp IS NULL OR exp > ?)`, nowS)

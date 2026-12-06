@@ -18,6 +18,9 @@ async function sha256Hex(value: string): Promise<string> {
 interface Tokens { access_token: string; refresh_token: string }
 interface StoredGrant {
   metadata: unknown;
+  clientId?: string;
+  authCodeId?: string;
+  authCodeWrappedKey?: string;
   refreshTokenId?: string;
   previousRefreshTokenId?: string;
 }
@@ -74,17 +77,35 @@ function flow() {
       expect(response.status).toBe(200);
       return response.json<Tokens>();
     };
-    const first = await token({ grant_type: "authorization_code", code, redirect_uri: REDIRECT, code_verifier: verifier });
     const grantId = code.split(":")[1] ?? "";
     const grantKey = `grant:owner:${grantId}`;
+    const grantBeforeCode = (await kv.get(grantKey, { type: "json" })) as StoredGrant | null;
+    const first = await token({ grant_type: "authorization_code", code, redirect_uri: REDIRECT, code_verifier: verifier });
     const grantAfterCode = (await kv.get(grantKey, { type: "json" })) as StoredGrant | null;
     const second = await token({ grant_type: "refresh_token", refresh_token: first.refresh_token });
     const grantAfterRefresh = (await kv.get(grantKey, { type: "json" })) as StoredGrant | null;
     const tokenKeys = (await kv.list({ prefix: `token:owner:${grantId}:` })).keys.map((k) => k.name);
+    // The replaced token presented again, as a harness that lost the response does.
+    const third = await token({ grant_type: "refresh_token", refresh_token: first.refresh_token });
+    const grantAfterRetry = (await kv.get(grantKey, { type: "json" })) as StoredGrant | null;
+    const wrongResource = await call("/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        client_id, grant_type: "refresh_token", refresh_token: third.refresh_token, resource: "https://evil.test/mcp",
+      }).toString(),
+    });
+    const wrongResourceError = (await wrongResource.json<{ error: string }>()).error;
+    await api.revokeGrant(grantId, "owner");
+    const keysAfterRevoke = [
+      ...(await kv.list({ prefix: `token:owner:${grantId}:` })).keys.map((k) => k.name),
+      ...((await kv.get(grantKey, { type: "json" })) ? [grantKey] : []),
+    ];
 
     return {
-      completedKeys: Object.keys(completed), redirect, code, grantId, first, second,
-      grantAfterCode, grantAfterRefresh, tokenKeys, methods: [...methods].sort(),
+      completedKeys: Object.keys(completed), redirect, code, grantId, first, second, third, client_id,
+      grantBeforeCode, grantAfterCode, grantAfterRefresh, grantAfterRetry, tokenKeys, methods: [...methods].sort(),
+      wrongResource: [wrongResource.status, wrongResourceError], keysAfterRevoke,
     };
   });
 }
@@ -121,5 +142,34 @@ describe("workers-oauth-provider contract", () => {
   it("[lib-kv-methods] the library calls only get, put, list and delete on OAUTH_KV", async () => {
     const { methods } = await flow();
     expect(methods.filter((m) => !["get", "put", "list", "delete"].includes(m))).toEqual([]);
+  });
+
+  // The token endpoint wrapper (ADR-0006, ADR-0009) reads these too.
+  it("[lib-code-ids] a code is the SHA-256 of itself in authCodeId, and redeeming it drops authCodeWrappedKey only", async () => {
+    const { code, client_id, grantBeforeCode, grantAfterCode } = await flow();
+    expect(grantBeforeCode?.authCodeId).toBe(await sha256Hex(code));
+    expect(typeof grantBeforeCode?.authCodeWrappedKey).toBe("string");
+    expect(grantBeforeCode?.clientId).toBe(client_id);
+    expect(grantAfterCode?.authCodeId).toBe(await sha256Hex(code));
+    expect(grantAfterCode?.authCodeWrappedKey).toBeUndefined();
+    expect(grantAfterCode?.clientId).toBe(client_id);
+  });
+
+  it("[lib-retry-previous] presenting the replaced token again keeps it as previous and issues a new current", async () => {
+    const { grantAfterRefresh, grantAfterRetry, first, second, third } = await flow();
+    expect(grantAfterRefresh?.refreshTokenId).toBe(await sha256Hex(second.refresh_token));
+    expect(grantAfterRetry?.previousRefreshTokenId).toBe(await sha256Hex(first.refresh_token));
+    expect(grantAfterRetry?.refreshTokenId).toBe(await sha256Hex(third.refresh_token));
+    expect(third.refresh_token).not.toBe(second.refresh_token);
+  });
+
+  it("[lib-resource-refresh] a refresh asking for another resource is invalid_target", async () => {
+    expect((await flow()).wrongResource).toEqual([400, "invalid_target"]);
+  });
+
+  it("[lib-revoke-grant] revokeGrant removes the grant and every token of it", async () => {
+    const { keysAfterRevoke, tokenKeys } = await flow();
+    expect(tokenKeys.length).toBeGreaterThan(0);
+    expect(keysAfterRevoke).toEqual([]);
   });
 });

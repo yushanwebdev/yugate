@@ -134,10 +134,14 @@ stage_egress() {
   start_gateway --var "YUGATE_DEV_DOH_URL:http://127.0.0.1:$doh/dns-query" --var "YUGATE_DEV_ORIGINS:{\
 \"https://cimd.test\":\"http://127.0.0.1:$cimd\",\"https://elsewhere.test\":\"http://127.0.0.1:$elsewhere\",\
 \"https://private.test\":\"http://127.0.0.1:$elsewhere\"}"
-  # The token endpoint looks the client up first, which fetches its metadata document.
+  # The token endpoint answers only for grants it has a record of, and looks the client up for them,
+  # which fetches its metadata document. Seed one grant per client; an unknown one reaches no stub.
+  n=0
   for url in https://cimd.test/redirect.json https://cimd.test/to-private.json https://private.test/c.json; do
-    req -o /dev/null -X POST "$ISSUER/token" -d grant_type=authorization_code -d code=x --data-urlencode "client_id=$url" ||
-      fail "$CASE: no answer for $url"
+    n=$((n + 1))
+    token="$(node test/e2e/grants/seed.mjs "$STATE" "$url" "$n")" || fail "$CASE: could not seed a grant for $url"
+    req -o /dev/null -X POST "$ISSUER/token" -d grant_type=refresh_token -d "refresh_token=$token" \
+      --data-urlencode "client_id=$url" || fail "$CASE: no answer for $url"
   done
   grep -v '"server":"doh"' "$WORK/stubs.log" >"$WORK/arrived" || fail "$CASE: nothing reached the stubs"
   printf '{"server":"%s","path":"%s","credentials":false}\n' \
@@ -165,8 +169,9 @@ stage_fixtures() {
   gateway_var() { node -p "require(process.argv[1]).env.$2" "$1"; }
   start_gateway --var "YUGATE_DEV_DOH_URL:$(gateway_var "$WORK/fixtures.json" YUGATE_DEV_DOH_URL)" \
     --var "YUGATE_DEV_ORIGINS:$(gateway_var "$WORK/fixtures.json" YUGATE_DEV_ORIGINS)"
-  # The token endpoint looks the client up first, which fetches its metadata document.
-  req -o /dev/null -X POST "$ISSUER/token" -d grant_type=authorization_code -d code=x \
+  # The token endpoint looks the client of a known grant up, which fetches its metadata document.
+  token="$(node test/e2e/grants/seed.mjs "$STATE" https://cimd.test/modern.json 1)" || fail "$CASE: could not seed a grant"
+  req -o /dev/null -X POST "$ISSUER/token" -d grant_type=refresh_token -d "refresh_token=$token" \
     --data-urlencode client_id=https://cimd.test/modern.json || fail "$CASE: no answer"
   grep -q '"path":"/modern.json"' "$WORK/records/cimdfix.jsonl" || fail "$CASE: cimdfix got no request"
   grep -q 'name=cimd.test' "$WORK/records/dohfix.jsonl" || fail "$CASE: dohfix was not asked"
@@ -191,6 +196,12 @@ stage_cli() {
   node test/e2e/cli/run.mjs "$LIVE" "$WORK" "$PORT" || fail "cli"
 }
 
+# Plan step 6: grants listed and revoked with the real command line, refresh reuse and the token
+# endpoint from outside; starts the fixtures and its own gateway on a localhost issuer.
+stage_grants() {
+  node test/e2e/grants/run.mjs "$LIVE" "$WORK" "$PORT" || fail "grants"
+}
+
 stage_coverage() {
   node scripts/check-001/coverage.mjs "$WORK/vitest.json" "$LIVE" || fail "coverage"
 }
@@ -207,7 +218,7 @@ PENDING=(
 )
 
 [ $# -eq 0 ] || { echo "FAIL: unknown argument $1 (--deployed is built in Plan step 11)" >&2; exit 2; }
-for CURRENT in install static tests gateway egress fixtures passkeys authorize cli coverage; do
+for CURRENT in install static tests gateway egress fixtures passkeys authorize cli grants coverage; do
   echo "== $CURRENT"
   "stage_$CURRENT"
 done

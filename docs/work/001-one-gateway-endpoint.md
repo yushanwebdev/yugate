@@ -1495,6 +1495,168 @@ check-001: built stages passed; 8 stages pending, so the 001 signal is not met y
 browser stage of step 4 inserts its profiles into the table); `python3 scripts/check-docs.py run`;
 anything deployed, on Linux or in CI.
 
+### Plan step 6 (2026-12-06): `/token` wrapper, durable revocation, alarm, `yugate grant list|revoke`
+
+**Check first.** With the library alone behind `/token` (no wrapper, `revokeGrant` and `alarm` not
+there), `vitest run test/token test/grants test/admin/grants.test.ts` gave `Failed Tests  34`, three
+controls passing on the library by design (`token-refresh-guess`, `token-revoke-access`,
+`token-revoke-foreign`). Reasons, for example:
+`[token-refresh-thief-repeat] expected 200 to be 400`,
+`[token-refresh-concurrent] expected [ 200, 200, 200 ] to deeply equal [ 200, 200, 400 ]`,
+`[token-lifetime-absolute] expected [ 200, undefined ] to deeply equal [ 400, 'invalid_grant' ]`,
+`[token-lifetime-idle]` the same (the library gives a grant that was never refreshed no expiry at all),
+`[token-code-reuse] expected null not to be null` (no marker), `[token-no-lookup] expected [ 401, 401, … ]
+to deeply equal [ 400, 400, … ]` (the library's client lookup ran for a grant that does not exist),
+`[token-revoke-failure] expected 500 to be 200`, `[token-post-check] expected 200 to be 400`,
+`[admin-grants-list] expected 404 to be 200`, `[grant-revoke-order] TypeError: owner.instance.oauthApi is
+not a function`, `[grant-alarm-schedule] expected -1796536817260 to be greater than 86040000`.
+Written after the code, so seen to fail by removing what they check: `token-refresh-thief-successor`
+(my first version, `thief-late`, was wrong: the token just replaced is accepted once by the rule, so it
+was replaced by this one), the `lib-*` additions (contract; they pass on the installed 1.4.0 and are for
+an upgrade), `grant-alarm-platform`, and the `live-*` cases, below.
+
+**The checks fail when their protection is removed** (one change at a time, then restored with
+`git checkout`; `test/token test/grants test/admin`):
+
+| Removed | Failed |
+|---|---|
+| the `/token` wrapper (route bypassed) | 21 cases, among them `token-refresh-lost-response`, `-older`, `-thief-*`, `-concurrent`, `-reach`, `token-lifetime-absolute`, `-idle`, `token-code-reuse`, `grant-revoke-failure`; live: `FAIL [live-token-anonymous]` (`{"status":401,"body":{"error":"invalid_client"…}}`: the library looked the client up) |
+| post-check for a revoke during a refresh | `token-post-check` |
+| predecessor always accepted | `token-refresh-late`, `-thief-repeat`, `-concurrent` |
+| the 10-minute window | `token-refresh-late` |
+| the used-once flag | `token-refresh-thief-repeat`, `-concurrent` |
+| the retired-token hashes | `token-refresh-lost-response`, `-older`, `-thief-first`, `-thief-successor` |
+| the 90-day limit / the 30-day idle limit | `token-lifetime-clock`, `-absolute`, `admin-grants-list` / `token-lifetime-clock`, `-idle` |
+| marker on a client's revoke / on a code replay | `token-revoke-refresh`, `-failure` / `token-code-reuse` |
+| refusing a `profile` parameter / a foreign scope | `token-refresh-reach` (each) |
+| the per-grant lock | `token-refresh-concurrent` |
+| scheduling the retry after a failed cleanup | `grant-revoke-failure` |
+| marker set before the library's cleanup | `grant-revoke-order`, `-failure`, `-pages-failure` |
+| DCR purge / its guard for a grant still being written | `grant-alarm-purge` (each) |
+| expiry job of the alarm | `grant-alarm-expire` |
+| admin step-up | `admin-step-up`, `admin-grants-step-up` |
+
+**Run** (after `npm ci --ignore-scripts --cache "$TMPDIR/npmcache"`; the browser stages and
+`scripts/check-001.sh` outside the macOS sandbox, `PORT=8871`):
+
+```
+$ npm run typecheck      (exit 0)
+$ npm run lint           (exit 0)
+$ npm test
+ Test Files  22 passed (22)
+      Tests  295 passed (295)
+$ npm run test:fixtures
+ℹ tests 24   ℹ pass 24   ℹ fail 0
+$ python3 scripts/check-docs.py check
+Doc check passed: links, @imports, env vars and task files are fine.
+$ PORT=8871 scripts/check-001.sh      (exit 0)
+== egress
+  ok egress-lint-sockets
+  ok live-egress
+== fixtures
+  ok live-fixtures
+== grants
+  ok live-token-anonymous
+    ID                CLIENT                  HOW   PROFILE  APPROVED          LAST USED         ENDS              STATE
+    Z5mUvT7JwDF_-m-G  Modern fixture harness  cimd  default  2026-12-06 06:13  2026-12-06 06:13  2027-01-05 06:13  active
+    mVXJe6JH2Idj8iDR  Modern fixture harness  cimd  default  2026-12-06 06:13  2026-12-06 06:13  2027-01-05 06:13  active
+    KBbynMTbbjx9oneZ  Legacy fixture harness  dcr   default  2026-12-06 06:13  2026-12-06 06:13  2027-01-05 06:13  active
+  ok live-grant-list
+  ok live-grant-revoke
+  ok live-grant-two-installs
+    ID                CLIENT                  HOW   PROFILE  APPROVED          LAST USED         ENDS              STATE
+    Z5mUvT7JwDF_-m-G  Modern fixture harness  cimd  default  2026-12-06 06:13  2026-12-06 06:13  -                 revoked (owner)
+    mVXJe6JH2Idj8iDR  Modern fixture harness  cimd  default  2026-12-06 06:13  2026-12-06 06:13  2027-01-05 06:13  active
+    KBbynMTbbjx9oneZ  Legacy fixture harness  dcr   default  2026-12-06 06:13  2026-12-06 06:13  2027-01-05 06:13  active
+  ok live-grant-revoke-twice
+  ok live-grant-reuse
+  ok live-grant-step-up
+  ok live-grant-no-secret-logged
+== coverage
+244 cases passed, touching criteria 1, 2, 3, 4, 5, 6, 7, 9, 10, 13
+check-001: built stages passed; 8 stages pending, so the 001 signal is not met yet
+```
+
+**Criterion 3 (the step 6 half passes locally; the consent half is step 4).**
+
+- Refresh rule: `token-refresh-rotate`, `-lost-response` (one retry works, its successor works, the
+  replaced token a second time revokes), `-late` (11 minutes), `-older`, `-guess` (a token never issued
+  is refused without revoking), `-concurrent` (three requests with one token: `[200, 200, 400]`), and
+  against the library's own state `lib-retry-previous`. `live-grant-reuse` does the same through the
+  running gateway.
+- Lifetimes: `token-lifetime-clock` (the pure rule with an injected clock: 90 days from approval, 30
+  from last use, the absolute limit named on a tie), `-absolute` and `-idle` (the stored times moved
+  back), `grant-alarm-expire`.
+- `yugate grant list [--json]` and `yugate grant revoke <id>`: `admin-grants-*`, `live-grant-list`,
+  `-revoke`, `-revoke-twice`, `-step-up`.
+- Two installations of one client: `grant-two-installs` (one Dynamic Client Registration client
+  approved twice) and `live-grant-two-installs` (one Client ID Metadata Document client, in the
+  browser): revoking one leaves the other's refresh and access token working.
+
+**Criterion 10, token cases (what `/token` can refuse now).** A refresh token presented after its
+replacement was used, the replaced one a second time or after 10 minutes, a thief interleaved with the
+harness (`token-refresh-thief-first`, `-repeat`, `-successor`: both lose access), a grant used after 90
+days, a code redeemed twice (the grant is marked and the first tokens' refresh is refused), another
+`resource`, `profile` or scope (`token-refresh-reach`), and a revoked grant whose library cleanup failed
+half-way (`token-revoke-failure`, `grant-revoke-failure`, `-pages-failure`: refresh refused, retried
+by the alarm until no key is left). Not here: the same refusal of an expired or revoked **access
+token** at `/mcp`; the gateway core (step 7) reads the marker. Until then a revoked grant whose cleanup
+failed still passes the library's token check at `/mcp` (the seam answers 501).
+
+**Alarm jobs assigned to this step.**
+
+- 24-hour purge: `grant-alarm-purge` deletes unapproved clients older than a day, keeps young ones,
+  approved ones (also with a revoked grant) and one whose grant the library already holds but
+  `grant_meta` does not yet; `grant-alarm-schedule` (registering arms it for a day later);
+  `grant-alarm-platform` (the platform's own `runDurableObjectAlarm` runs it, and it is not armed
+  again with nothing left).
+- Revocation cleanup retry: `grant-revoke-failure` (the marker is honoured, the alarm is armed about a
+  minute out, a second failure backs off to two minutes, then a run without the fault finishes the
+  cleanup), `grant-revoke-pages` (2,345 tokens on one grant, three pages of the adapter's 1,000: none left, a
+  neighbour's untouched), `grant-revoke-pages-failure` (the list of the second page fails, the alarm finishes).
+
+**Chosen here (not given by the Plan).**
+
+- Paths: `src/token/` (handler, rule, lock), `src/grants/` (lifetimes, revocation, alarm),
+  `src/admin/grants.ts` (the shared admin wrapper moved from `handlers.ts` to `src/admin/api.ts`), and
+  the commands in `cli/yugate.mjs`; no `cli/grant.ts`.
+- Admin routes are `GET /admin/grants` and `POST /admin/grants/revoke` with `{ "id": … }` (pilot
+  decision), not `DELETE /admin/grants/<id>`; `DELETE /admin/grants/<id>` is 404 at the edge.
+- Migration `005-grants.ts`: `retired_refresh` and `grant_meta.cleanup_attempts` (retry delay 1 min,
+  doubling, at most 1 h).
+- `/token` answers for itself, without the library's client lookup, in these cases: an unsupported
+  grant type, a token not of the library's shape, a grant with no `grant_meta`, a revoked, ended or
+  library-less grant, a replaced token that is spent or late or older, an unknown token of a known
+  grant. Everything it passes on is for a known, live grant. A non-form request goes to the library,
+  which refuses it before any lookup.
+- `last_seen_at` is set at code redemption and each refresh. The library gives a grant that was never
+  refreshed no expiry, so yugate's 30-day idle limit is read from `grant_meta`.
+- After a retry, the token the lost response carried (never delivered) is treated as older and
+  revokes the grant if presented; the Plan text says "the token just replaced is accepted once", and
+  that token is the one the harness held.
+- Revocation requests (RFC 7009) for a grant yugate has no record of get 200 and nothing happens. A
+  client revoking its refresh token marks the grant (`client_revoked`) even when the library failed
+  part-way; an access-token revocation leaves the grant alone.
+- The alarm also revokes grants past their lifetime that nobody presented again, and sweeps expired
+  `oauth_kv` rows.
+- A `profile` parameter or a scope other than `mcp` at `/token` is refused (400 `invalid_request` and
+  `invalid_scope`); the library alone ignores both.
+- `lib-code-ids`, `lib-retry-previous`, `lib-resource-refresh`, `lib-revoke-grant` added to
+  `test/library-contract.test.ts` for the library fields and behaviour the wrapper now reads.
+- Changed with it: `[log-oauth-error]` sends a request the library still answers (not a form) and
+  `[log-boundary-object]` drops `grant_meta`, as a token-shaped refresh token is now the way to reach
+  storage; the two `scripts/check-001.sh` cases that sent `code=x` to make the library fetch a Client
+  ID Metadata Document (`live-egress`, `live-fixtures`) seed a grant first (`test/e2e/grants/seed.mjs`),
+  and the test token in `test/admin/auth.test.ts` records its approval.
+
+**Not verified.** Anything deployed; the alarm's timing under `wrangler dev` or on Cloudflare (tests call
+`alarm()` or the platform's `runDurableObjectAlarm`; the 24-hour purge and the backoff were never waited
+for); a cleanup that fails in a running gateway (injected in tests only); `/mcp` honouring the marker
+(step 7); a confidential client authenticating with `client_secret_basic` or a `private_key_jwt`
+assertion at the revocation request (the client id is read from the body or a Basic header only; the
+library still decides what it may revoke); the CLI table with very long or hostile client names beyond
+`printable` and a 40-character cut; Linux or CI; criterion 3's checkbox is for the pilot to tick.
+
 ## Review
 
 Written by cross-review: findings with evidence, and the verdict.

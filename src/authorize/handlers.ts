@@ -32,7 +32,8 @@ import {
   type Choice,
   type PendingConsent,
 } from "./consents";
-import { activeGrants, cleanUpRevoked, recordApproval } from "./grants";
+import { cleanUpRevoked } from "../grants/revoke";
+import { activeGrants, recordApproval } from "./grants";
 import { listProfiles } from "./profiles";
 import type { AuthorizeState } from "./state";
 import { isWellFormed } from "./syntax";
@@ -215,7 +216,7 @@ async function grant(
     },
     choice.revoke,
   );
-  await cleanUpRevoked(storage.sql, oauth, choice.revoke);
+  await cleanUpRevoked(storage, oauth, choice.revoke);
   return json({ redirectTo: issued.redirectTo }, 200, issued.headers);
 }
 

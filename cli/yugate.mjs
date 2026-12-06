@@ -17,6 +17,8 @@ const USAGE = `usage:
   yugate profile remove <profile> <connection>
   yugate connection add <label> <url> [--profile <name>]... (--api-key-stdin | --no-auth) [--yes]
   yugate connection list
+  yugate grant list [--json]
+  yugate grant revoke <grant-id>
 
 --url (or YUGATE_URL) names the gateway; it is remembered after a sign-in.`;
 
@@ -43,6 +45,33 @@ async function connectionList() {
       names(c.profiles),
     ]),
   );
+}
+
+const when = (ms) => (ms === null ? "-" : new Date(ms).toISOString().slice(0, 16).replace("T", " "));
+
+/** Every approval, with what it covers and when it ends; `--json` prints the gateway's answer as it is. */
+async function grantList(options) {
+  const { grants } = await admin("/admin/grants");
+  if (options.json) return say(JSON.stringify(grants, null, 2));
+  if (!grants.length) return say("No grants.");
+  table([
+    ["ID", "CLIENT", "HOW", "PROFILE", "APPROVED", "LAST USED", "ENDS", "STATE"],
+    ...grants.map((g) => [
+      printable(g.id),
+      printable(g.clientName, 40),
+      printable(g.registration),
+      printable(g.profile.name ?? g.profile.id),
+      when(g.createdAt),
+      when(g.lastSeenAt),
+      g.status === "active" ? when(g.expiresAt) : "-",
+      g.status === "revoked" ? `revoked (${printable(g.revokeReason ?? "")})${g.cleanupPending ? ", cleaning up" : ""}` : printable(g.status),
+    ]),
+  ]);
+}
+
+async function grantRevoke(id) {
+  const { status } = await admin("/admin/grants/revoke", { id });
+  say(status === "already_revoked" ? `Grant ${printable(id)} was already revoked.` : `Revoked grant ${printable(id)}.`);
 }
 
 /** Shows what saving would do, and saves only on a yes. */
@@ -101,6 +130,8 @@ const commands = {
   },
   "connection add": { args: 2, run: ([label, url], options) => connectionAdd(label, url, options) },
   "connection list": { args: 0, run: connectionList },
+  "grant list": { args: 0, run: (_args, options) => grantList(options) },
+  "grant revoke": { args: 1, run: ([id]) => grantRevoke(id) },
 };
 
 async function main(argv) {
@@ -114,6 +145,7 @@ async function main(argv) {
       "api-key-stdin": { type: "boolean" },
       "no-auth": { type: "boolean" },
       yes: { type: "boolean" },
+      json: { type: "boolean" },
       help: { type: "boolean" },
     },
   });

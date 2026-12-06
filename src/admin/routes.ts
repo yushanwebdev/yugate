@@ -9,4 +9,6 @@ export const adminRoutes: Route[] = [
   { path: "/admin/profiles/remove", methods: ["POST"], maxBody },
   { path: "/admin/connections", methods: ["GET", "POST"], maxBody },
   { path: "/admin/connections/preview", methods: ["POST"], maxBody },
+  { path: "/admin/grants", methods: ["GET"], maxBody },
+  { path: "/admin/grants/revoke", methods: ["POST"], maxBody },
 ];

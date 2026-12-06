@@ -2,7 +2,6 @@
  * The admin API of the command line (001 plan step 5, ADR-0002). Only a live admin session is
  * accepted; anything but a GET also needs a passkey sign-in in the last 10 minutes.
  */
-import { parseIssuer } from "../admission";
 import { sealCredential } from "../connections/credentials";
 import { redact } from "../connections/redact";
 import { listConnections, saveConnection, type AuthKind } from "../connections/store";
@@ -10,7 +9,6 @@ import { discoverTools } from "../connections/upstream";
 import { CURRENT_KEK_ID, hasKek } from "../crypto/envelope";
 import { EgressError } from "../egress/error";
 import { checkUrl } from "../egress/url";
-import type { Env } from "../env";
 import { logError } from "../log/logger";
 import { isName } from "../profiles/names";
 import {
@@ -22,35 +20,8 @@ import {
   profileId,
   removeMember,
 } from "../profiles/store";
-import { readAdminSession, STEP_UP_MS } from "./session";
-
-interface Context {
-  env: Env;
-  issuer: URL;
-  storage: DurableObjectStorage;
-  method: string;
-  input: Record<string, unknown>;
-}
-
-const reply = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
-  Response.json(body, { status, headers: { "Cache-Control": "no-store", ...headers } });
-const refuse = (status: number, error: string, extra: Record<string, string> = {}) =>
-  reply({ error, ...extra }, status, status === 401 ? { "WWW-Authenticate": "Bearer" } : {});
-
-function admin(handle: (context: Context) => Response | Promise<Response>) {
-  return async (request: Request, env: Env): Promise<Response> => {
-    const issuer = parseIssuer(env.YUGATE_ISSUER);
-    const owner = env.OWNER;
-    if (!issuer || !owner) throw new Error("admin handler outside the object");
-    const session = await readAdminSession(owner.storage.sql, request);
-    if (!session) return refuse(401, "invalid_session");
-    const { method } = request;
-    if (method !== "GET" && Date.now() - session.authAt >= STEP_UP_MS) return refuse(401, "step_up_required");
-    const body: unknown = method === "GET" ? null : await request.json().catch(() => null);
-    const input = typeof body === "object" && body !== null ? (body as Record<string, unknown>) : {};
-    return handle({ env, issuer, storage: owner.storage, method, input });
-  };
-}
+import { admin, reply, refuse, type Context } from "./api";
+import { grantHandlers } from "./grants";
 
 const profiles = admin(({ storage: { sql }, method, input }) => {
   if (method === "GET") return reply({ profiles: listProfiles(sql) });
@@ -148,4 +119,5 @@ export const adminHandlers = {
   "/admin/profiles/remove": membership("remove"),
   "/admin/connections": connections,
   "/admin/connections/preview": preview,
+  ...grantHandlers,
 };

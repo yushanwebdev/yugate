@@ -4,14 +4,15 @@ import { SELF } from "cloudflare:test";
 import { getOAuthApi } from "@cloudflare/workers-oauth-provider";
 import { describe, expect, it } from "vitest";
 import { createAdminSession } from "../../src/admin/session";
+import { recordApproval } from "../../src/authorize/grants";
 import { SqliteKV } from "../../src/db/oauth-kv";
 import { providerOptions } from "../../src/oauth/provider";
 import { createSession, SESSION_COOKIE } from "../../src/passkeys/session";
 import { ISSUER, UNKNOWN_TOKEN } from "../helpers";
 import { fresh, MINUTE } from "./helpers";
 
-const READS = ["/admin/profiles", "/admin/connections"];
-const CHANGES = ["/admin/profiles", "/admin/profiles/add", "/admin/profiles/remove", "/admin/connections", "/admin/connections/preview"];
+const READS = ["/admin/profiles", "/admin/connections", "/admin/grants"];
+const CHANGES = ["/admin/profiles", "/admin/profiles/add", "/admin/profiles/remove", "/admin/connections", "/admin/connections/preview", "/admin/grants/revoke"];
 
 /** A real access token, issued by the library to a harness in this object. */
 async function harnessToken(state: DurableObjectState, call: (r: Request) => Promise<Response>) {
@@ -37,6 +38,12 @@ async function harnessToken(state: DurableObjectState, call: (r: Request) => Pro
   const { redirectTo } = await api.completeAuthorization({
     request, userId: "owner", scope: ["mcp"], metadata: {}, props: {}, revokeExistingGrants: false,
   });
+  // The approval record that `/token` requires; the consent route writes it in real life.
+  const code = new URL(redirectTo).searchParams.get("code") ?? "";
+  recordApproval(state.storage, {
+    grantId: code.split(":")[1] ?? "", grantRef: "ref", clientId: client_id, profileId: "default",
+    clientName: "test", redirectUri: redirect, registration: "dcr",
+  }, []);
   const token = await post(
     "/token",
     "application/x-www-form-urlencoded",

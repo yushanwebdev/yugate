@@ -1,5 +1,4 @@
 /** `grant_meta`: one row per approval, the unit of revocation (ADR-0003). */
-import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import { OWNER_ID } from "../oauth/token-shape";
 
 /** A grant ends this long after approval at the latest (criterion 3). */
@@ -71,19 +70,4 @@ export function recordApproval(storage: DurableObjectStorage, grant: NewGrant, r
       );
     }
   });
-}
-
-/**
- * Deletes the library's tokens and grant for revoked grants. `revoked_at` is already set, so a
- * failure leaves `cleanup_done_at` empty for the retry (plan step 6) and is not an error here.
- */
-export async function cleanUpRevoked(sql: SqlStorage, oauth: OAuthHelpers, grantIds: string[]): Promise<void> {
-  for (const id of grantIds) {
-    try {
-      await oauth.revokeGrant(id, OWNER_ID);
-      sql.exec("UPDATE grant_meta SET cleanup_done_at = ? WHERE grant_id = ?", Date.now(), id);
-    } catch {
-      continue;
-    }
-  }
 }
