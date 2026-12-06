@@ -47,14 +47,14 @@ describe("logger", () => {
   });
 
   it("[log-oauth-error] the library's onError logs the code only", async () => {
-    const response = await SELF.fetch(`${ISSUER}/token`, {
+    // The library answers its own endpoints: a registration with no redirect URIs. (/token is the wrapper's.)
+    const response = await SELF.fetch(`${ISSUER}/register`, {
       method: "POST",
-      // The library answers what yugate's own token wrapper leaves to it: this is not a form.
       headers: { "Content-Type": "application/json", "CF-Connecting-IP": "192.0.2.1" },
-      body: JSON.stringify({ grant_type: "refresh_token", client_id: SECRET, refresh_token: SECRET }),
+      body: JSON.stringify({ client_name: SECRET }),
     });
     expect(response.status).toBeGreaterThanOrEqual(400);
-    expect(parsed()).toEqual([{ event: "oauth_error", status: response.status, code: "invalid_request" }]);
+    expect(parsed()).toEqual([{ event: "oauth_error", status: response.status, code: "invalid_client_metadata" }]);
   });
 
   it("[log-boundary-object] an error thrown inside the object yields a generic 500 and one log line", async () => {

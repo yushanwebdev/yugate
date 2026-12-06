@@ -2,6 +2,7 @@
 // Client ID Metadata Documents and the browser are checked in test/e2e/authorize/run.mjs.
 import { describe, expect, it, vi } from "vitest";
 import { KeyedLock, Slots } from "../../src/authorize/concurrency";
+import type { AuthorizeState } from "../../src/authorize/state";
 import { SqliteKV } from "../../src/db/oauth-kv";
 import { egressConfig } from "../../src/egress/config";
 import { createProfile, profileId } from "../../src/profiles/store";
@@ -9,6 +10,9 @@ import { ISSUER } from "../helpers";
 import {
   REDIRECT, VERIFIER, approve, asOwner, authorizePath, challengeFor, mcpStatus, openConsent, redeem, rows, seedProfiles,
 } from "./helpers";
+
+/** The object's in-memory authorization budgets (private to the class). */
+const authorizeState = (owner: Parameters<typeof rows>[0]) => (owner.instance as unknown as { authorize: AuthorizeState }).authorize;
 
 const refusedPage = async (response: Response) => {
   expect(response.status).toBe(400);
@@ -385,11 +389,11 @@ describe("authorization concurrency", () => {
         const { handle } = await openConsent(owner, client);
         const hold = (slots: Slots) => Array.from({ length: 4 }, () => slots.run(() => new Promise<void>((r) => releases.push(r))));
         const releases: (() => void)[] = [];
-        const lookups = hold(owner.instance.authorize.cimd);
-        expect(await owner.instance.authorize.cimd.run(async () => "fifth")).toBeNull();
+        const lookups = hold(authorizeState(owner).cimd);
+        expect(await authorizeState(owner).cimd.run(async () => "fifth")).toBeNull();
         // Anonymous lookups fill their budget: the owner's approval has its own.
         const before = grants(owner).length;
-        const approvals = hold(owner.instance.authorize.approvals);
+        const approvals = hold(authorizeState(owner).approvals);
         const refused = await approve(owner, { handle });
         expect([refused.status, refused.headers.get("Retry-After") !== null]).toEqual([503, true]);
         expect(grants(owner)).toHaveLength(before);
