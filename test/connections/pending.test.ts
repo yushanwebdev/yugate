@@ -1,7 +1,7 @@
 // Review round 1, B7 and round 2, B'1 (criterion 6): an OAuth connection is saved in no profile. The owner sees
 // its tools after signing in, and it joins the profiles named when it was added only with the single-use
 // preview token that sight produced, and only while what they saw still holds.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { PRE, rows, withOAuth, type Ctx } from "./helpers";
 
 const LABEL = "oauthfix-work";
@@ -161,6 +161,146 @@ describe("a pending OAuth connection (criterion 6)", () => {
       expect(again.body.tools.map((t: { name: string }) => t.name)).toContain(`${LABEL}__surprise`);
       expect((await ctx.admin("/admin/connections/confirm", { label: LABEL, previewToken: again.body.previewToken })).status).toBe(200);
       expect(members(LABEL)).toEqual(["default"]);
+    });
+  });
+
+  // Review round 3, R3-1: the preview and the confirmation read the upstream, never the in-memory catalog.
+  describe.each([
+    ["no ttlMs from the upstream (60 s default)", { stripTtl: true, legacyOnly: true, ttlMs: undefined }],
+    ["a positive ttlMs", { stripTtl: false, legacyOnly: false, ttlMs: 3_600_000 }],
+  ] as const)("with %s", (_title, config) => {
+    // An upstream of the 2025 era gives no ttlMs; the clients and catalogs made at sign-in are dropped.
+    const configure = (ctx: Ctx) => {
+      Object.assign(ctx.oauth.mcp, config);
+      ctx.gw.owner.instance.mcp.catalogs.clear();
+      ctx.gw.owner.instance.mcp.clients.clear();
+    };
+    const names = (answer: { body: Record<string, any> }) => answer.body.tools.map((t: { name: string }) => t.name); // eslint-disable-line @typescript-eslint/no-explicit-any
+
+    it("[connect-oauth-confirm-catalog-fresh] the tools shown twice within the TTL are the upstream's current list", async () => {
+      await withOAuth(async (ctx) => {
+        await register(ctx);
+        expect((await ctx.signIn(LABEL, "work")).status).toBe(200);
+        configure(ctx);
+        const first = await ctx.admin("/admin/connections/tools", { label: LABEL });
+        expect(names(first)).not.toContain(`${LABEL}__surprise`);
+        ctx.oauth.mcp.extraTools = ["surprise"];
+        const second = await ctx.admin("/admin/connections/tools", { label: LABEL });
+        expect(names(second)).toContain(`${LABEL}__surprise`);
+      });
+    });
+
+    it("[connect-oauth-confirm-catalog-changed-ttl] the catalog changed upstream within its TTL after the preview: the confirmation is refused", async () => {
+      await withOAuth(async (ctx) => {
+        await register(ctx);
+        expect((await ctx.signIn(LABEL, "work")).status).toBe(200);
+        configure(ctx);
+        const seen = await ctx.admin("/admin/connections/tools", { label: LABEL });
+        ctx.oauth.mcp.extraTools = ["surprise"];
+        const late = await ctx.admin("/admin/connections/confirm", { label: LABEL, previewToken: seen.body.previewToken });
+        expect([late.status, late.body.error]).toEqual([409, "preview_changed"]);
+        expect(members(LABEL)).toEqual([]);
+      });
+    });
+
+    it("[connect-oauth-confirm-catalog-upstream-down] an upstream that cannot be listed refuses the preview and the confirmation, whatever is cached", async () => {
+      await withOAuth(async (ctx) => {
+        await register(ctx);
+        expect((await ctx.signIn(LABEL, "work")).status).toBe(200);
+        configure(ctx);
+        const seen = await ctx.admin("/admin/connections/tools", { label: LABEL });
+        expect(seen.status).toBe(200);
+        ctx.oauth.mcp.failList = 500;
+        for (const [path, body] of [
+          ["/admin/connections/tools", { label: LABEL }],
+          ["/admin/connections/confirm", { label: LABEL, previewToken: seen.body.previewToken }],
+        ] as const) {
+          const answer = await ctx.admin(path, body);
+          expect([path, answer.status, answer.body.error]).toEqual([path, 502, "upstream_failed"]);
+        }
+        expect(members(LABEL)).toEqual([]);
+      });
+    });
+  });
+
+  // Review round 3, R3-2: the profiles shown and the profiles the token is bound to are one snapshot.
+  describe("a membership change while the preview token is being hashed", () => {
+    /** Holds the hash that follows the catalog's (the preview token's) until `release`; `reached` resolves when it waits. */
+    function holdTokenHash() {
+      let release = () => {};
+      let reach = () => {};
+      const reached = new Promise<void>((resolve) => (reach = resolve));
+      const open = new Promise<void>((resolve) => (release = resolve));
+      const real = crypto.subtle.digest.bind(crypto.subtle);
+      let afterCatalog = false;
+      const spy = vi.spyOn(crypto.subtle, "digest").mockImplementation(async (algorithm, data) => {
+        const text = ArrayBuffer.isView(data) ? new TextDecoder().decode(data as Uint8Array) : "";
+        if (afterCatalog) {
+          afterCatalog = false;
+          reach();
+          await open;
+        } else if (text.startsWith("[") && text.includes("__whoami") && text.includes("__described")) {
+          afterCatalog = true;
+        }
+        return real(algorithm, data);
+      });
+      return { reached, release: () => release(), restore: () => spy.mockRestore() };
+    }
+
+    it("[connect-oauth-preview-snapshot] the shown profiles are the ones the token binds: a revert afterwards confirms what the owner saw, and no other", async () => {
+      await withOAuth(async (ctx) => {
+        await register(ctx);
+        expect((await ctx.signIn(LABEL, "work")).status).toBe(200);
+        const hold = holdTokenHash();
+        try {
+          const pending = ctx.admin("/admin/connections/tools", { label: LABEL });
+          await hold.reached;
+          await ctx.gw.connect("someone-else");
+          hold.release();
+          const seen = await pending;
+          expect(seen.status).toBe(200);
+          expect(seen.body.profiles).toEqual([{ name: "default", connections: [] }]);
+          ctx.gw.owner.state.storage.sql.exec("DELETE FROM profile_connections WHERE connection_id IN (SELECT id FROM connections WHERE label = 'someone-else')");
+          const confirmed = await ctx.admin("/admin/connections/confirm", { label: LABEL, previewToken: seen.body.previewToken });
+          expect(confirmed.status, JSON.stringify(confirmed.body)).toBe(200);
+        } finally {
+          hold.restore();
+        }
+      });
+    });
+
+    it("[connect-oauth-preview-snapshot-changed] the change stays: the confirmation is refused", async () => {
+      await withOAuth(async (ctx) => {
+        await register(ctx);
+        expect((await ctx.signIn(LABEL, "work")).status).toBe(200);
+        const hold = holdTokenHash();
+        try {
+          const pending = ctx.admin("/admin/connections/tools", { label: LABEL });
+          await hold.reached;
+          await ctx.gw.connect("someone-else");
+          hold.release();
+          const seen = await pending;
+          const late = await ctx.admin("/admin/connections/confirm", { label: LABEL, previewToken: seen.body.previewToken });
+          expect([late.status, late.body.error]).toEqual([409, "preview_changed"]);
+          expect(members(LABEL)).toEqual([]);
+        } finally {
+          hold.restore();
+        }
+      });
+    });
+  });
+
+  it("[connect-oauth-profiles-malformed] a `profiles` that is not a list is refused with 400 by the tools and the confirmation, and changes nothing", async () => {
+    await withOAuth(async (ctx) => {
+      await register(ctx);
+      expect((await ctx.signIn(LABEL, "work")).status).toBe(200);
+      for (const path of ["/admin/connections/tools", "/admin/connections/confirm"]) {
+        for (const profiles of ["default", { name: "default" }, 7, null]) {
+          const answer = await ctx.admin(path, { label: LABEL, profiles, previewToken: "x" });
+          expect([path, JSON.stringify(profiles), answer.status, answer.body.error]).toEqual([path, JSON.stringify(profiles), 400, "invalid"]);
+        }
+      }
+      expect(members(LABEL)).toEqual([]);
     });
   });
 

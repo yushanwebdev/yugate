@@ -6,7 +6,7 @@
  * them) it was shown with. Nothing else adds a pending connection to a profile (a trigger refuses it).
  */
 import { randomToken, sha256Hex } from "../passkeys/session";
-import { listProfiles } from "../profiles/store";
+import { findProfile, type Profile } from "../profiles/store";
 
 export const PREVIEW_TOKEN_MS = 5 * 60_000;
 
@@ -21,11 +21,18 @@ export function pendingProfiles(sql: SqlStorage, connectionId: string): string[]
 export const profileNames = (sql: SqlStorage, ids: string[]): string[] =>
   ids.map((id) => sql.exec<{ name: string }>("SELECT name FROM profiles WHERE id = ?", id).toArray()[0]?.name).filter((n): n is string => n !== undefined);
 
-/** What the owner is shown of the profiles: which they are and who is in them now. */
-export function profilesDigest(sql: SqlStorage, ids: string[]): string {
-  const wanted = new Set(profileNames(sql, ids));
-  return JSON.stringify(listProfiles(sql).filter((p) => wanted.has(p.name)).map((p) => [p.name, p.connections]));
-}
+/** The intended profiles and who is in them now, by name. Only these profiles are read. */
+export const profilesSnapshot = (sql: SqlStorage, ids: string[]): Profile[] =>
+  profileNames(sql, ids)
+    .sort()
+    .map((name) => findProfile(sql, name))
+    .filter((p): p is Profile => p !== null);
+
+/** What the owner is shown of the profiles, as the token binds it: the same snapshot, serialised once. */
+export const snapshotDigest = (snapshot: Profile[]): string => JSON.stringify(snapshot.map((p) => [p.name, p.connections]));
+
+/** The digest of the profiles as they are now. */
+export const profilesDigest = (sql: SqlStorage, ids: string[]): string => snapshotDigest(profilesSnapshot(sql, ids));
 
 /** What the owner is shown of the tools. */
 export const catalogDigest = (tools: unknown[]): Promise<string> => sha256Hex(JSON.stringify(tools));

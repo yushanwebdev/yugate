@@ -24,3 +24,13 @@ export function endedBy(grant: Times, now: number): Ended | null {
   if (now >= grant.createdAt + ABSOLUTE_MS) return "absolute";
   return now >= (grant.lastSeenAt ?? grant.createdAt) + IDLE_MS ? "idle" : null;
 }
+
+/**
+ * `endedBy(...) === null` as SQL over a `grant_meta` row aliased `alias`, with `now` as the SQL expression or
+ * placeholder `nowSql`. Anything that must stop at the limits without waiting for the alarm to set
+ * `revoked_at` uses this one fragment (the reconnect ticket's insert, lookup and claim), so the two cannot
+ * drift; `test/connections/ticket-lifetime.test.ts` checks them against each other at every boundary.
+ * The constants are numbers from this file, never input.
+ */
+export const grantLiveSql = (alias: string, nowSql: string): string =>
+  `${alias}.revoked_at IS NULL AND ${nowSql} < ${alias}.created_at + ${ABSOLUTE_MS} AND ${nowSql} < COALESCE(${alias}.last_seen_at, ${alias}.created_at) + ${IDLE_MS}`;

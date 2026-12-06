@@ -7,12 +7,12 @@ import { redact } from "../connections/redact";
 import { oauthConnection } from "../connections/oauth";
 import { choose, prepare, type Refusal } from "../connections/setup";
 import { listConnections, saveConnection, type AuthKind } from "../connections/store";
-import { catalogDigest, confirmPending, issuePreview, pendingProfiles, profileNames, profilesDigest } from "../connections/pending";
+import { catalogDigest, confirmPending, issuePreview, pendingProfiles, profileNames, profilesDigest, profilesSnapshot, snapshotDigest } from "../connections/pending";
 import { sha256Hex } from "../passkeys/session";
 import { issueTicket } from "../connections/tickets";
 import { parseApiKeyHeader } from "../connections/api-key-header";
 import { discoverTools } from "../connections/upstream";
-import { ensureCatalog } from "../mcp/catalog";
+import { freshCatalog } from "../mcp/catalog";
 import { connectionById } from "../mcp/connections";
 import { CURRENT_KEK_ID, hasKek } from "../crypto/envelope";
 import { EgressError } from "../egress/error";
@@ -193,6 +193,8 @@ function pendingConnection({ storage: { sql }, input }: Context) {
   const id = connectionId(sql, input.label);
   const connection = id === null ? null : connectionById(sql, id);
   if (!connection) return refuse(404, "unknown_connection");
+  // `profiles`, when given, is a list of names: anything else is a malformed request, not an absent one.
+  if (input.profiles !== undefined && !Array.isArray(input.profiles)) return refuse(400, "invalid");
   const named = Array.isArray(input.profiles) && input.profiles.length ? namedProfiles(sql, input) : null;
   if (named instanceof Response) return named;
   if (connection.status !== "ready") return refuse(409, "needs_signin");
@@ -206,13 +208,11 @@ function pendingConnection({ storage: { sql }, input }: Context) {
 async function shownTools({ storage, env, mcp }: Context, connection: NonNullable<ReturnType<typeof connectionById>>, route: string) {
   let entry;
   try {
-    entry = await ensureCatalog({ state: mcp, storage, sql: storage.sql, keks: env }, connection);
+    entry = await freshCatalog({ state: mcp, storage, sql: storage.sql, keks: env }, connection);
   } catch (error) {
     logError(error, { route });
     return refuse(502, "upstream_failed");
   }
-  // A stale answer is not what the upstream lists now.
-  if (!entry || entry.stale) return refuse(502, "upstream_failed");
   return entry.tools;
 }
 
@@ -226,13 +226,15 @@ const tools = admin(async (context) => {
   const shown = await shownTools(context, found.connection, "/admin/connections/tools");
   if (shown instanceof Response) return shown;
   const { sql } = context.storage;
+  const catalog = await catalogDigest(shown);
+  // One snapshot, taken with nothing awaited after it: what the response shows is what the token binds.
+  const profiles = profilesSnapshot(sql, found.ids);
   const previewToken = await issuePreview(sql, {
     connectionId: found.connection.id,
     generation: found.connection.generation,
-    catalog: await catalogDigest(shown),
-    profiles: profilesDigest(sql, found.ids),
+    catalog,
+    profiles: snapshotDigest(profiles),
   });
-  const profiles = profileNames(sql, found.ids).map((name) => findProfile(sql, name));
   return reply({ tools: shown.map(({ name, description }) => ({ name, description })), profiles, previewToken });
 });
 
