@@ -3,10 +3,13 @@
  * tokens and the library's own revocation requests (RFC 7009), under a per-grant lock.
  *
  * Before the library sees a request, yugate checks what it can from its own records and answers
- * for itself when it can: a request for a grant yugate has no record of, or that is revoked or over
- * its lifetime, never reaches the library's client lookup, so no anonymous request makes yugate
- * fetch a Client ID Metadata Document. After the library answered, a grant revoked meanwhile is
- * cleaned up again and the tokens it just issued are not returned.
+ * for itself when it can: a request for a grant yugate has no record of, that is revoked or over
+ * its lifetime, or that names a client other than the grant's, never reaches the library's client
+ * lookup, so no anonymous request makes yugate fetch a Client ID Metadata Document. The only way to
+ * the library is through `locked()`: a request the wrapper cannot read the same way the library
+ * does (a repeated parameter, an empty client parameter, a body that is not a form) is refused here,
+ * never forwarded. After the library answered, a grant revoked meanwhile is cleaned up again and
+ * the tokens it just issued are not returned.
  */
 import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import { endedBy } from "../grants/lifetime";
@@ -26,8 +29,6 @@ export interface TokenDeps {
   forward: (request: Request) => Promise<Response>;
   now?: () => number;
 }
-
-const RETIRED_KEPT = 8;
 
 const headers = { "Cache-Control": "no-store", Pragma: "no-cache" };
 const oauthError = (status: number, error: string, description: string, extra: HeadersInit = {}) =>
@@ -67,29 +68,59 @@ function readLibraryGrant(sql: SqlStorage, grantId: string, now: number): Librar
   return row ? (JSON.parse(row.v) as LibraryGrant) : null;
 }
 
-/** The client the request names: the body's `client_id`, or the user of a Basic header. */
-function presentedClient(request: Request, params: URLSearchParams): string | undefined {
-  const fromBody = params.get("client_id");
-  if (fromBody) return fromBody;
-  const basic = /^basic[\t ]+(\S+)$/i.exec(request.headers.get("Authorization") ?? "")?.[1];
-  if (!basic) return undefined;
+/** The library drops empty values of these before it looks for repeats (ADR-0009): refused here. */
+const CLIENT_AUTH_PARAMETERS = ["client_id", "client_secret", "client_assertion", "client_assertion_type"];
+
+type Basic = { kind: "none" } | { kind: "malformed" } | { kind: "credentials"; clientId: string };
+
+/** The `Authorization: Basic` header the way the library reads it, so the two see the same client. */
+function parseBasic(header: string | null): Basic {
+  if (!header) return { kind: "none" };
+  const schemeEnd = header.search(/[ \t]/);
+  if ((schemeEnd === -1 ? header : header.slice(0, schemeEnd)).toLowerCase() !== "basic") return { kind: "none" };
+  if (schemeEnd === -1) return { kind: "malformed" };
+  const encoded = header.slice(schemeEnd).trim();
+  if (!encoded || /[ \t]/.test(encoded)) return { kind: "malformed" };
   try {
-    const user = atob(basic).split(":")[0] ?? "";
-    return decodeURIComponent(user.replaceAll("+", " "));
+    const credentials = atob(encoded);
+    const separator = credentials.indexOf(":");
+    if (separator === -1) return { kind: "malformed" };
+    return { kind: "credentials", clientId: decodeURIComponent(credentials.slice(0, separator).replaceAll("+", " ")) };
   } catch {
-    return undefined;
+    return { kind: "malformed" };
   }
 }
 
 export async function handleToken(request: Request, deps: TokenDeps): Promise<Response> {
   const type = (request.headers.get("Content-Type") ?? "").split(";")[0]?.trim().toLowerCase();
-  // The library refuses these before it looks anything up.
-  if (type !== "application/x-www-form-urlencoded") return deps.forward(request);
+  if (type !== "application/x-www-form-urlencoded") {
+    return oauthError(400, "invalid_request", "Content-Type must be application/x-www-form-urlencoded");
+  }
   const text = await request.text();
   const params = new URLSearchParams(text);
   const again = () => new Request(request.url, { method: request.method, headers: request.headers, body: text });
-  const names = ["grant_type", "code", "refresh_token", "token", "client_id", "scope", "profile"];
-  if (names.some((name) => params.getAll(name).length > 1)) return deps.forward(again());
+  // The library would drop an empty `client_id` before it counts repeats: a body read two ways is refused.
+  const seen = new Set<string>();
+  for (const key of params.keys()) {
+    if (seen.has(key)) return oauthError(400, "invalid_request", `Request parameter "${key}" must not be repeated`);
+    seen.add(key);
+  }
+  if (CLIENT_AUTH_PARAMETERS.some((key) => params.get(key) === "")) {
+    return oauthError(400, "invalid_request", "A client parameter must not be empty");
+  }
+  const basic = parseBasic(request.headers.get("Authorization"));
+  if (basic.kind === "malformed") {
+    return oauthError(401, "invalid_client", "Client authentication failed: invalid Basic credentials", { "WWW-Authenticate": 'Basic realm="OAuth", charset="UTF-8"' });
+  }
+  const bodyClient = params.get("client_id") ?? undefined;
+  if (basic.kind === "credentials" && CLIENT_AUTH_PARAMETERS.some((key) => params.has(key))) {
+    return oauthError(400, "invalid_request", "Client must not use multiple authentication methods");
+  }
+  // The library names the client of an assertion by its issuer: yugate cannot check that one.
+  if (params.has("client_assertion") && !bodyClient) {
+    return oauthError(400, "invalid_request", "client_id is required with a client assertion");
+  }
+  const clientId = basic.kind === "credentials" ? basic.clientId : bodyClient;
 
   const grantType = params.get("grant_type");
   const token = params.get("token");
@@ -110,7 +141,7 @@ export async function handleToken(request: Request, deps: TokenDeps): Promise<Re
   if (!value || !MCP_TOKEN_SHAPE.test(value)) return kind === "revoke" ? revoked() : invalidGrant("Invalid token format");
   const grantId = value.split(":")[1] as string;
 
-  const answer = await deps.state.grants.run(grantId, () => locked({ kind, value, grantId, params, request, again, deps }));
+  const answer = await deps.state.grants.run(grantId, () => locked({ kind, value, grantId, params, clientId, again, deps }));
   return answer ?? oauthError(503, "temporarily_unavailable", "Try again shortly", { "Retry-After": "5" });
 }
 
@@ -119,12 +150,13 @@ interface Call {
   value: string;
   grantId: string;
   params: URLSearchParams;
-  request: Request;
+  /** The client the request names, by Basic header or body; undefined when it names none. */
+  clientId: string | undefined;
   again: () => Request;
   deps: TokenDeps;
 }
 
-async function locked({ kind, value, grantId, params, request, again, deps }: Call): Promise<Response> {
+async function locked({ kind, value, grantId, clientId, again, deps }: Call): Promise<Response> {
   const { storage, oauth, forward } = deps;
   const sql = storage.sql;
   const now = (deps.now ?? Date.now)();
@@ -145,8 +177,9 @@ async function locked({ kind, value, grantId, params, request, again, deps }: Ca
     await end("library");
     return refuse();
   }
+  // The library fetches a client's metadata document before it compares clients: compare first.
+  if (clientId !== undefined && clientId !== library.clientId) return refuse();
   const hash = await sha256Hex(value);
-  const clientId = presentedClient(request, params);
 
   if (kind === "revoke") return revocation(deps, again, grantId, library, hash, clientId, now);
 
@@ -198,11 +231,7 @@ async function locked({ kind, value, grantId, params, request, again, deps }: Ca
     }
     if (replaced) {
       sql.exec("INSERT OR REPLACE INTO retired_refresh (grant_id, token_hash, retired_at) VALUES (?, ?, ?)", grantId, replaced, now);
-      sql.exec(
-        `DELETE FROM retired_refresh WHERE grant_id = ? AND token_hash NOT IN
-          (SELECT token_hash FROM retired_refresh WHERE grant_id = ? ORDER BY retired_at DESC, rowid DESC LIMIT ?)`,
-        grantId, grantId, RETIRED_KEPT,
-      );
+      // Every retired hash stays until the grant ends (90 days at most): `cleanUpRevoked` deletes them with it.
     }
     sql.exec(
       "UPDATE grant_meta SET last_seen_at = ?, rotated_at = ?, predecessor_used = ? WHERE grant_id = ?",
