@@ -429,3 +429,5 @@ token-repeat-any	10
 token-client-mismatch	10,13
 token-refresh-history	3,10
 lib-empty-client-param	10
+mcp-token-audience	10
+mcp-token-expired	10
