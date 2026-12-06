@@ -39,8 +39,8 @@ timeout that breaks long tool calls.
 - Every hop: `https:`, port 443, no userinfo; hostname lower-cased, one trailing dot removed and
   IDNA-normalised by the URL parser; not an IP literal, not single-label, not `localhost` or under
   `.localhost`, `.local`, `.internal`, `.arpa`, not yugate's own host. A and AAAA by DoH
-  (`https://cloudflare-dns.com/dns-query`, `redirect: 'error'`, 3 s), refusing on a non-zero
-  status, a truncated answer, no answers, or a CNAME chain name that fails the name rules; every
+  (`https://cloudflare-dns.com/dns-query`, `redirect: 'manual'` with any answer but 200 refused,
+  since workerd has no `redirect: 'error'`; 3 s), refusing on a non-zero status, a truncated answer, no answers, or a CNAME chain name that fails the name rules; every
   address must be public: IPv4 outside the RFC 6890 special-purpose ranges, IPv6 inside `2000::/3`
   minus `2001::/23`, `2001:db8::/32`, `2002::/16` and `3fff::/20`, with embedded IPv4 checked in
   IPv4-mapped, NAT64 (`64:ff9b::/96`, `64:ff9b:1::/48`), 6to4 and Teredo forms. Answers are cached

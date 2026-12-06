@@ -124,7 +124,7 @@ Delete a row once the mistake is impossible.
   the assertion's claimed `iss` (unverified, as the library reads it) with the grant's client; the library verifies the
   signature. A code that is not the grant's recorded `authCodeId` is refused before forwarding. The library drops empty
   `client_id` values before it counts repeats (`[lib-empty-client-param]`), and fetches a Client ID Metadata
-  Document before comparing clients. Retired refresh hashes are kept until the grant ends (ADR-0006 says eight) and are
+  Document before comparing clients. Retired refresh hashes are kept until the grant ends (ADR-0006) and are
   looked up by primary key, never read whole.
 - Approvals already begun (owner session and passkey) take their metadata lookups from `AuthorizeState.approvals`,
   not `cimd`: anonymous `/authorize` traffic that fills `cimd` must not refuse the owner (criterion 13).
