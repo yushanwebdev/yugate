@@ -58,12 +58,17 @@ const fromRow = (row: Row): Ticket => ({
   expiresAt: row.expires_at,
 });
 
-/** The ticket, if it is unused, unexpired and still for the connection's current generation. */
+/**
+ * The ticket, if it is unused, unexpired and still for the connection's current generation. A reconnect
+ * ticket also needs its grant to be live and the connection to still be in the grant's profile.
+ */
 export function findTicket(sql: SqlStorage, hash: string, now = Date.now()): Ticket | null {
   const [row] = sql
     .exec<Row & Record<string, SqlStorageValue>>(
       `SELECT t.* FROM tickets t JOIN connections c ON c.id = t.connection_id
-        WHERE t.ticket_hash = ? AND t.used_at IS NULL AND t.expires_at > ? AND c.auth_kind = 'oauth' AND c.generation = t.generation`,
+        WHERE t.ticket_hash = ? AND t.used_at IS NULL AND t.expires_at > ? AND c.auth_kind = 'oauth' AND c.generation = t.generation
+        AND (t.purpose <> 'reconnect' OR EXISTS (SELECT 1 FROM grant_meta g JOIN profile_connections pc ON pc.profile_id = g.profile_id AND pc.connection_id = t.connection_id
+          WHERE g.grant_id = t.grant_id AND g.revoked_at IS NULL))`,
       hash,
       now,
     )
@@ -77,6 +82,8 @@ export function claimTicket(sql: SqlStorage, hash: string, now = Date.now()): Ti
     .exec<Row & Record<string, SqlStorageValue>>(
       `UPDATE tickets SET used_at = ? WHERE ticket_hash = ? AND used_at IS NULL AND expires_at > ?
         AND EXISTS (SELECT 1 FROM connections c WHERE c.id = connection_id AND c.auth_kind = 'oauth' AND c.generation = tickets.generation)
+        AND (tickets.purpose <> 'reconnect' OR EXISTS (SELECT 1 FROM grant_meta g JOIN profile_connections pc ON pc.profile_id = g.profile_id AND pc.connection_id = tickets.connection_id
+          WHERE g.grant_id = tickets.grant_id AND g.revoked_at IS NULL))
         RETURNING *`,
       now,
       hash,

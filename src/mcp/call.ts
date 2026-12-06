@@ -8,7 +8,9 @@ import { forms, redact } from "../connections/redact";
 import { EgressError } from "../egress/error";
 import { logError } from "../log/logger";
 import { findTool, type CatalogDeps } from "./catalog";
+import type { ConnectionInfo } from "./connections";
 import { Unavailable } from "./credentials";
+import { checkState, reconnectAnswer, type ReconnectContext } from "./reconnect";
 import { errorResult, forwardResult } from "./result";
 import { dropClient, clientFor, Refused, scopes, type Scope } from "./upstream";
 
@@ -20,13 +22,17 @@ export interface RequestScope {
   profileId: string;
   /** The harness's own token: never sent anywhere, and a call that carries it is refused. */
   bearer: string;
+  /** The gateway's own origin, for the links it hands out (reconnect). */
+  issuer: URL;
+  /** Which protocol era this request is served in; set when the request is dispatched. */
+  era?: "legacy" | "modern";
   upstreamMs: { value: number };
   /** For the metadata log. */
   outcome: { code?: string; connection?: string; nameLength?: number };
 }
 
 interface CallContext {
-  mcpReq: { signal: AbortSignal; notify(notification: unknown): Promise<void> };
+  mcpReq: ReconnectContext["mcpReq"] & { signal: AbortSignal; notify(notification: unknown): Promise<void> };
 }
 
 const CALL_TIMEOUT_MS = 300_000;
@@ -77,15 +83,19 @@ async function dispatch(
   }
   const { connection, upstreamName } = found;
   outcome.connection = connection.label;
+  // What a retry carries back from an earlier answer: it must open, be this grant's, this call's, and not have expired.
+  try {
+    await checkState(deps.keks, scope.grantId, ctx.mcpReq.requestState?.(), { connectionId: connection.id, name: params.name, args: params.arguments });
+  } catch (error) {
+    outcome.code = "state_refused";
+    throw error;
+  }
 
   let acquired;
   try {
     acquired = await deps.state.credentials.acquire({ sql: deps.storage.sql, keks: deps.keks }, connection, ctx.mcpReq.signal);
   } catch (error) {
-    if (error instanceof Unavailable) {
-      outcome.code = error.reason;
-      return errorResult(error.message);
-    }
+    if (error instanceof Unavailable) return unavailableAnswer(deps, scope, connection, params, ctx, error);
     throw error;
   }
 
@@ -138,10 +148,7 @@ async function dispatch(
     }
     // The sign-in ended while the call was made (the upstream refused its refresh token).
     const unavailable = call.unavailable ?? (error instanceof Unavailable ? error : undefined);
-    if (unavailable) {
-      outcome.code = unavailable.reason;
-      return errorResult(unavailable.message);
-    }
+    if (unavailable) return unavailableAnswer(deps, scope, connection, params, ctx, unavailable);
     if (isProtocolError(error) && error.code === ProtocolErrorCode.MissingRequiredClientCapability) {
       // The upstream wants to ask the harness something (elicitation, sampling, roots): not passed on.
       outcome.code = "upstream_input";
@@ -158,6 +165,37 @@ async function dispatch(
     outcome.code = egress ? `egress_${egress.code}`.replace(/[^a-z0-9_]/g, "_") : "upstream_failed";
     return errorResult(`Connection ${connection.label} did not answer: ${egress ? egress.code : "the request failed"}.`);
   }
+}
+
+/**
+ * A connection that cannot be used now. When its sign-in has ended, the harness is offered a link to
+ * sign in again, as far as its protocol era allows (ADR-0011); otherwise, and for every other reason,
+ * the plain error says what to do.
+ */
+async function unavailableAnswer(
+  deps: CatalogDeps,
+  scope: RequestScope,
+  connection: ConnectionInfo,
+  params: { name: string; arguments?: Json },
+  ctx: CallContext,
+  error: Unavailable,
+): Promise<Json> {
+  const plain = errorResult(error.message);
+  scope.outcome.code = error.reason;
+  if (error.reason !== "needs_signin") return plain;
+  return reconnectAnswer({
+    state: deps.state,
+    sql: deps.storage.sql,
+    keks: deps.keks,
+    issuer: scope.issuer,
+    era: scope.era,
+    grantId: scope.grantId,
+    connection,
+    call: { name: params.name, args: params.arguments },
+    plain,
+    ctx,
+    outcome: scope.outcome,
+  });
 }
 
 function isProtocolError(error: unknown): error is { code: number; message: string; data?: unknown } {

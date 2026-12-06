@@ -33,6 +33,8 @@ const accountOf = (answer: { result?: Record<string, any>; error?: unknown }) =>
 const tickets = () => rows<{ purpose: string; connection_id: string; grant_id: string | null; generation: number; expires_at: number; used_at: number | null }>(
   "SELECT purpose, connection_id, grant_id, generation, expires_at, used_at FROM tickets WHERE purpose = 'reconnect'",
 );
+/** The sign-ins that reconnect links started (the sign-in that made the connection ready is not among them). */
+const flowsOf = (ctx: Ctx) => ctx.flows().filter((f) => f.purpose === "reconnect");
 const environment = (ctx: Ctx) => (ctx.gw.owner.instance as unknown as { env: object }).env;
 
 interface ModernOptions {
@@ -215,10 +217,10 @@ describe("what a link is for (criteria 10 and 11)", () => {
       const html = await page.text();
       expect(html).toContain("oauthfix-work");
       expect(html).toContain("https://oauthfix.test/mcp");
-      expect(ctx.flows()).toEqual([]);
+      expect(flowsOf(ctx)).toEqual([]);
       const started = await ctx.begin(url);
       expect(started.status, JSON.stringify(started.body)).toBe(200);
-      expect(ctx.flows().map((f) => ({ purpose: f.purpose, grant_id: f.grant_id }))).toEqual([{ purpose: "reconnect", grant_id: harness.grantId }]);
+      expect(flowsOf(ctx).map((f) => ({ purpose: f.purpose, grant_id: f.grant_id }))).toEqual([{ purpose: "reconnect", grant_id: harness.grantId }]);
       expect((await ctx.finish(started.redirectTo as URL, WORK)).status).toBe(200);
       expect(ctx.connection("oauthfix-work").status).toBe("ready");
       // The retry, as the harness makes it: the state it was given and the answer to the elicitation.
@@ -251,7 +253,7 @@ describe("what a link is for (criteria 10 and 11)", () => {
       const again = await ctx.begin(url);
       expect(again.status).toBe(400);
       expect(again.redirectTo).toBeUndefined();
-      expect(ctx.flows().length).toBe(1);
+      expect(flowsOf(ctx).length).toBe(1);
       expect((await ctx.gw.owner.get(new URL(url).pathname + new URL(url).search)).status).toBe(400);
       expect(tickets()[0]?.used_at).not.toBeNull();
     });
@@ -264,7 +266,7 @@ describe("what a link is for (criteria 10 and 11)", () => {
       const url = (await modernCall(harness, tool, {}, { url: true })).final?.result?.inputRequests?.reconnect?.params?.url as string;
       ctx.gw.owner.state.storage.sql.exec("UPDATE tickets SET expires_at = ?", Date.now() - 1);
       expect((await ctx.begin(url)).status).toBe(400);
-      expect(ctx.flows()).toEqual([]);
+      expect(flowsOf(ctx)).toEqual([]);
     });
   });
 
@@ -276,7 +278,7 @@ describe("what a link is for (criteria 10 and 11)", () => {
       endSignin(ctx);
       const url = (await modernCall(harness, tool, {}, { url: true })).final?.result?.inputRequests?.reconnect?.params?.url as string;
       const started = await ctx.begin(url);
-      expect(ctx.flows().map((f) => f.connection_id)).toEqual([ctx.connection("oauthfix-work").id]);
+      expect(flowsOf(ctx).map((f) => f.connection_id)).toEqual([ctx.connection("oauthfix-work").id]);
       expect(started.redirectTo?.searchParams.get("redirect_uri")).toBe(`https://gate.test/connections/callback/${ctx.connection("oauthfix-work").id}`);
       // Its flow, finished at the other connection's callback path, is refused and signs nothing in.
       const before = ctx.oauth.tokenRequests("authorization_code").length;
@@ -306,7 +308,7 @@ describe("what a link is for (criteria 10 and 11)", () => {
       ctx.gw.owner.state.storage.sql.exec("UPDATE grant_meta SET revoked_at = ? WHERE grant_id = ?", Date.now(), harness.grantId);
       expect((await ctx.gw.owner.get(new URL(url).pathname + new URL(url).search)).status).toBe(400);
       expect((await ctx.begin(url)).status).toBe(400);
-      expect(ctx.flows()).toEqual([]);
+      expect(flowsOf(ctx)).toEqual([]);
     });
   });
 
@@ -317,7 +319,7 @@ describe("what a link is for (criteria 10 and 11)", () => {
       const url = (await modernCall(harness, tool, {}, { url: true })).final?.result?.inputRequests?.reconnect?.params?.url as string;
       ctx.gw.owner.state.storage.sql.exec("DELETE FROM profile_connections WHERE profile_id = 'default'");
       expect((await ctx.begin(url)).status).toBe(400);
-      expect(ctx.flows()).toEqual([]);
+      expect(flowsOf(ctx)).toEqual([]);
     });
   });
 
