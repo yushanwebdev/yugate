@@ -221,6 +221,13 @@ stage_connections() {
   node test/e2e/connections/run.mjs "$LIVE" "$WORK" "$PORT" || fail "connections"
 }
 
+# Plan step 9: reconnect elicitation per protocol era behind the real stack: three harnesses, tokens
+# revoked at the upstream, the link followed with a passkey, the retry, link and requestState misuse;
+# starts the fixtures and its own gateway.
+stage_reconnect() {
+  node test/e2e/reconnect/run.mjs "$LIVE" "$WORK" "$PORT" || fail "reconnect"
+}
+
 stage_coverage() {
   node scripts/check-001/coverage.mjs "$WORK/vitest.json" "$LIVE" || fail "coverage"
 }
@@ -235,7 +242,7 @@ PENDING=(
 )
 
 [ $# -eq 0 ] || { echo "FAIL: unknown argument $1 (--deployed is built in Plan step 11)" >&2; exit 2; }
-for CURRENT in install static tests gateway egress fixtures passkeys authorize cli grants mcp conformance connections coverage; do
+for CURRENT in install static tests gateway egress fixtures passkeys authorize cli grants mcp conformance connections reconnect coverage; do
   echo "== $CURRENT"
   "stage_$CURRENT"
 done
