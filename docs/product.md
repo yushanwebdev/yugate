@@ -87,19 +87,19 @@ When the code name differs from the domain term, say so here.
 
 | Term | Meaning | Name in code |
 |---|---|---|
-| Owner | The one person who runs yugate and approves everything | not in code yet |
-| Harness | An AI agent app that connects to yugate as an MCP client, e.g. Claude Code or Codex | not in code yet (MCP calls it a client) |
-| Upstream server | A remote MCP server yugate can connect to, e.g. GitHub's or Notion's. Not configured by itself; see Connection | not in code yet |
-| Connection | One configured instance of an upstream server, with its own label and credential, e.g. `github-work`. The same upstream server can have several connections | `Connection` (not in code yet) |
-| Connection label | A connection's unique, unchangeable name (1 to 16 lowercase letters, digits and single inner hyphens); every tool name from that connection starts with it and `__` | `Connection.label` (not in code yet) |
-| Connection credential | The OAuth tokens or API key yugate holds for one connection | not in code yet |
-| Profile | A named set of connections, e.g. `work` or `personal`. One connection can be in several profiles. A `default` profile always exists | `Profile` (not in code yet) |
-| Grant | One approval of one harness installation on the consent page, bound to one profile and revoked by its own ID; the harness's tokens belong to it | `Grant` (not in code yet; the OAuth library's grant plus a `grant_meta` row) |
+| Owner | The one person who runs yugate and approves everything | `OWNER_ID` (`owner`) |
+| Harness | An AI agent app that connects to yugate as an MCP client, e.g. Claude Code or Codex | `client` (MCP's word) |
+| Upstream server | A remote MCP server yugate can connect to, e.g. GitHub's or Notion's. Not configured by itself; see Connection | `upstream` (`upstream_url`) |
+| Connection | One configured instance of an upstream server, with its own label and credential, e.g. `github-work`. The same upstream server can have several connections | `connections` |
+| Connection label | A connection's unique, unchangeable name (1 to 16 lowercase letters, digits and single inner hyphens); every tool name from that connection starts with it and `__` | `connections.label` |
+| Connection credential | The OAuth tokens or API key yugate holds for one connection | `credentials` |
+| Profile | A named set of connections, e.g. `work` or `personal`. One connection can be in several profiles. A `default` profile always exists | `Profile`, `profiles` |
+| Grant | One approval of one harness installation on the consent page, bound to one profile and revoked by its own ID; the harness's tokens belong to it | the OAuth library's grant plus a `grant_meta` row |
 | Exposed tool name | The name a harness sees and calls: `<label>__<upstream tool name>`, at most 48 characters | `exposed_name` (not in code yet) |
 | Tool catalog | yugate's cached list of one connection's tools, mapping exposed names to upstream names | `tool_catalog` (not in code yet) |
-| Admin session | The owner's signed-in session for the `yugate` command line (and the panel in 002), separate from any harness token | `admin_sessions` (not in code yet) |
-| Browser session | The owner's signed-in session on yugate's own pages (consent, upstream sign-in, reconnect); never accepted by the admin API | `browser_sessions` (not in code yet) |
-| Key-encryption key | The secret key (a Workers secret, with a key ID) that wraps each credential's own data key | `KEK`, secret `YUGATE_KEK_<ID>` (not in code yet) |
-| Egress guard | The one place every outbound request from yugate passes, refusing non-HTTPS and private or special-purpose addresses | `egress` (not in code yet) |
+| Admin session | The owner's signed-in session for the `yugate` command line (and the panel in 002), separate from any harness token | `admin_sessions` |
+| Browser session | The owner's signed-in session on yugate's own pages (consent, upstream sign-in, reconnect); never accepted by the admin API | `BrowserSession`, `browser_sessions` |
+| Key-encryption key | The secret key (a Workers secret, with a key ID) that wraps each credential's own data key | `KEK`, secret `YUGATE_KEK_<ID>` |
+| Egress guard | The one place every outbound request from yugate passes, refusing non-HTTPS and private or special-purpose addresses | `egress` |
 | Tool policy | Allow, ask or deny, set per tool for one profile or for all profiles | not in code yet |
 | Kill switch | One action that refuses every harness at once | not in code yet |

@@ -16,7 +16,7 @@ call) from a passkey-protected web panel, without editing files or using the com
 
 `scripts/check-002.sh` exits 0. The build creates it. Like 001, it runs the gateway locally under
 `wrangler dev --local` and needs no Cloudflare account or login. It starts the 001 fixture upstream
-servers with the 001 connections (`oauthfix-work`, `oauthfix-personal`, `keyfix`) and profiles
+servers with the 001 connections (`oauthfix-work`, `oauthfix-home`, `keyfix`) and profiles
 (`default`, `work`, `personal`), and runs:
 
 1. A browser end-to-end suite (headless, with a virtual WebAuthn authenticator) with one test per

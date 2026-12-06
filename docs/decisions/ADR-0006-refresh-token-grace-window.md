@@ -26,7 +26,7 @@ sees the request:
 - The current refresh token is accepted. The just-replaced token is accepted once, and only within
   10 minutes of being replaced, so a harness that lost a refresh response can retry.
 - The just-replaced token presented a second time or later, or any older token (kept as hashes in
-  `retired_refresh`, last 8 per grant), revokes the whole grant (RFC 9700 §4.14.2 reuse detection).
+  `retired_refresh` until the grant ends, looked up by primary key), revokes the whole grant (RFC 9700 §4.14.2 reuse detection).
 - A grant is refused 90 days after approval regardless of use (absolute lifetime), and after 30
   days unused (the library's `refreshTokenIdleTTL`).
 

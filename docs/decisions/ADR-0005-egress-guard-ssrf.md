@@ -39,8 +39,8 @@ timeout that breaks long tool calls.
 - Every hop: `https:`, port 443, no userinfo; hostname lower-cased, one trailing dot removed and
   IDNA-normalised by the URL parser; not an IP literal, not single-label, not `localhost` or under
   `.localhost`, `.local`, `.internal`, `.arpa`, not yugate's own host. A and AAAA by DoH
-  (`https://cloudflare-dns.com/dns-query`, `redirect: 'error'`, 3 s), refusing on a non-zero
-  status, a truncated answer, no answers, or a CNAME chain name that fails the name rules; every
+  (`https://cloudflare-dns.com/dns-query`, `redirect: 'manual'` with any answer but 200 refused,
+  since workerd has no `redirect: 'error'`; 3 s), refusing on a non-zero status, a truncated answer, no answers, or a CNAME chain name that fails the name rules; every
   address must be public: IPv4 outside the RFC 6890 special-purpose ranges, IPv6 inside `2000::/3`
   minus `2001::/23`, `2001:db8::/32`, `2002::/16` and `3fff::/20`, with embedded IPv4 checked in
   IPv4-mapped, NAT64 (`64:ff9b::/96`, `64:ff9b:1::/48`), 6to4 and Teredo forms. Answers are cached
@@ -64,15 +64,14 @@ timeout that breaks long tool calls.
 - **Relying on Cloudflare's network or `global_fetch_strictly_public`:** undocumented for private
   ranges, and not true for local `workerd`.
 - **Resolving and then fetching the IP with global `fetch`:** not possible (TLS and `Host` need
-  the hostname). A pinned-address transport on `cloudflare:sockets` is possible but is an owner
-  decision (001 owner question O2), because it means yugate's own HTTP and SSE client.
+  the hostname). A pinned-address transport on `cloudflare:sockets` is possible but was not chosen: the owner decided 001 O2 as option A (2026-12-06), because the pinned transport would mean yugate's own HTTP and SSE client.
 
 ## Consequences
 
 Residual risk: the DoH answer and the runtime's own lookup can differ (DNS rebinding between check
-and connect); 001 step 11's probe records what Cloudflare's egress can actually reach, and the
-owner's answer to O2 decides how 001 criterion 10 states the guarantee. If the owner chooses a
-pinned-address transport, this ADR is superseded. Upstream servers on ports other than 443 are
+and connect); 001 step 11's probe records what Cloudflare's egress can actually reach. The owner decided O2 as
+option A (2026-12-06): 001 criterion 10 states the guarantee for the address yugate's own DoH
+lookup resolves, so this ADR stands. A pinned-address transport would supersede it. Upstream servers on ports other than 443 are
 not supported. Each new host costs one or two DoH subrequests (counts against Free's 50 per
 request). Tests: the 001 step 2 table of at least 60 cases, the two-origin redirect cases, the
 byte-cap case, and the attack suite cases in criterion 10.

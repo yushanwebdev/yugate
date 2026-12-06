@@ -1,0 +1,10 @@
+# Skipped checks the conformance run may report, each with its reason. Any other skip fails the run.
+skips:
+  - id: caching:sep-2549-resources-read-caching-hints
+    reason: Reads a resource; resources are out of scope
+  - id: server-stateless:sep-2575-server-sends-prompts-list-changed-on-subscription
+    reason: Needs a subscriptions/listen stream; list-changed notifications and subscriptions are out of scope (harnesses see profile changes on their next tools/list)
+  - id: server-stateless:sep-2575-server-sends-tools-list-changed-on-subscription
+    reason: Needs a subscriptions/listen stream; list-changed notifications and subscriptions are out of scope (harnesses see profile changes on their next tools/list)
+  - id: tasks-status-notifications:tasks-status-notifications
+    reason: SEP-2663 task notifications arrive on subscriptions/listen, and the Tasks extension is out of scope

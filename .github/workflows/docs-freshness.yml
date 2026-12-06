@@ -1,0 +1,34 @@
+name: Docs freshness
+
+# No path filter: deleting a file, adding an env var or renaming a script can break docs too.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Links, @imports, env vars
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python3 scripts/check-docs.py check
+
+  commands:
+    name: Documented commands still run
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - name: Run the `sh bootstrap` and `sh verify` blocks in AGENTS.md
+        run: python3 scripts/check-docs.py run

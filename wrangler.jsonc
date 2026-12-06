@@ -1,0 +1,21 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "yugate",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-12-01",
+  // global_fetch_strictly_public is required by the OAuth library for CIMD (ADR-0005).
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  // The passkey pages' scripts, served same-origin as text (src/pages/assets.ts).
+  "rules": [{ "type": "Text", "globs": ["**/*.client.js", "**/index.umd.min.js"], "fallthrough": true }],
+  "durable_objects": { "bindings": [{ "name": "GATEWAY", "class_name": "Gateway" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Gateway"] }],
+  // Coarse per-client-IP limits applied by the Worker before the object (ADR-0010).
+  // namespace_id must be unique in the Cloudflare account: confirm both at deploy (Plan step 11).
+  "ratelimits": [
+    { "name": "RL_ANON", "namespace_id": "1001", "simple": { "limit": 20, "period": 60 } },
+    { "name": "RL_TOKEN", "namespace_id": "1002", "simple": { "limit": 60, "period": 60 } }
+  ],
+  // Invocation logs record request URLs, which carry codes and state (ADR-0013).
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } }
+  // YUGATE_ISSUER is deliberately not set here: without it every request gets 500.
+}

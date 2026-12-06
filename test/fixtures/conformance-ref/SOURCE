@@ -1,0 +1,8 @@
+# Vendored from the MCP conformance repository. Never edit these files; re-vendor and update this file instead.
+# The commit is the one npm provenance records for the published package 0.2.0-alpha.12 (no git tag exists for it).
+repository: https://github.com/modelcontextprotocol/conformance
+version: 0.2.0-alpha.12
+commit: f44482ba17df816d3176962a11cdf36aec9bda00
+# sha256  file (path in the repository)
+4502608417f4cde36e50689ba272e46159a14b40f8e64fbf429fbd3fe265bcc4  everything-server.ts  examples/servers/typescript/everything-server.ts
+0382b0057770ca05e9c350a50aa3b1c1fea84da0bc81d723bf00b9aa841be58a  LICENSE  LICENSE
