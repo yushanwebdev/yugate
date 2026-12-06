@@ -91,4 +91,24 @@ describe("/mcp checks the grant, not only the token (criteria 5, 10)", () => {
       expect(gw.rows("SELECT revoked_at FROM grant_meta WHERE grant_id = ?", harness.grantId)).toEqual([{ revoked_at: null }]);
     });
   });
+
+  it("[mcp-tool-ok-recorded] a tool call the upstream answers marks the grant at most once a minute, a refused one never", async () => {
+    await withGateway(async (gw) => {
+      await gw.connect("keyfix");
+      const grant = await gw.grant();
+      const harness = await gw.session(grant, "2026-07-28");
+      const mark = () => gw.rows<{ at: number | null }>("SELECT last_tool_ok_at AS at FROM grant_meta WHERE grant_id = ?", grant.grantId)[0]?.at;
+      expect(mark()).toBeNull();
+      expect((await harness.call("keyfix__nothing")).error).toBeDefined();
+      expect(mark()).toBeNull();
+      expect((await harness.call("keyfix__whoami")).result).toBeDefined();
+      const first = mark();
+      expect(first).toBeTypeOf("number");
+      expect((await harness.call("keyfix__whoami")).result).toBeDefined();
+      expect(mark()).toBe(first);
+      gw.owner.state.storage.sql.exec("UPDATE grant_meta SET last_tool_ok_at = ? WHERE grant_id = ?", Date.now() - 61_000, grant.grantId);
+      expect((await harness.call("keyfix__whoami")).result).toBeDefined();
+      expect(mark()).toBeGreaterThan(Date.now() - 5_000);
+    });
+  });
 });

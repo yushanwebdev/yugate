@@ -16,6 +16,7 @@ import { profileConnections } from "./connections";
 import type { ExposedTool } from "./definition";
 import { admitGrant } from "./grant";
 import { mapLimit } from "./limits";
+import { noteToolOk } from "./seen";
 import { MAX_FAN_OUT } from "./state";
 
 const BEARER = /^bearer[\t ]+(\S+)$/i;
@@ -102,7 +103,8 @@ export const mcpHandler = {
     });
 
     const { rpc, protocol } = describe(parsed, request);
-    const finish = () =>
+    const finish = () => {
+      if (scope.outcome.code === "ok") noteToolOk(sql, grant.grantId);
       log("mcp", {
         method: "POST",
         route: "/mcp",
@@ -115,6 +117,7 @@ export const mcpHandler = {
         nameLength: scope.outcome.nameLength,
         code: scope.outcome.code,
       });
+    };
     if (!(response.headers.get("Content-Type") ?? "").includes("application/json") || !response.body) {
       // A stream's headers go out before its work is done: it is logged when its body ends.
       if (!response.body) {
