@@ -1933,6 +1933,19 @@ upstream stays out of reach (R-G8's stated limit); p95 uses `Date.now()` in work
 at I/O, so the 1-2 ms figures are coarse; run 2 started with `.wrangler/state/check-001*` removed by the script, not by a
 manual `rm -rf .wrangler/state` (my `rm` aborted on an unmatched glob).
 
+### Merge of Plan steps 6–10 (2026-12-06)
+
+Each step merged into `feat/001-gateway` with `--no-ff`; after each merge `npm run typecheck`, `npm run lint`,
+`npm test` and `python3 scripts/check-docs.py check` passed (295 → 349 → 396 → 418 tests). After step 10, at
+`0d45b99`, with `.wrangler/state` removed, `PORT=8831 scripts/check-001.sh` outside the sandbox:
+
+```
+== coverage
+422 cases passed, touching criteria 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13 (all but 12, which --deployed checks)
+check-001: every stage passed (criterion 12 and --deployed are Plan step 11)
+exit 0
+```
+
 ## Review
 
 Written by cross-review: findings with evidence, and the verdict.
