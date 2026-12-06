@@ -32,6 +32,7 @@ const messages = {
     `The server did not describe how to sign in${b.reason ? ` (${printable(b.reason)})` : ""}. Nothing was saved.`,
   registration_failed: (b) =>
     `The server refused to register yugate${b.reason ? ` (${printable(b.reason)})` : ""}. Nothing was saved.`,
+  needs_signin: () => "That connection is not signed in yet. Run: yugate connection signin <label>",
   not_oauth: () => "That connection does not sign in with OAuth.",
   invalid: () => "Give the label of a connection.",
   upstream_failed: (b) =>

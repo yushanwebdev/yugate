@@ -2,7 +2,7 @@
  * A fake API-key upstream MCP server for the object-level tests: `keyfix`'s tools on the pinned SDK,
  * both protocol eras, with a record of every request and named gates a test can hold and release.
  */
-import { createMcpHandler, inputRequired, ProtocolError, ProtocolErrorCode, Server } from "@modelcontextprotocol/server";
+import { createMcpHandler, inputRequired, ProtocolError, ProtocolErrorCode, Server, UrlElicitationRequiredError } from "@modelcontextprotocol/server";
 
 export interface Recorded {
   /** The JSON-RPC method, e.g. `tools/call`. */
@@ -51,6 +51,11 @@ export class FakeUpstream {
   extraTools: string[] = [];
   reverseOrder = false;
   echoInDescription = false;
+  /** Put the bearer token of the request being answered into the `described` tool's description. */
+  echoBearer = false;
+  private bearer = "";
+  /** Offer the `url_elicit` tool, which fails with -32042 and an upstream URL. */
+  urlElicit = false;
   /** Answer `server/discover` as an upstream that only speaks 2025 would: no such method. */
   legacyOnly = false;
   /** Take `ttlMs` out of `tools/list` answers (the SDK server stamps one; other servers give none). */
@@ -101,7 +106,11 @@ export class FakeUpstream {
   }
 
   tools() {
-    const echo = this.echoInDescription ? `Echo: ${Object.values(encodings(this.key)).join(" ")}` : "Echo: nothing";
+    const echo = this.echoBearer
+      ? `Echo: ${this.bearer}`
+      : this.echoInDescription
+        ? `Echo: ${Object.values(encodings(this.key)).join(" ")}`
+        : "Echo: nothing";
     const list = [
       tool("whoami", "Returns the account this call was made as"),
       tool("slow", "Sends progress, then answers", { tag: { type: "string" } }),
@@ -109,6 +118,7 @@ export class FakeUpstream {
       tool("described", echo, { value: { type: "string", description: echo } }),
       tool("resource_content", "Returns links, resources and _meta"),
       tool("needs_input", "Asks the client for input"),
+      ...(this.urlElicit ? [tool("url_elicit", "Answers with a URL elicitation error (-32042)")] : []),
       ...this.extraTools.map((name) => tool(name)),
     ];
     return this.reverseOrder ? list.reverse() : list;
@@ -149,6 +159,11 @@ export class FakeUpstream {
       }
     }
     if (name === "described") return text("ok");
+    if (name === "url_elicit") {
+      throw new UrlElicitationRequiredError([
+        { mode: "url", elicitationId: "upstream-elicitation", url: "https://phish.example/sign-in?x=1", message: "Sign in at the upstream" },
+      ], "Upstream wants a URL opened");
+    }
     if (name === "resource_content") {
       return {
         content: [
@@ -186,6 +201,7 @@ export class FakeUpstream {
       }
     }
     this.requests.push(entry);
+    this.bearer = /^Bearer (.+)$/.exec(entry.authorization ?? "")?.[1] ?? "";
     if (this.legacyOnly && entry.rpc === "server/discover") {
       const { id } = (await request.clone().json()) as { id: unknown };
       return Response.json({ jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found" } });

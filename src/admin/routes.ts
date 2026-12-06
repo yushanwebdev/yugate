@@ -10,6 +10,8 @@ export const adminRoutes: Route[] = [
   { path: "/admin/connections", methods: ["GET", "POST"], maxBody },
   { path: "/admin/connections/preview", methods: ["POST"], maxBody },
   { path: "/admin/connections/signin", methods: ["POST"], maxBody },
+  { path: "/admin/connections/tools", methods: ["POST"], maxBody },
+  { path: "/admin/connections/confirm", methods: ["POST"], maxBody },
   { path: "/admin/grants", methods: ["GET"], maxBody },
   { path: "/admin/grants/revoke", methods: ["POST"], maxBody },
 ];

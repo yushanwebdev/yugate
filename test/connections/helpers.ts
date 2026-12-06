@@ -1,6 +1,7 @@
 // A gateway whose upstreams are OAuth fakes, and an owner who signs connections in through the real
 // routes: admin ticket, passkey on the ticket page, upstream authorization, callback (plan step 8).
 import { createAdminSession } from "../../src/admin/session";
+import { addMember, profileId } from "../../src/profiles/store";
 import { SESSION_COOKIE } from "../../src/passkeys/session";
 import { ISSUER } from "../helpers";
 import { withGateway, type Gw } from "../mcp/helpers";
@@ -20,7 +21,10 @@ export interface Ctx {
   oauth: FakeOAuth;
   /** The admin API with a live admin session. */
   admin(path: string, body?: unknown, bearer?: string | null): Promise<{ status: number; body: Record<string, any>; headers: Headers }>; // eslint-disable-line @typescript-eslint/no-explicit-any
-  /** Adds an OAuth connection; the connection's id and the admin answer. */
+  /**
+   * Adds an OAuth connection and puts it in its profiles at once, as an owner who has confirmed it would.
+   * The admin API itself saves an OAuth connection in no profile (`ctx.admin("/admin/connections", ...)`).
+   */
   add(label: string, extra?: Record<string, unknown>, url?: string): Promise<{ id: string; status: number; body: Record<string, any> }>; // eslint-disable-line @typescript-eslint/no-explicit-any
   /** The single-use link `yugate connection signin <label>` prints. */
   ticket(label: string): Promise<string>;
@@ -62,7 +66,14 @@ export function withOAuth<T>(fn: (ctx: Ctx) => Promise<T>, options: { origin?: s
       flows: () => gw.rows("SELECT * FROM upstream_flows ORDER BY rowid") as Array<Record<string, any>>, // eslint-disable-line @typescript-eslint/no-explicit-any
       async add(label, extra = {}, url = oauth.resource) {
         const answer = await admin("/admin/connections", { label, url, auth: "oauth", ...extra });
-        return { id: (connection(label)?.id as string) ?? "", status: answer.status, body: answer.body };
+        const id = (connection(label)?.id as string) ?? "";
+        if (answer.status === 201) {
+          for (const name of (extra.profiles as string[] | undefined) ?? ["default"]) {
+            const profile = profileId(owner.state.storage.sql, name);
+            if (profile !== null) addMember(owner.state.storage.sql, profile, id);
+          }
+        }
+        return { id, status: answer.status, body: answer.body };
       },
       async ticket(label) {
         const answer = await admin("/admin/connections/signin", { label });

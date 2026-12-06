@@ -1,7 +1,37 @@
 import { describe, expect, it } from "vitest";
 import { storedCredentials, type CredentialProvider } from "../../src/mcp/credentials";
 import { markRevoked } from "../../src/grants/revoke";
+import { fakeNet, PUBLIC } from "../egress/stubs";
 import { withGateway, type Gw, type Harness } from "./helpers";
+import type { FakeUpstream } from "./upstream";
+
+/**
+ * Sends through the real egress guard over an in-test network. `armed` makes the next DNS answer for
+ * the upstream wait: the interval in which the guard has checked nothing yet and sent nothing.
+ */
+function guarded(gw: Gw, label: string, upstream: FakeUpstream) {
+  let release = () => {};
+  let reach = () => {};
+  const reached = new Promise<void>((resolve) => (reach = resolve));
+  const open = new Promise<void>((resolve) => (release = resolve));
+  let armed = false;
+  const host = `${label}.test`;
+  const net = fakeNet(
+    {
+      [host]: async () => {
+        if (armed) {
+          armed = false;
+          reach();
+          await open;
+        }
+        return Response.json({ Status: 0, TC: false, Answer: [{ name: host, type: 1, TTL: 60, data: PUBLIC }] });
+      },
+    },
+    { [`https://${host}`]: (request) => upstream.fetch(request) },
+  );
+  gw.owner.instance.mcp.transport = (destination, kind, beforeSend) => net.guard().credentialed(destination, kind, beforeSend);
+  return { reached, release: () => release(), arm: () => void (armed = true) };
+}
 
 /** Holds every credential read until released, as a refresh in flight would. */
 function held(gw: Gw) {
@@ -76,6 +106,51 @@ describe("the authorization point, immediately before dispatch (criteria 9, 10; 
       hold.restore();
       // The next call reads the new generation and works.
       expect((await session.call("keyfix__whoami")).result?.isError).toBeUndefined();
+    });
+  });
+
+  it("[mcp-barrier-guard-removed] a call held in the egress guard's DNS step is refused, with zero bytes sent, when the connection leaves the profile", async () => {
+    await withGateway(async (gw) => {
+      const { upstream, session } = await scenario(gw);
+      const net = guarded(gw, "keyfix", upstream);
+      const calls = upstream.of("tools/call").length;
+      net.arm();
+      const pending = session.call("keyfix__whoami");
+      await net.reached;
+      gw.owner.state.storage.sql.exec("DELETE FROM profile_connections WHERE profile_id = 'default'");
+      net.release();
+      const { result, error } = await pending;
+      expect(result).toBeUndefined();
+      expect(error?.code).toBe(-32602);
+      expect(upstream.of("tools/call").length).toBe(calls);
+    });
+  });
+
+  it("[mcp-barrier-guard-revoked] a call held in the egress guard's DNS step is refused, with zero bytes sent, when its grant is revoked", async () => {
+    await withGateway(async (gw) => {
+      const { upstream, harness, session } = await scenario(gw);
+      const net = guarded(gw, "keyfix", upstream);
+      const calls = upstream.of("tools/call").length;
+      net.arm();
+      const pending = session.call("keyfix__whoami");
+      await net.reached;
+      markRevoked(gw.owner.state.storage.sql, harness.grantId, "owner");
+      net.release();
+      expect((await pending).error?.code).toBe(-32602);
+      expect(upstream.of("tools/call").length).toBe(calls);
+    });
+  });
+
+  it("[mcp-barrier-guard-allowed] a call held in the egress guard's DNS step goes through when nothing changed", async () => {
+    await withGateway(async (gw) => {
+      const { upstream, session } = await scenario(gw);
+      const net = guarded(gw, "keyfix", upstream);
+      net.arm();
+      const pending = session.call("keyfix__whoami");
+      await net.reached;
+      net.release();
+      expect((await pending).result?.isError).toBeUndefined();
+      expect(upstream.of("tools/call").length).toBe(1);
     });
   });
 
