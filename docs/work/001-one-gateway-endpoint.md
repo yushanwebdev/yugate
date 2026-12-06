@@ -1658,6 +1658,93 @@ assertion at the revocation request (the client id is read from the body or a Ba
 library still decides what it may revoke); the CLI table with very long or hostile client names beyond
 `printable` and a 40-character cut; Linux or CI; criterion 3's checkbox is for the pilot to tick.
 
+### Plan step 7 (2026-12-06): gateway core, `/mcp` for all three revisions, catalog, redaction, budgets
+
+**Built** (`src/mcp/`, migration `006-mcp.ts`): `names.ts` (sticky `<label>__<tool>` names, 48
+characters, 6/8/10 hex of SHA-256 of the upstream name on over-length or collision, names of
+unlisted tools freed, existing names never remapped by reordering), `definition.ts` (prefix, `Cf`/`Zl`/`Zp`
+stripping, 4096-byte cap including the prefix, six forwarded fields, redaction), `grant.ts` (revocation
+marker, 90 days, `grant_ref` and profile must equal the token's `props`), `authorize.ts` and
+`upstream.ts` (the authorization point: grant not revoked, connection still in the profile,
+generation unchanged, run in the shared SDK client's `fetch` synchronously before the send),
+`credentials.ts` (the `CredentialProvider` interface step 8 adds refresh behind),
+`catalog.ts` (TTL from the upstream's `ttlMs` or 60 s, last good catalog up to 24 h, omitted and logged
+otherwise, 4 cold fetches), `call.ts`, `result.ts`, `limits.ts`, `buckets.ts`, `caps.ts`
+(`client_caps` at each 2025-era `initialize`), `handler.ts`. The three pilot items: the revocation
+marker (`grant.ts`), in-memory rate buckets with an in-object limit on `/login/options`
+(`gateway.ts`), and the tool limits per profile (32 calls, fan-out 12).
+
+**Checks, and whether each failed first.** Honest record: names, definitions, grant, tools list/call
+and the dual-era cases were written before their code and failed for the expected reason (404/501
+sentinel, then missing behaviour). The secrets, authorization-point, budgets, buckets and progress
+batches were written after the code they test, so for them the evidence is a mutation run: the
+protection removed, the named case fails, the protection restored (source `git status` clean after):
+
+| Protection removed | Failing case(s) |
+|---|---|
+| `redact` in `forwardResult` | `mcp-redact-2025-11-25`, `mcp-redact-2026-07-28` |
+| `carriesToken` always false | `mcp-bearer-args` |
+| authorization point disabled | `mcp-barrier-removed`, `mcp-barrier-revoked`, `mcp-barrier-generation` |
+| revocation marker ignored | `mcp-revoked-marker`, `mcp-revoked-next` |
+| `props` binding ignored | `mcp-grant-binding` |
+| 24 h limit on the stale catalog removed | `mcp-catalog-stale` |
+| rate bucket never refuses | `mcp-bucket-unit`, `mcp-login-options-limit` |
+
+Conformance guards, each shown to fail: a baseline entry that passes (`tools-list:tools-list`) →
+`Stale baseline entries (now passing - remove from baseline)`, run exit 1; a skipped check removed from
+`scripts/conformance/allowed-skips.yaml` → `skipped checks of 2026-07-28 not in allowed-skips.yaml`.
+The missing-scenario assertion (`scenarios of <revision> with no results`) was **not** shown to fail.
+
+**Results** (macOS, Node 24.22.1; the browser, conformance and `check-001.sh` outside the sandbox):
+
+- `npm run typecheck`, `npm run lint`: exit 0. `npm test`: `Test Files  31 passed (31)`,
+  `Tests  349 passed (349)`. `npm run test:fixtures`: `tests 24`, `pass 24`, `fail 0`.
+- `scripts/check-001.sh`, exit 0: `312 cases passed, touching criteria 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13`,
+  with the stages `mcp` (`test/e2e/mcp/run.mjs`: the three revisions against `keyfix` with exact sets,
+  out-of-profile refusal with zero fixture `tools/call`, profile removal then re-add, two concurrent
+  slow calls with their own progress, redaction of the canary in five forms in result, error,
+  structured content, progress, protocol error, HTTP error, log and a definition, a call carrying the
+  gateway token refused with nothing recorded, `Server-Timing`, revocation, log scan) and
+  `conformance` (`test/e2e/conformance/run.mjs`).
+- Availability (criterion 13), four hung Client ID Metadata fetches and twenty calls held at the
+  fixture, as printed by the stage: `sign-in: 410 ms`, `approval: 211 ms`, `revoke: 176 ms` (limit 2000);
+  the held calls finish when released.
+- Conformance, through `scripts/conformance/adapter.mjs` (adds the bearer for profile `conf`, maps
+  `conf__<tool>` and the `Mcp-Name` header, maps the adapter's own `Host`/`Origin` to the issuer's):
+  `--requirements 2026-07-28`: `Baseline check passed: all failures are expected`, 37 scenarios with
+  results, 4 skipped checks, all in `allowed-skips.yaml`; `--requirements 2025-11-25`: the same, 30
+  scenarios, 0 skipped. The reference server alone (no gateway) gave exit 0 for both.
+- `python3 scripts/check-docs.py check`: `Doc check passed`.
+
+**Baseline** (`scripts/conformance/baseline.yaml`, one `scenario:check` per line, each group naming its
+Out of scope line): Tasks, resources, prompts, completion, `sep-2164`, list caching hints, Sampling,
+Roots and Logging, upstream input requests, the two `tools-call-*` checks that need resource
+content (replaced by a text note), and the legacy session and resumability warnings (stateless
+legacy, GET/DELETE 405). `http-custom-header-server-validation` is listed too: the reference server
+declares no `x-mcp-header` tool, and it fails the same way run directly.
+
+**Deviations.**
+
+- `src/log/logger.ts` is outside the listed shared files: it gained the `mcp` event and the allow-listed
+  fields `rpc`, `protocol`, `connection`, `nameLength` (ADR-0013 allow-list).
+- Upstream calls use `client.request`, not `callTool`: no output-schema validation and no
+  `Mcp-Param-*` mirroring (SEP-2243 parameter headers) towards upstreams.
+- SDK servers stamp `ttlMs: 0` on every `tools/list`, so the 60 s default is exercised only with a
+  non-SDK upstream (`stripTtl` in the fake).
+- The in-object limit on `/login/options` is twice the edge's, so the edge refuses first.
+- The egress DNS lookup runs after the authorization point; a connection removed in between still
+  gets one name resolution, never a request.
+- `last_tool_ok_at` is not updated; catalog rows are rewritten only when changed, `fetched_at` at
+  most hourly (Free-plan write quota).
+- Existing sentinels `501` became a `200` `ping` in `test/authorize/helpers.ts`, five unit files,
+  `test/admin/auth.test.ts` (the library token now carries `props`), and the grants and authorize
+  end-to-end runs.
+
+**Not verified.** The deployed Worker; Linux or CI; a real harness (Claude Code, Codex) as a client;
+OAuth upstream connections (step 8); the authorization-point timing under real network latency (only
+barriers); the missing-scenario assertion of the conformance stage failing; sign-in measured through the
+command line plus the passkey page, not a separate browser-only timer.
+
 ## Review
 
 Written by cross-review: findings with evidence, and the verdict.

@@ -182,9 +182,14 @@ async function redeem({ clientId, verifier }, redirect) {
   assert.equal(response.status, 200, response.text);
   return JSON.parse(response.text);
 }
-/** 401 for a token that is refused; 501, the seam of plan step 7, for one that is accepted. */
+/** 401 for a token that is refused; 200 for one the gateway core serves (a `ping`). */
 const mcpStatus = async (token) =>
-  (await send("POST", "/mcp", { headers: { Authorization: `Bearer ${token}` }, body: "{}" })).status;
+  (
+    await send("POST", "/mcp", {
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+    })
+  ).status;
 
 async function connect(page, clientId, choice) {
   const open = await consent(page, clientId);
@@ -288,7 +293,7 @@ async function run() {
       assert.equal(modern.tokens.scope, "mcp");
       assert.equal(modern.tokens.expires_in, 3600);
       assert.ok(modern.tokens.refresh_token);
-      assert.equal(await mcpStatus(modern.tokens.access_token), 501);
+      assert.equal(await mcpStatus(modern.tokens.access_token), 200);
       const [row] = grants(cimd("modern"));
       assert.deepEqual([row.profile_id, row.registration, row.client_name], ["p-work", "cimd", "Modern fixture harness"]);
     });
@@ -296,7 +301,7 @@ async function run() {
     await check("live-authz-legacy", async () => {
       const clientId = await register("Legacy fixture harness");
       const legacy = await connect(page, clientId, { profile: "personal" });
-      assert.equal(await mcpStatus(legacy.tokens.access_token), 501);
+      assert.equal(await mcpStatus(legacy.tokens.access_token), 200);
       const [row] = grants(clientId);
       assert.deepEqual([row.profile_id, row.registration], ["p-personal", "dcr"]);
     });
@@ -331,8 +336,8 @@ async function run() {
       assert.equal(await page.locator("input[name=revoke]:checked").count(), 0);
       const second = await redeem(open, await approve(page));
       assert.equal(grants(clientId).filter((g) => g.revoked_at === null).length, 2);
-      assert.equal(await mcpStatus(first.tokens.access_token), 501);
-      assert.equal(await mcpStatus(second.access_token), 501);
+      assert.equal(await mcpStatus(first.tokens.access_token), 200);
+      assert.equal(await mcpStatus(second.access_token), 200);
     });
 
     await check("live-authz-reapprove", async () => {
@@ -341,13 +346,13 @@ async function run() {
       const open = await consent(page, clientId);
       const redirect = await approve(page, { tick: [old.grant_id] });
       // The new code is not redeemed yet, and the old grant is already refused.
-      assert.equal(await mcpStatus(modern.tokens.access_token), 501);
+      assert.equal(await mcpStatus(modern.tokens.access_token), 200);
       assert.ok(grants(clientId)[0].revoked_at);
       assert.equal(
         database((db) => db.prepare("SELECT count(*) AS n FROM oauth_kv WHERE k LIKE ?").get(`token:owner:${old.grant_id}:%`).n),
         0,
       );
-      assert.equal(await mcpStatus((await redeem(open, redirect)).access_token), 501);
+      assert.equal(await mcpStatus((await redeem(open, redirect)).access_token), 200);
     });
 
     await check("live-authz-reapprove-token", async () => {
@@ -357,7 +362,7 @@ async function run() {
       assert.equal(await page.locator("input[name=revoke]:checked").count(), 1);
       const redirect = await approve(page);
       assert.equal(await mcpStatus(first.tokens.access_token), 401);
-      assert.equal(await mcpStatus((await redeem(open, redirect)).access_token), 501);
+      assert.equal(await mcpStatus((await redeem(open, redirect)).access_token), 200);
     });
 
     await check("live-authz-cross-tab", async () => {
