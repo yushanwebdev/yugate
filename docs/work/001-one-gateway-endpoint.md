@@ -403,6 +403,7 @@ Written by pilot: each question put to the user, the answer, and the date.
 - 2026-12-06 · Pilot · Step 8 builder deviations: sign-in is `POST /admin/connections/signin` with `{label}` in the body → **kept** (ids in bodies). A `prefix: true` route type for `/connections/callback/<id>` and `/oauth/client/<id>.json`, matching exactly one path segment after the prefix → **accepted** (per-connection callbacks need the id in the path; the exact-path rule holds for every other route). Only a finished flow clears the `__Host-` flow cookie → **kept** (a stranger's refused request must not wipe the owner's cookie). CIMD towards an upstream is covered only by a unit case (no HTTPS local issuer) → **step 11's live check is where it is first seen for real**.
 - 2026-12-06 · Pilot · Step 9 builder questions: the Signal's label `oauthfix-personal` is 17 characters, over criterion 6's 16 → **Signal (and 002) renamed to `oauthfix-home`**; the label limit stays. `requestState` sealing derives its key by HKDF from the current KEK inside `src/mcp/reconnect.ts` → **move behind an exported `deriveSubkey` in `src/crypto/` in step 10**. Reconnect tickets also require a live grant whose profile still holds the connection, and links are capped at 10 per minute per grant (plain error past it) → **kept** (they strengthen; the cap protects the Free plan's write quota).
 - 2026-12-06 · Pilot · Review round 1 fixes: an OAuth connection is saved in **no profile** until `yugate connection confirm <label>` shows its tools after sign-in and the owner confirms (criterion 6); `connection add` prints the sign-in step and exits (running it inside `add` would block the e2e drivers) → **kept**. `POST /admin/connections` for OAuth returns `profiles: []` (the CLI is its only consumer; nothing deployed) → **accepted**. Upstream protocol errors are forwarded with their code and a generic message, never the upstream's text or data (prose can carry a link) → **kept**. An owner's already-begun approval uses its own budget, not a CIMD slot (criterion 13) → **kept**. `/token` refuses any repeated key, any empty client-auth parameter, a non-form body, Basic auth mixed with body client params, and `client_assertion` without `client_id` → **kept**. Retired refresh hashes are kept until the grant ends (criteria 3 and 10) → **kept; ADR-0006 wording ("eight") goes to the owner**, with the stale comment in `005-grants.ts`.
+- 2026-12-06 · Pilot · Review round 2 fixes: an OAuth connection's profiles are fixed at `add` (`pending_profiles`); `confirm` needs a single-use preview token bound to generation, catalog hash and profiles, and a trigger refuses any membership for a pending connection → **kept**. The stale catalog fallback serves nothing when the KEK is missing (fail closed) → **kept**. Log fields carry `connectionId`, never the label → **kept**. `/token` parses with `formData()` and forwards only the body it re-encoded; identical repeated `resource` values pass to the library, differing ones are refused → **kept**.
 
 ## Plan
 
@@ -2059,6 +2060,20 @@ scripts/check-001.sh   463 cases passed, touching criteria 1-11, 13; every stage
 ```
 
 Not verified: criterion 12 (`--deployed`). The signal e2e needed no change (its `confirm --profile` lines match the profiles added).
+
+### Merge of review round 2 fixes A and B (2026-12-06)
+
+Both merged into `feat/001-gateway` (`32b6366`; append conflicts in `criteria.tsv` and Evidence kept both sides;
+migration `011-pending.ts` renamed `008-pending.ts`, its place in the list, since nothing is deployed).
+`npm run typecheck`, `npm run lint`, `python3 scripts/check-docs.py check` passed; `npm test` 43 files, 470 tests.
+With `.wrangler/state` removed, `PORT=8835 scripts/check-001.sh` outside the sandbox:
+
+```
+== coverage
+473 cases passed, touching criteria 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13 (all but 12, which --deployed checks)
+check-001: every stage passed (criterion 12 and --deployed are Plan step 11)
+exit 0
+```
 
 ## Review
 
