@@ -1946,6 +1946,24 @@ check-001: every stage passed (criterion 12 and --deployed are Plan step 11)
 exit 0
 ```
 
+### Review fixes A (round 1: A1 to A7)
+
+Branch `t3/fix-token-and-signal-findings`. Each case failed first on the code before the fix.
+
+| Finding | Case | Failed first | Fix |
+|---|---|---|---|
+| A1 | `token-repeat-no-grant`, `-predecessor`, `-revoked`, `-lifetime`, `-any`; `lib-empty-client-param` | `client_id=&client_id=<id>`: 401 after a CIMD fetch (no grant); three predecessor replays and a 100-day-old grant and a revoked grant each `200` | `src/token/handler.ts` refuses a repeated parameter (any key), an empty client-auth parameter, a non-form body, Basic plus body client, a client assertion without `client_id`; nothing is forwarded before `locked()` |
+| A2 | `token-client-mismatch` | `401` from the library after its CIMD fetch | `locked()` refuses (`invalid_grant`, revoke: `200`) a client that is not the grant's before forwarding |
+| A3 | `token-refresh-history` | after 12 rotations the first token gave `invalid_grant`, `revoked_at` null | the eight-hash trim is gone: hashes stay until `cleanUpRevoked` deletes them with the grant. ADR-0006 still says eight (owner to decide) |
+| A4 | `mcp-token-audience`, `mcp-token-expired` | behaviour already right (`401`); with the library's audience and expiry checks disabled both return `200` | tests only |
+| A5 | `authz-approval-budget`, `live-mcp-availability`, `live-authz-cimd-budget` | availability check with the old approval path: `the approval was refused` (503) | an approval already begun takes its lookups from `AuthorizeState.approvals`, not `cimd`; the e2e checks use the owner's cookie, wait for 4 hung fetches and 20 open streams, then time sign-in 223 ms, approval 88 ms, revoke 116 ms |
+| A6 | `scan-selftest-header`, `-client`, `-token-header`, `-cli`; `SIGNAL_PLANT=header|mixup|cli` | the old scan read no headers and exempted whole endpoints | scan reads headers, both admin sessions and every browser session cookie, allowances name path, recipient and part |
+| A7 | `live-e2e-tools-list` | expectation came from the response | literal `count`, `whoami` |
+
+Commands (all after the last change): `npm run typecheck`, `npm run lint` clean; `npm test` 435 passed (38 files);
+`npm run test:fixtures` 24 passed; `python3 scripts/check-docs.py check` passed;
+`scripts/check-001.sh` "every stage passed", 437 cases. `SIGNAL_PLANT=header|mixup|cli` each fail the scan.
+
 ## Review
 
 Written by cross-review: findings with evidence, and the verdict.
