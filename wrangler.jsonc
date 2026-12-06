@@ -17,17 +17,14 @@
   ],
   // Invocation logs record request URLs, which carry codes and state (ADR-0013).
   "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } },
-  // Production (Plan step 11). The one hostname is a Custom Domain; workers.dev and preview URLs stay off,
-  // because a second hostname would reach the Worker with a foreign Host and be refused.
-  "routes": [{ "pattern": "gate.yushanweb.dev", "custom_domain": true }],
+  // Production (Plan step 11). workers.dev and preview URLs stay off: a second hostname would reach the Worker with
+  // a foreign Host and be refused.
   "workers_dev": false,
   "preview_urls": false,
   // `wrangler deploy` refuses until the key-encryption key is set (ADR-0004); locally this only warns.
   // YUGATE_SETUP_SECRET is not required: it exists only between the deploy and the first passkey.
-  "secrets": { "required": ["YUGATE_KEK_K1"] },
-  // The issuer lives here so no deploy path (wrangler, dashboard, CI) can forget it. Local runs override it
-  // with --var or a test binding (npm run dev, scripts/check-001.sh, vitest); a local run that forgets
-  // the override gets 403 for every request, as its Host is not this one. test/deploy-config.test.ts
-  // keeps it equal to the route.
-  "vars": { "YUGATE_ISSUER": "https://gate.yushanweb.dev" }
+  "secrets": { "required": ["YUGATE_KEK_K1"] }
+  // The hostname (a Custom Domain) and YUGATE_ISSUER are deliberately not set here, but by `npm run deploy`:
+  // a `routes` entry makes `wrangler dev` serve requests under that hostname, so every local run would get 403.
+  // A deploy without them has no route and no issuer: every request would get 500 or nothing.
 }

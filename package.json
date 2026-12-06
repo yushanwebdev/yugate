@@ -11,6 +11,7 @@
   },
   "scripts": {
     "dev": "wrangler dev --local --ip 127.0.0.1 --port 8787 --var YUGATE_ISSUER:http://localhost:8787",
+    "deploy": "wrangler deploy --domain gate.yushanweb.dev --var YUGATE_ISSUER:https://gate.yushanweb.dev",
     "test": "vitest run",
     "test:fixtures": "node --test --test-timeout=30000 'test/fixtures/smoke/*.smoke.mjs'",
     "typecheck": "tsc --noEmit -p tsconfig.json",
