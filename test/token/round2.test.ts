@@ -6,7 +6,7 @@ import { handleToken, type TokenDeps } from "../../src/token/handler";
 import type { TokenState } from "../../src/token/state";
 import { ISSUER } from "../helpers";
 import { REDIRECT, VERIFIER, approve, base64url, openConsent, type Owner } from "../authorize/helpers";
-import { asOwner, errorOf, meta, newGrant, refresh, rows, tokenRequest, type Tokens } from "./helpers";
+import { asOwner, errorOf, meta, newGrant, refresh, tokenRequest, type Tokens } from "./helpers";
 
 afterEach(() => vi.restoreAllMocks());
 

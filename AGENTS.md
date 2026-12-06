@@ -159,6 +159,14 @@ Delete a row once the mistake is impossible.
   not served at all when they cannot be read.
 - An upstream asking for input surfaces as `-32021` or `input_required`; both become an error result
   naming the connection.
+- `/admin/connections/tools` and `/confirm` list the upstream with `freshCatalog` (`src/mcp/catalog.ts`): never the in-memory
+  entry, never a fetch another caller began, never the stale rows. Anything else that binds the owner to a tool list does the same.
+  `/tools` binds one profile snapshot (`profilesSnapshot`) to the token and shows that same snapshot.
+- A reconnect ticket is checked against the grant's 90-day and 30-day limits at insert, lookup and claim with `grantLiveSql`
+  (`src/grants/lifetime.ts`), not only the revocation mark: the alarm may be hours behind.
+- The secret scan matches an allowance against the exact span of the captured text (`scripts/check-001/scan.mjs`): a JSON member
+  that is there once, a header once, a `set-cookie` allowance names its cookie. Never parse and re-serialise. Redirect hops are
+  captured by `test/e2e/signal/hops.mjs` (the CLI hook and `gw()`); scripts of the signal run send requests through them.
 
 ## Read when
 
