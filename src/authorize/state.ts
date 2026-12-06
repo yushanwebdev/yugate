@@ -7,5 +7,7 @@ export class AuthorizeState {
   readonly consentLock = new KeyedLock();
   /** Client ID Metadata Document resolutions in flight. */
   readonly cimd = new Slots(4);
+  /** The lookups of approvals the owner has begun: only a signed-in owner with a passkey gets here. */
+  readonly approvals = new Slots(4);
   readonly registrations = new RegistrationLimiter();
 }

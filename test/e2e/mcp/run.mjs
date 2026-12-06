@@ -275,12 +275,13 @@ async function run() {
     page = await context.newPage();
     const cdp = await context.newCDPSession(page);
     await cdp.send("WebAuthn.enable");
-    await cdp.send("WebAuthn.addVirtualAuthenticator", {
+    const authenticator = {
       options: {
         protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true,
         isUserVerified: true, automaticPresenceSimulation: true,
       },
-    });
+    };
+    const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", authenticator);
     await page.goto(`${ISSUER}/setup`);
     await page.fill("#secret", SECRET);
     await Promise.all([page.waitForURL(`${ISSUER}/login`), page.click("#register")]);
@@ -400,49 +401,73 @@ async function run() {
     });
 
     await check("live-mcp-availability", async () => {
-      // Four hung metadata fetches and twenty streaming calls: sign-in, approval and revoke still answer in 2 s.
-      const hung = [];
-      for (let i = 0; i < 4; i++) {
-        const { challenge } = pkce();
-        const url = `${ISSUER}/authorize?${new URLSearchParams({
-          response_type: "code", client_id: `https://cimd.test/slow${i}.json`, redirect_uri: REDIRECT, scope: "mcp",
-          state: "s", code_challenge: challenge, code_challenge_method: "S256", resource: `${ISSUER}/mcp`,
-        })}`;
-        hung.push(fetch(url, { signal: AbortSignal.timeout(20_000) }).catch(() => null));
-      }
+      // Criterion 13: four hung metadata fetches and twenty streaming calls, and the owner still signs in,
+      // approves a harness and revokes a grant, each within 2 s.
+      const cimd = fixtures.fixtures.cimdfix.control;
+      const authorizeUrl = (clientId, state) => `${ISSUER}/authorize?${new URLSearchParams({
+        response_type: "code", client_id: clientId, redirect_uri: REDIRECT, scope: "mcp", state,
+        code_challenge: pkce().challenge, code_challenge_method: "S256", resource: `${ISSUER}/mcp`,
+      })}`;
+      // A consent the owner has already opened (its metadata fetched), for a harness with a metadata document,
+      // in a second tab with the same passkey: the sign-in below uses the first.
+      const tab = await context.newPage();
+      const session = await context.newCDPSession(tab);
+      await session.send("WebAuthn.enable");
+      const { authenticatorId: copy } = await session.send("WebAuthn.addVirtualAuthenticator", authenticator);
+      const syncPasskey = async () => {
+        // The sign-in counted a use: the second tab's copy needs the current counter.
+        await session.send("WebAuthn.clearCredentials", { authenticatorId: copy });
+        const { credentials } = await cdp.send("WebAuthn.getCredentials", { authenticatorId });
+        for (const credential of credentials) await session.send("WebAuthn.addCredential", { authenticatorId: copy, credential });
+      };
+      await syncPasskey();
+      await tab.goto(authorizeUrl("https://cimd.test/modern.json", "st"));
+      await tab.waitForSelector("#consent");
+      const known = new Set(JSON.parse(await ok(["grant", "list", "--json"])).map((g) => g.id));
+      // The owner's own browser session: without it /authorize shows the sign-in page and never fetches anything.
+      const cookie = (await context.cookies()).filter((c) => c.name === "__Host-yg_b").map((c) => `${c.name}=${c.value}`).join("; ");
+      assert.ok(cookie, "no browser session cookie");
+      const hung = [0, 1, 2, 3].map((i) =>
+        fetch(authorizeUrl(`https://cimd.test/slow${i}.json`, "s"), { headers: { Cookie: cookie }, signal: AbortSignal.timeout(30_000) }).catch(() => null),
+      );
+      assert.equal((await fetch(`${cimd}/barriers/slow/wait?n=4&timeoutMs=8000`)).status, 200, "four metadata fetches are not hanging at cimdfix");
       const client = await mcpClient("2025-11-25", token);
-      const gate = await (await control("/holds", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ match: { rpcMethod: "tools/call" }, at: "request", count: 100 }) })).json();
-      const streaming = Array.from({ length: 20 }, () => client.call("keyfix__slow", { tag: "load", steps: 3, delayMs: 10 }));
-      assert.equal((await control(`/holds/${gate.id}/wait?n=20&timeoutMs=8000`)).status, 200, "the twenty calls did not all reach the upstream");
+      const first = new Set();
+      const streaming = Array.from({ length: 20 }, (_, i) =>
+        client.call("keyfix__slow", { tag: "load", steps: 3, delayMs: 10, barrier: "load" }, { onprogress: () => first.add(i) }),
+      );
+      // Each response has started (its first progress arrived) and is held open at the upstream.
+      assert.equal((await control("/barriers/load/wait?n=20&timeoutMs=8000")).status, 200, "the twenty calls are not all streaming");
+      for (let i = 0; first.size < 20 && i < 100; i++) await sleep(50);
+      assert.equal(first.size, 20, `${first.size} of twenty streams delivered progress`);
       const timed = async (what, fn) => {
         const started = Date.now();
-        await fn();
+        const value = await fn();
         const took = Date.now() - started;
         console.log(`    ${what}: ${took} ms`);
         assert.ok(took < 2000, `${what} took ${took} ms with the load on`);
+        return value;
       };
       await timed("sign-in", () => login());
-      const extra = await register("Availability harness");
+      await syncPasskey();
       await timed("approval", async () => {
-        const { challenge } = pkce();
-        await page.goto(`${ISSUER}/authorize?${new URLSearchParams({
-          response_type: "code", client_id: extra, redirect_uri: REDIRECT, scope: "mcp", state: "st",
-          code_challenge: challenge, code_challenge_method: "S256", resource: `${ISSUER}/mcp`,
-        })}`);
-        await page.waitForSelector("#consent");
-        const answered = page.waitForResponse((r) => new URL(r.url()).pathname === "/authorize/approve");
-        await page.click("#approve");
-        assert.equal((await answered).status(), 200);
+        const answered = tab.waitForResponse((r) => new URL(r.url()).pathname === "/authorize/approve");
+        await tab.click("#approve");
+        const response = await answered;
+        assert.equal(response.status(), 200, "the approval was refused");
       });
       await timed("revoke", async () => {
-        const target = JSON.parse(await ok(["grant", "list", "--json"])).find((g) => g.clientName === "Availability harness");
+        const target = JSON.parse(await ok(["grant", "list", "--json"])).find((g) => !known.has(g.id));
+        assert.ok(target, "the approval left no grant to revoke");
         assert.match(await ok(["grant", "revoke", target.id]), /Revoked grant/);
       });
-      await control("/holds", { method: "DELETE" });
+      await fetch(`${cimd}/barriers/slow/release`, { method: "POST" });
+      await control("/barriers/load/release", { method: "POST" });
       const done = await Promise.all(streaming);
       assert.ok(done.every((r) => r.result?.structuredContent?.tag === "load"), JSON.stringify(done.find((r) => !r.result)));
-      await fetch(`${fixtures.fixtures.cimdfix.control}/barriers/slow/release`, { method: "POST" });
-      await Promise.all(hung);
+      const answers = await Promise.all(hung);
+      assert.deepEqual(answers.map((r) => r?.status), [200, 200, 200, 200], "the four hung fetches did not complete");
+      await tab.close();
       await client.close();
     });
 

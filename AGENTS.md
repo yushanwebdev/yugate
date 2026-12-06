@@ -27,7 +27,7 @@ npx --no-install playwright install --with-deps chromium-headless-shell
   adapter in `scripts/conformance/`): `node test/e2e/conformance/run.mjs`
 - The Signal as written (the three clients, the latency guard, and the secret scan over every response,
   log line, fixture recording and stored file; own gateway and fixtures): `node test/e2e/signal/run.mjs`.
-  `SIGNAL_PLANT=response|log|recording|state` plants a canary in that source first and the run must fail.
+  `SIGNAL_PLANT=response|header|mixup|cli|log|recording|state` plants a canary in that source (`mixup`: one client's token in another's `/token` response) first and the run must fail.
   The scan checked against itself: `node scripts/check-001/scan.mjs`
 - The whole 001 signal, stage by stage, stopping at the first failure (outside any sandbox; needs
   `npm ci`, Chromium and `python3`): `scripts/check-001.sh`
@@ -110,6 +110,13 @@ Delete a row once the mistake is impossible.
   `EgressError` aside (`src/connections/upstream.ts`).
 - `/token` answers only for grants it has a `grant_meta` record of, and never looks a client up for any other: a check that needs the
   library's own client lookup (a Client ID Metadata Document fetch) seeds a grant first with `test/e2e/grants/seed.mjs`.
+- `src/token/handler.ts` is the only way to the OAuth library for `/token`: it refuses what it cannot read the
+  way the library does (a repeated parameter, an empty client parameter, a non-form body, a client assertion
+  without `client_id`) and a `client_id` that is not the grant's, before any grant check passes. The library drops
+  empty `client_id` values before it counts repeats (`[lib-empty-client-param]`), and fetches a Client ID Metadata
+  Document before comparing clients. Retired refresh hashes are kept until the grant ends (ADR-0006 says eight).
+- Approvals already begun (owner session and passkey) take their metadata lookups from `AuthorizeState.approvals`,
+  not `cimd`: anonymous `/authorize` traffic that fills `cimd` must not refuse the owner (criterion 13).
 - `workerd` has no `fetch` `redirect: "error"`, and its `node:dns` calls the global `fetch` against
   `cloudflare-dns.com`, so the `node:dns` resolver is not independent of the DoH one.
 - Upstream calls run through one shared SDK client per connection; the per-call scope (principal,

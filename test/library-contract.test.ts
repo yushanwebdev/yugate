@@ -96,6 +96,13 @@ function flow() {
       }).toString(),
     });
     const wrongResourceError = (await wrongResource.json<{ error: string }>()).error;
+    // Empty client parameters are dropped before the library counts repeats (the wrapper refuses them first).
+    const form = (body: string) =>
+      call("/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body });
+    const refreshBody = `grant_type=refresh_token&refresh_token=${third.refresh_token}`;
+    const repeatedOther = await form(`${refreshBody}&client_id=${client_id}&scope=mcp&scope=mcp`);
+    const emptyThenReal = await form(`${refreshBody}&client_id=&client_id=${client_id}`);
+    const emptyFilter = [repeatedOther.status, emptyThenReal.status];
     await api.revokeGrant(grantId, "owner");
     const keysAfterRevoke = [
       ...(await kv.list({ prefix: `token:owner:${grantId}:` })).keys.map((k) => k.name),
@@ -105,7 +112,7 @@ function flow() {
     return {
       completedKeys: Object.keys(completed), redirect, code, grantId, first, second, third, client_id,
       grantBeforeCode, grantAfterCode, grantAfterRefresh, grantAfterRetry, tokenKeys, methods: [...methods].sort(),
-      wrongResource: [wrongResource.status, wrongResourceError], keysAfterRevoke,
+      wrongResource: [wrongResource.status, wrongResourceError], emptyFilter, keysAfterRevoke,
     };
   });
 }
@@ -165,6 +172,10 @@ describe("workers-oauth-provider contract", () => {
 
   it("[lib-resource-refresh] a refresh asking for another resource is invalid_target", async () => {
     expect((await flow()).wrongResource).toEqual([400, "invalid_target"]);
+  });
+
+  it("[lib-empty-client-param] drops an empty client_id before counting repeats, but refuses any other repeat", async () => {
+    expect((await flow()).emptyFilter).toEqual([400, 200]);
   });
 
   it("[lib-revoke-grant] revokeGrant removes the grant and every token of it", async () => {
