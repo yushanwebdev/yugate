@@ -35,6 +35,8 @@ npx --no-install playwright install --with-deps chromium-headless-shell
   and fixtures, needs `python3`): `node test/e2e/cli/run.mjs`
 - Fixture smoke tests (Node, not vitest): `npm run test:fixtures`; all fixtures running until Ctrl-C:
   `node scripts/fixtures.mjs --manifest <file>` (interfaces: `test/fixtures/README.md`)
+- Deploy and the live check (the owner runs them; Plan step 11): `docs/deploy.md`. `npm run deploy` is the deploy;
+  `scripts/check-001.sh --deployed <url>` is the check, rehearsed locally by `node test/e2e/deployed/run.mjs`
 - Run the app: `npm run dev` → `http://localhost:8787` (not `127.0.0.1`: a foreign `Host` gets 403)
 
 ```sh verify
