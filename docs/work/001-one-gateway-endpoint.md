@@ -1946,6 +1946,33 @@ check-001: every stage passed (criterion 12 and --deployed are Plan step 11)
 exit 0
 ```
 
+### Review fixes B (2026-12-06): findings B1 to B7 of round 1
+
+Each test failed before its fix and passes after. Failing-first output, `vitest run`:
+
+| Finding | Case ids | Failed first with | Fix |
+|---|---|---|---|
+| B1 | `mcp-barrier-guard-removed`, `-revoked` (`-allowed` is the control) | `expected { content: [...] } to be undefined`; `expected undefined to be -32602` (request sent after the removal) | `credentialed(..., beforeSend)` in `src/egress/guard.ts` runs the authorization check synchronously after DNS and body, before the transport call; `src/mcp/upstream.ts` passes it (early check kept) |
+| B2 | `mcp-catalog-refreshed-token` | `expected true to be false` (new token in response and `tool_catalog`) | `fetchFresh` sanitises with `scope.acquired.secrets` |
+| B3 | `mcp-catalog-name-secret` | `expected true to be false` (credential in a name) | names screened against all five forms; tool omitted; `tool_name_secret` logged with the connection only |
+| B4 | `mcp-upstream-32042-<era>` (3), `mcp-upstream-error-generic` | `expected undefined to be true`; `expected { value: '[redacted]' } to be undefined` | -32042, -32021 and error data with elicitations are an error result naming the connection; other upstream protocol errors keep their code with a generic message and no data |
+| B5 | `reconnect-barrier-removed`, `-revoked` | `expected -32042 to be -32602` | `unavailableAnswer` re-runs `stillAllowed`; refusal, no ticket row |
+| B6 | `egress-dev-map-authority` (4 paths) | `expected 'http://elsewhere.test' to be 'http://127.0.0.1:9101'` | target built from the mapped origin, only `pathname` and `search` set, origin checked |
+| B7 | `connect-oauth-pending`, `-confirm-needs-signin`, `-confirm-profiles`, `live-oauth-pending-confirm` | `expected { label, profiles: [...] } to match { profiles: [] }` | OAuth `POST /admin/connections` joins no profile; new `/admin/connections/tools` and `/confirm`; `yugate connection confirm` |
+
+Verify block (outside the sandbox, `PORT=8795` because another worktree held 8787):
+
+```
+npm run typecheck   ok
+npm run lint        ok
+npm test            Test Files 41 passed (41), Tests 443 passed (443)
+npm run test:fixtures   ℹ fail 0
+python3 scripts/check-docs.py check   Doc check passed
+scripts/check-001.sh   439 cases passed, touching criteria 1-11, 13; every stage passed
+```
+
+Not verified: the live e2e case `live-oauth-pending-confirm` was not run against the old CLI to see it fail (the vitest cases for B7 did fail first). The Signal e2e (`test/e2e/signal/run.mjs`) gained two `connection confirm` lines after the OAuth sign-ins, because OAuth connections no longer join profiles on add.
+
 ## Review
 
 Written by cross-review: findings with evidence, and the verdict.
