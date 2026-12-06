@@ -290,6 +290,20 @@ describe("a pending OAuth connection (criterion 6)", () => {
     });
   });
 
+  it("[connect-oauth-profiles-malformed] a `profiles` that is not a list is refused with 400 by the tools and the confirmation, and changes nothing", async () => {
+    await withOAuth(async (ctx) => {
+      await register(ctx);
+      expect((await ctx.signIn(LABEL, "work")).status).toBe(200);
+      for (const path of ["/admin/connections/tools", "/admin/connections/confirm"]) {
+        for (const profiles of ["default", { name: "default" }, 7, null]) {
+          const answer = await ctx.admin(path, { label: LABEL, profiles, previewToken: "x" });
+          expect([path, JSON.stringify(profiles), answer.status, answer.body.error]).toEqual([path, JSON.stringify(profiles), 400, "invalid"]);
+        }
+      }
+      expect(members(LABEL)).toEqual([]);
+    });
+  });
+
   it("[connect-oauth-confirm-profiles-changed] who else is in the profile changed after the preview: the confirmation is refused", async () => {
     await withOAuth(async (ctx) => {
       await register(ctx);

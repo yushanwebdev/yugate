@@ -193,6 +193,8 @@ function pendingConnection({ storage: { sql }, input }: Context) {
   const id = connectionId(sql, input.label);
   const connection = id === null ? null : connectionById(sql, id);
   if (!connection) return refuse(404, "unknown_connection");
+  // `profiles`, when given, is a list of names: anything else is a malformed request, not an absent one.
+  if (input.profiles !== undefined && !Array.isArray(input.profiles)) return refuse(400, "invalid");
   const named = Array.isArray(input.profiles) && input.profiles.length ? namedProfiles(sql, input) : null;
   if (named instanceof Response) return named;
   if (connection.status !== "ready") return refuse(409, "needs_signin");

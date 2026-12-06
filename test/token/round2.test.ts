@@ -4,7 +4,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import { handleToken, type TokenDeps } from "../../src/token/handler";
 import type { TokenState } from "../../src/token/state";
-import { sha256Hex } from "../../src/passkeys/session";
 import { ISSUER } from "../helpers";
 import { REDIRECT, VERIFIER, approve, base64url, openConsent, type Owner } from "../authorize/helpers";
 import { asOwner, errorOf, meta, newGrant, refresh, rows, tokenRequest, type Tokens } from "./helpers";
@@ -219,10 +218,8 @@ describe("refresh history", () => {
       const rotated = await refresh(owner, grant.clientId, grant.tokens.refresh_token);
       const second = await rotated.json<Tokens>();
       await refresh(owner, grant.clientId, second.refresh_token);
-      rows(owner, "SELECT 1");
       const replay = await refresh(owner, grant.clientId, grant.tokens.refresh_token);
       expect([replay.status, meta(owner, grant.grantId).revoke_reason]).toEqual([400, "refresh_reuse"]);
-      void sha256Hex;
     });
   });
 });

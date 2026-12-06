@@ -194,7 +194,8 @@ async function grant(
   const grantRef = randomToken();
   let issued;
   try {
-    // The approval budget is taken first: a refused approval consumes nothing and can be tried again.
+    // The approval budget is taken first: when it is full the request is answered busy before anything is consumed and
+    // can be tried again. Once inside it, the library's transaction is spent whether or not a grant is issued.
     issued = await lookingUp(state.approvals, consent.request.clientId, async () => {
       // Consumes the library's transaction, bound by cookie to the browser that was shown the page.
       const approved = await oauth.approveConsent(request, handle);

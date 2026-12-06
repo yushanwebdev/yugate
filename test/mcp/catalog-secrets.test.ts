@@ -103,6 +103,34 @@ describe("the catalog never holds a credential (criterion 9)", () => {
     });
   });
 
+  it("[mcp-catalog-stale-no-kek] when the credentials cannot be opened there is nothing to redact with: the upstream failing, nothing stale is served", async () => {
+    await withGateway(async (gw) => {
+      const { upstream } = await gw.connect("keyfix");
+      const session = await gw.session(await gw.grant(), "2025-11-25");
+      const good = (await session.list()).tools.map((t) => t.name);
+      expect(good).toContain("keyfix__whoami");
+      const mcp = gw.owner.instance.mcp;
+      const holder = gw.owner.instance as unknown as { env: Record<string, unknown> };
+      const env = holder.env;
+      const drop = () => {
+        mcp.catalogs.clear();
+        mcp.clients.clear();
+      };
+      upstream.failList = 500;
+      // Control: with the key-encryption key, the stored catalog is served (redacted) while the upstream is down.
+      drop();
+      expect((await session.list()).tools.map((t) => t.name)).toEqual(good);
+      // The key is gone: the stored rows cannot be redacted, so none is served.
+      holder.env = { ...env, YUGATE_KEK_K1: undefined };
+      try {
+        drop();
+        expect((await session.list()).tools.map((t) => t.name).filter((n) => n.startsWith("keyfix__"))).toEqual([]);
+      } finally {
+        holder.env = env;
+      }
+    });
+  });
+
   it("[mcp-catalog-label-secret] a connection whose label is its credential is in no log line", async () => {
     await withGateway(async (gw) => {
       const key = "label-is-key-01";
