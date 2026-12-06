@@ -23,6 +23,11 @@ export default tseslint.config(
     },
   },
   {
+    // The throwaway probe Worker runs on workerd, not Node.
+    files: ["scripts/egress-probe/worker.mjs"],
+    languageOptions: { globals: { performance: "readonly" } },
+  },
+  {
     files: ["scripts/**/*.mjs", "test/**/*.mjs"],
     languageOptions: { globals: { process: "readonly", console: "readonly", URL: "readonly" } },
   },

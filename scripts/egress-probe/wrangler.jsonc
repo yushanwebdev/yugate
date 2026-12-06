@@ -1,0 +1,13 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  // Throwaway (001 Plan step 11): deployed, run once with run.mjs, then deleted. See README.md.
+  "name": "yugate-egress-probe",
+  "main": "worker.mjs",
+  // The same date and flags as yugate, so the platform's fetch rules are the ones yugate runs under.
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "workers_dev": true,
+  "preview_urls": false,
+  // PROBE_TOKEN is a secret put after the deploy; without it every request is refused.
+  "observability": { "enabled": false }
+}
