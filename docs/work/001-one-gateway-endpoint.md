@@ -1950,6 +1950,34 @@ exit 0
 
 Written by cross-review: findings with evidence, and the verdict.
 
+### Round 1 (2026-12-06): GPT (`gpt-6.2-sol`, high) and Gemini (`gemini-4-neon`, high), diff `3206afe...0d45b99`
+
+Independent: the builders were Anthropic (Sonnet); both reviewers are other vendors. Both verdicts: **not ready**.
+Both ran typecheck, lint, the doc check, `npm test` (424) and the fixtures (24); neither ran the browser stages.
+Firecrawl was unavailable to Gemini; it used the installed sources. Findings merged (reviewer in brackets), with the fixer slice:
+
+| # | Severity | Finding | Evidence | Fix slice |
+|---|---|---|---|---|
+| 1 | Blocker | `/token` wrapper forwards requests with repeated parameters to the library, which drops empty client-auth values first: `client_id=&client_id=<id>` skips grant existence (anonymous CIMD fetch), predecessor reuse, lifetimes, the revocation marker and profile/scope checks [GPT 1, Gemini 1] | Gemini: live `wrangler dev` (DoH + CIMD fetch recorded) and three replays each `200` with `revoked_at` null; a 100-day revoked grant `200` | A1 |
+| 2 | High | Authorization point runs before the egress guard's DNS/body awaits; a removal or revocation in between still sends [GPT 2] | source: `src/mcp/upstream.ts:59`, `src/egress/guard.ts:104` | B1 |
+| 3 | High | Catalog sanitised with the pre-refresh credential; a refreshed token echoed in a definition is stored and served [GPT 3, Gemini 3] | Gemini: stored `definition_json` contains the new token | B2 |
+| 4 | High | Catalog name columns persist upstream and exposed names unredacted [GPT 4] | source: `src/mcp/catalog.ts:72,101` | B3 |
+| 5 | High | Upstream `-32042` with a URL passes through to the harness (phishing a yugate reconnect) [Gemini 2] | Gemini: thrown error carries the upstream URL | B4 |
+| 6 | High | Availability check sends the CIMD requests without the owner's cookie, so nothing hangs; the CIMD budget test expects an open approval to get 503 [GPT 6, Gemini 4] | source: `test/e2e/mcp/run.mjs:402-447`, `src/authorize/handlers.ts:87` | A5 |
+| 7 | Medium | Mismatched `client_id` at `/token` makes the library fetch a CIMD document before refusing [Gemini 5] | Gemini: live CIMD request recorded | A2 |
+| 8 | Medium | Only eight retired refresh hashes are kept; replay of an older one returns `invalid_grant` without revoking (criteria 3, 10; ADR-0006 says eight) [GPT 8] | source: `src/token/handler.ts:199` | A3 (+ ADR-0006 wording to the owner) |
+| 9 | Medium | Reconnect ticket issued when the connection leaves the profile during `acquire()` [Gemini 6] | Gemini: `input_required` with URL, 1 ticket row | B5 |
+| 10 | Medium | Local egress fixture rewrite resolves an upstream path as a relative URL and can change the authority [GPT 5] | source: `src/egress/guard.ts:43` | B6 |
+| 11 | Medium | OAuth connections are saved before any tool preview (criterion 6) [GPT 9] | source: `src/admin/handlers.ts:125`, `cli/yugate.mjs:116` | B7 |
+| 12 | Medium | Secret scan: no headers, no browser sessions, first admin session overwritten, whole-endpoint exemptions incl. `/^cli$/` [GPT 7, Gemini 7] | source: `test/e2e/signal/run.mjs:340,357,427,513-540`, `scripts/check-001/scan.mjs:41` | A6 |
+| 13 | Medium | No criterion 10 cases for a foreign-audience or expired access token at `/mcp` [Gemini 7] | `grep -rn audience test/ src/` empty | A4 |
+| 14 | Low | Signal's exact OAuth tool list is derived from the response [GPT 10] | source: `test/e2e/signal/run.mjs:396` | A7 |
+
+Holds up (both): edge admission, egress policies and DoH checks, envelope AAD and HKDF subkeys, passkey and consent
+binding, CLI loopback PKCE, upstream callback checks and generation compare-and-set, bearer-in-arguments refusal,
+progress isolation, `requestState` sealing, the logger allowlist. Not verified by either: browser stages, criterion 12,
+CIMD against a real HTTPS upstream.
+
 ## Shipped
 
 Written by release: what was released, where, and the signal's result afterwards.
