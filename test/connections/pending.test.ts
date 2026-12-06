@@ -164,6 +164,65 @@ describe("a pending OAuth connection (criterion 6)", () => {
     });
   });
 
+  // Review round 3, R3-1: the preview and the confirmation read the upstream, never the in-memory catalog.
+  describe.each([
+    ["no ttlMs from the upstream (60 s default)", { stripTtl: true, legacyOnly: true, ttlMs: undefined }],
+    ["a positive ttlMs", { stripTtl: false, legacyOnly: false, ttlMs: 3_600_000 }],
+  ] as const)("with %s", (_title, config) => {
+    // An upstream of the 2025 era gives no ttlMs; the clients and catalogs made at sign-in are dropped.
+    const configure = (ctx: Ctx) => {
+      Object.assign(ctx.oauth.mcp, config);
+      ctx.gw.owner.instance.mcp.catalogs.clear();
+      ctx.gw.owner.instance.mcp.clients.clear();
+    };
+    const names = (answer: { body: Record<string, any> }) => answer.body.tools.map((t: { name: string }) => t.name); // eslint-disable-line @typescript-eslint/no-explicit-any
+
+    it("[connect-oauth-confirm-catalog-fresh] the tools shown twice within the TTL are the upstream's current list", async () => {
+      await withOAuth(async (ctx) => {
+        await register(ctx);
+        expect((await ctx.signIn(LABEL, "work")).status).toBe(200);
+        configure(ctx);
+        const first = await ctx.admin("/admin/connections/tools", { label: LABEL });
+        expect(names(first)).not.toContain(`${LABEL}__surprise`);
+        ctx.oauth.mcp.extraTools = ["surprise"];
+        const second = await ctx.admin("/admin/connections/tools", { label: LABEL });
+        expect(names(second)).toContain(`${LABEL}__surprise`);
+      });
+    });
+
+    it("[connect-oauth-confirm-catalog-changed-ttl] the catalog changed upstream within its TTL after the preview: the confirmation is refused", async () => {
+      await withOAuth(async (ctx) => {
+        await register(ctx);
+        expect((await ctx.signIn(LABEL, "work")).status).toBe(200);
+        configure(ctx);
+        const seen = await ctx.admin("/admin/connections/tools", { label: LABEL });
+        ctx.oauth.mcp.extraTools = ["surprise"];
+        const late = await ctx.admin("/admin/connections/confirm", { label: LABEL, previewToken: seen.body.previewToken });
+        expect([late.status, late.body.error]).toEqual([409, "preview_changed"]);
+        expect(members(LABEL)).toEqual([]);
+      });
+    });
+
+    it("[connect-oauth-confirm-catalog-upstream-down] an upstream that cannot be listed refuses the preview and the confirmation, whatever is cached", async () => {
+      await withOAuth(async (ctx) => {
+        await register(ctx);
+        expect((await ctx.signIn(LABEL, "work")).status).toBe(200);
+        configure(ctx);
+        const seen = await ctx.admin("/admin/connections/tools", { label: LABEL });
+        expect(seen.status).toBe(200);
+        ctx.oauth.mcp.failList = 500;
+        for (const [path, body] of [
+          ["/admin/connections/tools", { label: LABEL }],
+          ["/admin/connections/confirm", { label: LABEL, previewToken: seen.body.previewToken }],
+        ] as const) {
+          const answer = await ctx.admin(path, body);
+          expect([path, answer.status, answer.body.error]).toEqual([path, 502, "upstream_failed"]);
+        }
+        expect(members(LABEL)).toEqual([]);
+      });
+    });
+  });
+
   it("[connect-oauth-confirm-profiles-changed] who else is in the profile changed after the preview: the confirmation is refused", async () => {
     await withOAuth(async (ctx) => {
       await register(ctx);

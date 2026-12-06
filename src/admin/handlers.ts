@@ -12,7 +12,7 @@ import { sha256Hex } from "../passkeys/session";
 import { issueTicket } from "../connections/tickets";
 import { parseApiKeyHeader } from "../connections/api-key-header";
 import { discoverTools } from "../connections/upstream";
-import { ensureCatalog } from "../mcp/catalog";
+import { freshCatalog } from "../mcp/catalog";
 import { connectionById } from "../mcp/connections";
 import { CURRENT_KEK_ID, hasKek } from "../crypto/envelope";
 import { EgressError } from "../egress/error";
@@ -206,13 +206,11 @@ function pendingConnection({ storage: { sql }, input }: Context) {
 async function shownTools({ storage, env, mcp }: Context, connection: NonNullable<ReturnType<typeof connectionById>>, route: string) {
   let entry;
   try {
-    entry = await ensureCatalog({ state: mcp, storage, sql: storage.sql, keks: env }, connection);
+    entry = await freshCatalog({ state: mcp, storage, sql: storage.sql, keks: env }, connection);
   } catch (error) {
     logError(error, { route });
     return refuse(502, "upstream_failed");
   }
-  // A stale answer is not what the upstream lists now.
-  if (!entry || entry.stale) return refuse(502, "upstream_failed");
   return entry.tools;
 }
 

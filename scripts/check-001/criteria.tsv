@@ -472,3 +472,6 @@ mcp-catalog-stale-resanitised	8,9
 mcp-catalog-label-secret	9
 reconnect-barrier-ticket-insert	10,11
 live-oauth-intended-profiles	6,7
+connect-oauth-confirm-catalog-fresh	6,8
+connect-oauth-confirm-catalog-changed-ttl	6,8
+connect-oauth-confirm-catalog-upstream-down	6,8

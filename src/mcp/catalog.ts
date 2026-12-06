@@ -198,6 +198,27 @@ export async function ensureCatalog(deps: CatalogDeps, connection: ConnectionInf
   return work;
 }
 
+/**
+ * The upstream's tool list as it is now, for a decision that binds the owner to what was shown (the
+ * confirmation of an OAuth connection, review round 3, R3-1). It never reads the in-memory entry, never joins a
+ * fetch another caller began (it may have started before a change), and never falls back to stored rows: when
+ * the upstream cannot be listed it throws. A success becomes the cached entry, so a harness sees what the
+ * owner saw.
+ */
+export async function freshCatalog(deps: CatalogDeps, connection: ConnectionInfo): Promise<CatalogEntry> {
+  const now = (deps.now ?? Date.now)();
+  return deps.state.coldFetches.run(async () => {
+    try {
+      const entry = await fetchFresh(deps, connection, now);
+      deps.state.catalogs.set(connection.id, entry);
+      return entry;
+    } catch (error) {
+      dropClient(deps, connection);
+      throw error;
+    }
+  });
+}
+
 export interface FoundTool {
   connection: ConnectionInfo;
   upstreamName: string;
