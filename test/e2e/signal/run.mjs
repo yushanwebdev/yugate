@@ -22,6 +22,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { scan } from "../../../scripts/check-001/scan.mjs";
 import { startFixtures } from "../../fixtures/lib/all.mjs";
+import { fetchRecording } from "./hops.mjs";
 
 const [liveFile, givenWork, givenPort] = process.argv.slice(2);
 const work = givenWork || mkdtempSync(join(tmpdir(), "signal-"));
@@ -55,13 +56,13 @@ const pendingReads = new Set();
 const received = [];
 /** `client` is who received it: the client_id of a token request, "browser", "cli" or "script". */
 const record = (where, path, text, client = "script", headers = "") => received.push({ where, path, client, text, headers });
-const headerLines = (headers) => [...headers].map(([name, value]) => `${name}: ${value}`).join("\n");
 /** A request to the gateway from a script of this run; the response is kept for the scan, headers too. */
 async function gw(path, init, base = ISSUER) {
-  const response = await fetch(`${base}${path}`, init);
-  const text = await response.clone().text();
-  const client = path.startsWith("/token") && typeof init?.body === "string" ? (new URLSearchParams(init.body).get("client_id") ?? "script") : "script";
-  record(`${init?.method ?? "GET"} ${path} (${response.status})`, path.split("?")[0], text, client, headerLines(response.headers));
+  // Every hop of a redirect chain is kept, not only the last response the caller gets.
+  const response = await fetchRecording(fetch, `${base}${path}`, init, (hop) => {
+    const client = hop.path.startsWith("/token") && typeof init?.body === "string" ? (new URLSearchParams(init.body).get("client_id") ?? "script") : "script";
+    record(`${hop.method} ${hop.path} (${hop.status})`, hop.path, hop.text, client, hop.headers);
+  });
   return response;
 }
 /** Every admin session `yugate login` was given, and every browser session cookie the browser held. */
@@ -646,7 +647,7 @@ async function run() {
         // An admin session is given to the command line, in the response to its own token request.
         ...[...adminSessions].map((value, i) => ({ name: `admin session ${i + 1}`, value, allow: { responses: [{ path: /^\/cli\/token$/, client: "cli", field: "session" }] } })),
         // A browser session is set on the browser, in a header, once the passkey was checked.
-        ...[...browserSessions].map((value, i) => ({ name: `browser session ${i + 1}`, value, allow: { responses: [{ path: /^\/(login|cli\/login)(\/|$)/, client: "browser", in: "headers", field: "set-cookie" }] } })),
+        ...[...browserSessions].map((value, i) => ({ name: `browser session ${i + 1}`, value, allow: { responses: [{ path: /^\/(login|cli\/login)(\/|$)/, client: "browser", in: "headers", field: "set-cookie", cookie: SESSION_COOKIE }] } })),
         // The code is handed to the browser, once, by the page that checked the passkey.
         ...cliCodes.map((value, i) => ({ name: `CLI login code ${i + 1}`, value, allow: { responses: [{ path: /^\/cli\/login\/verify$/, client: "browser", field: "redirectTo" }] } })),
         ...dcrSecrets.map((value, i) => ({ name: `upstream client secret ${i + 1}`, value, allow: { recordings: ["oauthfix"] } })),

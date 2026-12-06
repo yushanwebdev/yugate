@@ -481,3 +481,13 @@ reconnect-ticket-lifetime-absolute	3,10,11
 reconnect-ticket-lifetime-idle	3,10,11
 reconnect-ticket-lifetime-claim-before	11
 reconnect-lifetime-sql-agrees	3,11
+scan-selftest-duplicate-member	9
+scan-selftest-duplicate-member-escaped	9
+scan-selftest-nested-field	9
+scan-selftest-other-cookie	9
+scan-selftest-cookie-attribute	9
+scan-selftest-cookie-twice	9
+scan-selftest-redirect-cli	9
+scan-selftest-redirect-script	9
+mcp-catalog-stale-no-kek	8,9
+connect-oauth-profiles-malformed	6
