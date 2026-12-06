@@ -399,3 +399,6 @@ live-reconnect-foreign-profile	10,11
 live-reconnect-ticket-misuse	10,11
 live-reconnect-state-modified	10,11
 live-reconnect-no-secret-stored	9,10
+subkey-deterministic	6
+subkey-distinct	6
+subkey-no-kek	6

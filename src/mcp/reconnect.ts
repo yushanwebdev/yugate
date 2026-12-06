@@ -21,7 +21,8 @@ import {
   UrlElicitationRequiredError,
 } from "@modelcontextprotocol/server";
 import { issueTicket, RECONNECT_TICKET_MS } from "../connections/tickets";
-import { CURRENT_KEK_ID, hasKek, type KekSource } from "../crypto/envelope";
+import type { KekSource } from "../crypto/envelope";
+import { deriveSubkey } from "../crypto/subkey";
 import { log, logError } from "../log/logger";
 import { sha256Hex } from "../passkeys/session";
 import { connectionById, type ConnectionInfo } from "./connections";
@@ -30,7 +31,7 @@ import type { McpState } from "./state";
 type Json = Record<string, unknown>;
 const isRecord = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
 
-const INFO = new TextEncoder().encode("yugate/request-state/v1");
+const INFO = "yugate/request-state/v1";
 const aad = (grantId: string) => new TextEncoder().encode(`yugate/request-state/v1:${grantId}`);
 
 /** The first 2025 revision that has URL-mode elicitation. */
@@ -58,20 +59,8 @@ export const callDigest = (name: string, args: unknown): Promise<string> => sha2
 const toBase64Url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 const fromBase64Url = (text: string) => Uint8Array.from(atob(text.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0));
 
-/** The sealing key for `requestState`: derived from the current key-encryption key, never stored. Null when there is none. */
-async function stateKey(keks: KekSource): Promise<CryptoKey | null> {
-  if (!hasKek(keks, CURRENT_KEK_ID)) return null;
-  const secret = (keks as Record<string, string>)[`YUGATE_KEK_${CURRENT_KEK_ID.toUpperCase()}`] as string;
-  const raw = fromBase64Url(secret.replace(/=+$/, ""));
-  const base = await crypto.subtle.importKey("raw", raw, "HKDF", false, ["deriveKey"]);
-  return crypto.subtle.deriveKey(
-    { name: "HKDF", hash: "SHA-256", salt: new Uint8Array(0), info: INFO },
-    base,
-    { name: "AES-GCM", length: 256 },
-    false,
-    ["encrypt", "decrypt"],
-  );
-}
+/** The sealing key for `requestState`: a subkey of the current key-encryption key. Null when there is none. */
+const stateKey = (keks: KekSource): Promise<CryptoKey | null> => deriveSubkey(keks, INFO);
 
 /** Seals a state: `<iv>.<ciphertext>`, the grant authenticated as associated data. Throws when no key is configured. */
 export async function mintState(keks: KekSource, payload: StatePayload): Promise<string> {
