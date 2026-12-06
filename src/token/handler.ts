@@ -237,7 +237,8 @@ async function revocation(
     failure = error;
   }
   const gone = readLibraryGrant(sql, grantId, now) === null;
-  if (owned && (gone || failure !== undefined || (response && response.status >= 500))) {
+  // Gone from the library: nothing of it can be used, whoever asked. Failed part-way: the owner's client asked.
+  if (gone || (owned && (failure !== undefined || (response && response.status >= 500)))) {
     if (failure !== undefined) logError(failure, { code: "revoke_request_failed", grantId });
     markRevoked(sql, grantId, "client_revoked", now);
     await cleanUpRevoked(storage, oauth, [grantId]);

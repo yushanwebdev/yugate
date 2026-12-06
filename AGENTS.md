@@ -14,6 +14,7 @@ npx --no-install playwright install --with-deps chromium-headless-shell
 - One test file (fast loop): `npx --no-install vitest run test/edge.test.ts`
 - Passkey pages in a real browser: `node test/e2e/passkeys/run.mjs` (headless Chromium, own gateway)
 - Consent and approval in a real browser against the fixtures: `node test/e2e/authorize/run.mjs`
+- Grants in a real browser (approved, listed and revoked with the command line, refresh reuse): `node test/e2e/grants/run.mjs`
 - The `yugate` command line: `node cli/yugate.mjs --help`; end to end in a real browser (own gateway
   and fixtures, needs `python3`): `node test/e2e/cli/run.mjs`
 - Fixture smoke tests (Node, not vitest): `npm run test:fixtures`; all fixtures running until Ctrl-C:
@@ -33,6 +34,8 @@ scripts/check-001.sh
   object repeats; `src/gateway.ts` is the Durable Object.
 - Each area exports its routes (`src/<area>/routes.ts`, listed in `src/routes.ts`) and its page
   handlers (listed in `src/pages.ts`). A path that is not listed gets 404 at the edge.
+- `src/token/` wraps every `/token` request (refresh reuse rule, ADR-0006); `src/grants/` holds revocation,
+  grant lifetimes and the object's alarm (cleanup retries, purge of unapproved clients).
 - `cli/` is the `yugate` command line: plain Node with no dependencies, using only the admin API
   (`src/admin/`) and the sign-in routes (`src/cli-login/`).
 - Every test title starts with `[case-id]`, and the id has a row in `scripts/check-001/criteria.tsv`.
@@ -76,6 +79,8 @@ Delete a row once the mistake is impossible.
   credential or a body goes through `credentialedFetch`.
 - The MCP SDK client wraps whatever its custom `fetch` throws: to report an egress refusal, keep the
   `EgressError` aside (`src/connections/upstream.ts`).
+- `/token` answers only for grants it has a `grant_meta` record of, and never looks a client up for any other: a check that needs the
+  library's own client lookup (a Client ID Metadata Document fetch) seeds a grant first with `test/e2e/grants/seed.mjs`.
 - `workerd` has no `fetch` `redirect: "error"`, and its `node:dns` calls the global `fetch` against
   `cloudflare-dns.com`, so the `node:dns` resolver is not independent of the DoH one.
 

@@ -238,3 +238,7 @@ live-grant-revoke-twice	3
 live-grant-reuse	3,10
 live-grant-step-up	6,10
 live-grant-no-secret-logged	9
+lib-code-ids	3,10
+lib-retry-previous	3,10
+lib-resource-refresh	3,10
+lib-revoke-grant	3
