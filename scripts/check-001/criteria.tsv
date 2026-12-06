@@ -460,3 +460,4 @@ token-leading-question-mark	10
 token-bogus-code	10
 token-resource-repeat	10
 token-refresh-point-lookup	3,10,13
+authz-cimd-classifier	13
