@@ -2126,6 +2126,26 @@ B2, B3, B5, B7); Gemini 13 fixed, 1 partly (A2). New or remaining findings, merg
 | R2-9 | Medium | Catalog omission log can carry the credential when the label equals it [GPT 7] | GPT: `loggedKnownCredential: true` | B'4 |
 | R2-10 | Low | Generic upstream-error test passes if every error became `InternalError` [GPT 9] | source | B'5 |
 
+### Round 3 (2026-12-06): GPT and Gemini, diff `8faf3b2...32b6366` (the round 2 fixes)
+
+GPT's first run was stopped by OpenAI's cybersecurity filter part-way; a retry with a narrower brief completed.
+Both verdicts: **not ready**, on narrower findings. Both ran `npm test` (470) and the scan self-tests (11); Gemini
+also ran 15 body-encoding probes against `wrangler dev --local` (leading `?`, BOM, CRLF, `+`/`%2B`, charsets,
+multipart, gzip, near-cap bodies), all agreeing with the library with zero stranger CIMD fetches.
+Round 2 status: GPT 7 complete, 3 partial (R2-2, R2-6, R2-8); Gemini 9 fixed, 1 partial (R2-2).
+
+| # | Severity | Finding | Evidence |
+|---|---|---|---|
+| R3-1 | High | `/admin/connections/confirm` reuses the in-memory catalog cache, so a catalog changed upstream within its TTL (60 s default, up to 24 h) is confirmed with `200` [Gemini 1, GPT other 1] | Gemini: live run, `listCalls: 1` after confirm, connection joined `default` |
+| R3-2 | Medium | `/tools` reads the profiles twice around an await: the token can bind a different membership snapshot from the one shown [GPT 2a] | source: `src/admin/handlers.ts:229-235`, `src/connections/pending.ts:40` |
+| R3-3 | Medium | An assertion-only retry of a redeemed code reaches the `code_reuse` revocation before the library verifies the assertion [GPT other 2] | source: `src/token/handler.ts:168,237` |
+| R3-4 | Medium | The reconnect ticket insert checks the revocation marker but not the 90/30-day lifetimes [GPT other 3] | source: `src/connections/tickets.ts:48`, `src/mcp/authorize.ts:17` |
+| R3-5 | Medium | Scan: redirect hops of CLI and scripted requests are not captured; a duplicate JSON member or another cookie on an allowed response hides a canary [GPT 2b] | GPT: scanner returned `[]` for both synthetic cases |
+
+Nits (both): a stale comment in `src/authorize/handlers.ts:197`; a non-array `profiles` silently ignored at
+`src/admin/handlers.ts:196`; leftovers in `test/token/round2.test.ts:222,226`; the missing-KEK branch of the stale
+catalog has no direct test.
+
 ## Shipped
 
 Written by release: what was released, where, and the signal's result afterwards.
