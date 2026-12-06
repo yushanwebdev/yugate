@@ -342,6 +342,9 @@ async function run() {
     for (const [label, account] of [["oauthfix-work", "work"], ["oauthfix-home", "personal"]]) {
       await finish(await approve(await startAt(await cliTicket(label), label), account), label);
     }
+    // Signed in, the connections join their profiles only when the owner confirms their tools.
+    await ok(["connection", "confirm", "oauthfix-work", "--profile", "work", "--yes"]);
+    await ok(["connection", "confirm", "oauthfix-home", "--profile", "personal", "--yes"]);
 
     // The three harnesses of the Signal: 2026-07-28 for `work`, 2025-11-25 and 2025-06-18 for `personal`.
     const modern = client(await harness("Modern harness", "work"), MODERN, { url: true });

@@ -173,6 +173,9 @@ async function mcp(token) {
         return { error: error.message };
       }
     },
+    async names() {
+      return (await client.listTools()).tools.map((t) => t.name);
+    },
     close: () => client.close(),
   };
 }
@@ -265,8 +268,37 @@ async function run() {
       { input: `${pre.client_secret}\n` },
     );
     await ok(["connection", "add", "oauth-home", UPSTREAM, "--oauth", "--yes"]);
-    assert.match(await ok(["connection", "list"]), /oauth-work\s+oauth\s+needs_signin/);
+    // Saved in no profile: nothing of it is visible to a harness yet (criterion 6).
+    assert.match(await ok(["connection", "list"]), /oauth-work\s+oauth\s+needs_signin\s+\S+\s+\(none\)/);
     const token = await harness("Connections harness");
+    const oauthTools = async () => {
+      const client = await mcp(token);
+      try {
+        return (await client.names()).filter((name) => name.startsWith("oauth-"));
+      } finally {
+        await client.close();
+      }
+    };
+
+    await check("live-oauth-pending-confirm", async () => {
+      assert.deepEqual(await oauthTools(), []);
+      await signIn("oauth-work", "work");
+      await signIn("oauth-home", "personal");
+      assert.deepEqual(await oauthTools(), [], "signed in, but not confirmed: still in no profile");
+      // Declined: the tools are shown and the connection stays out.
+      const declined = await cli(["connection", "confirm", "oauth-work"], { input: "n\n" }).done;
+      assert.notEqual(declined.code, 0);
+      assert.match(declined.out, /Tools \(\d+\)/);
+      assert.match(declined.out, /oauth-work__whoami/);
+      assert.deepEqual(await oauthTools(), []);
+      for (const label of ["oauth-work", "oauth-home"]) {
+        const shown = await ok(["connection", "confirm", label, "--yes"]);
+        assert.match(shown, new RegExp(`${label}__whoami`));
+        assert.match(shown, new RegExp(`Added ${label} to default`));
+      }
+      const after = await oauthTools();
+      assert.ok(after.includes("oauth-work__whoami") && after.includes("oauth-home__whoami"), after.join(", "));
+    });
 
     await check("live-oauth-two-accounts", async () => {
       await signIn("oauth-work", "work");

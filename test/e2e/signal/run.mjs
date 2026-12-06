@@ -369,6 +369,9 @@ async function run() {
       for (const [label, account] of [["oauthfix-work", "work"], ["oauthfix-home", "personal"]]) {
         await finish(await approve(await startAt(await cliTicket(label), label), account), label);
       }
+      // Signed in, the connections join their profiles only when the owner confirms their tools.
+      await ok(["connection", "confirm", "oauthfix-work", "--profile", "work", "--yes"]);
+      await ok(["connection", "confirm", "oauthfix-home", "--profile", "personal", "--yes"]);
       const list = await ok(["connection", "list"]);
       for (const label of ["oauthfix-work", "oauthfix-home", "keyfix"]) assert.match(list, new RegExp(`${label}\\s+(oauth|api_key)\\s+ready`));
       const profiles = await ok(["profile", "list"]);

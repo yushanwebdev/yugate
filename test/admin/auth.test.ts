@@ -12,7 +12,7 @@ import { ISSUER, UNKNOWN_TOKEN } from "../helpers";
 import { fresh, MINUTE } from "./helpers";
 
 const READS = ["/admin/profiles", "/admin/connections", "/admin/grants"];
-const CHANGES = ["/admin/profiles", "/admin/profiles/add", "/admin/profiles/remove", "/admin/connections", "/admin/connections/preview", "/admin/grants/revoke"];
+const CHANGES = ["/admin/profiles", "/admin/profiles/add", "/admin/profiles/remove", "/admin/connections", "/admin/connections/preview", "/admin/connections/signin", "/admin/connections/tools", "/admin/connections/confirm", "/admin/grants/revoke"];
 
 /** A real access token, issued by the library to a harness in this object. */
 async function harnessToken(state: DurableObjectState, call: (r: Request) => Promise<Response>) {

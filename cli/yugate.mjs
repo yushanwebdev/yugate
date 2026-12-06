@@ -16,8 +16,11 @@ const USAGE = `usage:
   yugate profile add <profile> <connection>
   yugate profile remove <profile> <connection>
   yugate connection add <label> <url> [--profile <name>]... (--api-key-stdin [--api-key-header <name>] | --no-auth | --oauth) [--yes]
-      with --oauth: [--oauth-client-id <id> [--client-secret-stdin]] for a client registered by hand
+      with --oauth: [--oauth-client-id <id> [--client-secret-stdin]] for a client registered by hand;
+      the connection is saved in no profile: sign in, then confirm its tools
   yugate connection signin <label> [--no-browser]
+  yugate connection confirm <label> [--profile <name>]... [--yes]
+      after signing in: shows the tools and adds the connection to the profiles (default if none)
   yugate connection list
   yugate grant list [--json]
   yugate grant revoke <grant-id>
@@ -82,6 +85,28 @@ async function connectionSignin(label, options) {
   say(`Sign in to ${printable(label)} with your passkey, then at the upstream server. The link works once, for 5 minutes:`);
   say(url);
   if (!options["no-browser"]) openBrowser(url);
+  say(`\nWhen you have signed in, run: yugate connection confirm ${printable(label)}`);
+}
+
+/** After sign-in: shows the tools the connection would pass on, and adds it to profiles only on a yes. */
+async function connectionConfirm(label, options) {
+  const request = { label, profiles: options.profile ?? [] };
+  const { tools, profiles } = await admin("/admin/connections/tools", request);
+  say(`${printable(label)}\n\nTools (${tools.length}):`);
+  for (const tool of tools) say(`  ${printable(tool.name, 80)}  ${printable(tool.description, 100)}`.trimEnd());
+  say("\nIt would join these profiles, next to their connections:");
+  for (const profile of profiles) say(`  ${printable(profile.name)}: ${names(profile.connections)}`);
+  say();
+  const from = input();
+  try {
+    if (!options.yes && !/^y(es)?$/i.test(await from.line("Add this connection to those profiles? [y/N] "))) {
+      throw new CliError("It stays in no profile, so no harness sees it.");
+    }
+  } finally {
+    from.close();
+  }
+  const saved = await admin("/admin/connections/confirm", request);
+  say(`Added ${printable(saved.label)} to ${names(saved.profiles)}.`);
 }
 
 /** Shows what saving would do, and saves only on a yes. */
@@ -119,20 +144,27 @@ async function connectionAdd(label, url, options) {
       const how = { pre: "the client you gave", cimd: "a Client ID Metadata Document yugate serves", dcr: "Dynamic Client Registration" }[oauth.registration];
       say(`\nSign-in server: ${printable(oauth.issuer)}`);
       say(`yugate would identify itself with ${how ?? printable(oauth.registration)}.`);
-      say("Its tools are listed after you sign in.");
+      say("Its tools are listed after you sign in. Until you confirm them it is in no profile.");
     } else {
       say(`\nTools (${tools.length}):`);
       for (const tool of tools) say(`  ${printable(tool.name, 80)}  ${printable(tool.description, 100)}`.trimEnd());
     }
-    say("\nIt joins these profiles, next to their connections:");
+    say(oauth ? "\nAfter you confirm its tools it would join these profiles, next to their connections:" : "\nIt joins these profiles, next to their connections:");
     for (const profile of profiles) say(`  ${printable(profile.name)}: ${names(profile.connections)}`);
     say();
-    if (!options.yes && !/^y(es)?$/i.test(await from.line("Add this connection? [y/N] "))) {
+    if (!options.yes && !/^y(es)?$/i.test(await from.line(oauth ? "Register this connection? [y/N] " : "Add this connection? [y/N] "))) {
       throw new CliError("Nothing was saved.");
     }
     const saved = await admin("/admin/connections", request);
-    say(`Added ${printable(saved.label)} to ${names(saved.profiles)}.`);
-    if (oauth) say(`It needs signing in. Run: yugate connection signin ${printable(saved.label)}`);
+    if (oauth) {
+      // Saved in no profile: no harness sees it before the owner has seen its tools.
+      const named = (options.profile ?? []).map((name) => ` --profile ${printable(name)}`).join("");
+      say(`Registered ${printable(saved.label)}. It is in no profile yet.`);
+      say(`Next: yugate connection signin ${printable(saved.label)}`);
+      say(`Then: yugate connection confirm ${printable(saved.label)}${named}`);
+    } else {
+      say(`Added ${printable(saved.label)} to ${names(saved.profiles)}.`);
+    }
   } finally {
     from.close();
   }
@@ -164,6 +196,7 @@ const commands = {
   },
   "connection add": { args: 2, run: ([label, url], options) => connectionAdd(label, url, options) },
   "connection signin": { args: 1, run: ([label], options) => connectionSignin(label, options) },
+  "connection confirm": { args: 1, run: ([label], options) => connectionConfirm(label, options) },
   "connection list": { args: 0, run: connectionList },
   "grant list": { args: 0, run: (_args, options) => grantList(options) },
   "grant revoke": { args: 1, run: ([id]) => grantRevoke(id) },

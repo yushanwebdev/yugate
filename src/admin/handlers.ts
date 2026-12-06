@@ -10,6 +10,8 @@ import { listConnections, saveConnection, type AuthKind } from "../connections/s
 import { issueTicket } from "../connections/tickets";
 import { parseApiKeyHeader } from "../connections/api-key-header";
 import { discoverTools } from "../connections/upstream";
+import { ensureCatalog } from "../mcp/catalog";
+import { connectionById } from "../mcp/connections";
 import { CURRENT_KEK_ID, hasKek } from "../crypto/envelope";
 import { EgressError } from "../egress/error";
 import { checkUrl } from "../egress/url";
@@ -59,6 +61,20 @@ function upstreamUrl(value: unknown, issuer: URL): string | null {
 // What an HTTP header can carry, without leading or trailing space.
 const API_KEY = /^[\x21-\x7e](?:[\x20-\x7e]{0,4094}[\x21-\x7e])?$/;
 
+/** The profiles a request names (`default` when it names none), as names and ids, or the refusal to send. */
+function namedProfiles(sql: SqlStorage, input: Record<string, unknown>): { names: string[]; ids: string[] } | Response {
+  const named: unknown = input.profiles ?? [];
+  if (!Array.isArray(named)) return refuse(404, "unknown_profile");
+  const names = [...new Set<unknown>(named.length ? named : ["default"])];
+  const ids: string[] = [];
+  for (const name of names) {
+    const id = typeof name === "string" ? profileId(sql, name) : null;
+    if (id === null) return refuse(404, "unknown_profile");
+    ids.push(id);
+  }
+  return { names: names as string[], ids };
+}
+
 /** The checked request to add a connection, or the refusal to send. Nothing is sent or saved. */
 function connectionRequest({ env, issuer, storage: { sql }, input }: Context) {
   const { label, auth, apiKey } = input;
@@ -87,16 +103,9 @@ function connectionRequest({ env, issuer, storage: { sql }, input }: Context) {
     if (!hasKek(env, CURRENT_KEK_ID)) return refuse(503, "kek_missing", { kekId: CURRENT_KEK_ID });
     key = apiKey;
   }
-  const named: unknown = input.profiles ?? [];
-  if (!Array.isArray(named)) return refuse(404, "unknown_profile");
-  const names = [...new Set<unknown>(named.length ? named : ["default"])];
-  const profileIds: string[] = [];
-  for (const name of names) {
-    const id = typeof name === "string" ? profileId(sql, name) : null;
-    if (id === null) return refuse(404, "unknown_profile");
-    profileIds.push(id);
-  }
-  return { label, url, auth: auth as AuthKind, key, apiKeyHeader, oauth, profileNames: names as string[], profileIds };
+  const named = namedProfiles(sql, input);
+  if (named instanceof Response) return named;
+  return { label, url, auth: auth as AuthKind, key, apiKeyHeader, oauth, profileNames: named.names, profileIds: named.ids };
 }
 
 const refusal = ({ status, error, extra }: Refusal) => refuse(status, error, extra);
@@ -117,8 +126,10 @@ const connections = admin(async (context) => {
     if (isRefusal(record)) return refusal(record);
   }
   const apiKey = key === null ? null : await sealCredential(env, id, "api_key", key);
-  if (!saveConnection(storage, { id, label, url, auth, apiKey, apiKeyHeader, oauth: record, profileIds })) return refuse(409, "label_exists");
-  return reply({ label, profiles: profileNames, ...(record && { status: "needs_signin" }) }, 201);
+  // An OAuth connection joins no profile until its tools have been shown to the owner after sign-in
+  // and confirmed (criterion 6, `/admin/connections/confirm`): until then no harness can see it.
+  if (!saveConnection(storage, { id, label, url, auth, apiKey, apiKeyHeader, oauth: record, profileIds: record ? [] : profileIds })) return refuse(409, "label_exists");
+  return reply({ label, profiles: record ? [] : profileNames, ...(record && { status: "needs_signin" }) }, 201);
 });
 
 /** What the owner confirms: the upstream's tools, and who else is in the profiles it would join. */
@@ -158,6 +169,46 @@ const signin = admin(async ({ storage: { sql }, issuer, input }) => {
   return reply(await issueTicket(sql, issuer, { purpose: "signin", connectionId: id, grantId: null, generation: connection.generation }));
 });
 
+/** A signed-in connection the owner names, with the profiles they name, or the refusal to send. */
+function signedIn({ storage: { sql }, input }: Context) {
+  if (typeof input.label !== "string" || !isName(input.label)) return refuse(400, "invalid");
+  const id = connectionId(sql, input.label);
+  const connection = id === null ? null : connectionById(sql, id);
+  if (!connection) return refuse(404, "unknown_connection");
+  const named = namedProfiles(sql, input);
+  if (named instanceof Response) return named;
+  if (connection.status !== "ready") return refuse(409, "needs_signin");
+  return { connection, ...named };
+}
+
+/** After sign-in: the tools yugate would pass on, and who is in the profiles it would join. Changes nothing a harness sees. */
+const tools = admin(async (context) => {
+  const found = signedIn(context);
+  if (found instanceof Response) return found;
+  const { storage, env, mcp } = context;
+  let entry;
+  try {
+    entry = await ensureCatalog({ state: mcp, storage, sql: storage.sql, keks: env }, found.connection);
+  } catch (error) {
+    logError(error, { route: "/admin/connections/tools" });
+    return refuse(502, "upstream_failed");
+  }
+  // A stale answer is not what the upstream lists now.
+  if (!entry || entry.stale) return refuse(502, "upstream_failed");
+  const profiles = found.names.map((name) => findProfile(storage.sql, name));
+  return reply({ tools: entry.tools.map(({ name, description }) => ({ name, description })), profiles });
+});
+
+/** The owner has seen the tools: the connection joins the named profiles (or `default`). */
+const confirm = admin(({ storage, input, ...rest }) => {
+  const found = signedIn({ storage, input, ...rest });
+  if (found instanceof Response) return found;
+  storage.transactionSync(() => {
+    for (const profile of found.ids) addMember(storage.sql, profile, found.connection.id);
+  });
+  return reply({ label: found.connection.label, profiles: found.names });
+});
+
 export const adminHandlers = {
   "/admin/profiles": profiles,
   "/admin/profiles/add": membership("add"),
@@ -165,5 +216,7 @@ export const adminHandlers = {
   "/admin/connections": connections,
   "/admin/connections/preview": preview,
   "/admin/connections/signin": signin,
+  "/admin/connections/tools": tools,
+  "/admin/connections/confirm": confirm,
   ...grantHandlers,
 };
