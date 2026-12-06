@@ -73,7 +73,7 @@ describe("profiles and connections", () => {
       for (const input of [{ apiKey: "" }, { apiKey: "two\nlines" }, { apiKey: undefined }]) {
         expect((await admin("/admin/connections", keyed("up", input))).body.error).toBe("invalid_api_key");
       }
-      expect((await admin("/admin/connections", keyed("up", { auth: "oauth" }))).body.error).toBe("unsupported_auth");
+      expect((await admin("/admin/connections", keyed("up", { auth: "basic" }))).body.error).toBe("unsupported_auth");
       expect(state.storage.sql.exec("SELECT * FROM connections").toArray()).toEqual([]);
     });
   });

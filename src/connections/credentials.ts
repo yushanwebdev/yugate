@@ -7,15 +7,17 @@ export function insertCredential(
   kind: CredentialKind,
   sealed: Sealed,
   now = Date.now(),
+  expiresAt: number | null = null,
 ): void {
   sql.exec(
-    "INSERT OR REPLACE INTO credentials (connection_id, kind, generation, kek_id, dek_iv, wrapped_dek, iv, ciphertext, updated_at) SELECT id, ?, generation, ?, ?, ?, ?, ?, ? FROM connections WHERE id = ?",
+    "INSERT OR REPLACE INTO credentials (connection_id, kind, generation, kek_id, dek_iv, wrapped_dek, iv, ciphertext, expires_at, updated_at) SELECT id, ?, generation, ?, ?, ?, ?, ?, ?, ? FROM connections WHERE id = ?",
     kind,
     sealed.kekId,
     sealed.dekIv,
     sealed.wrappedDek,
     sealed.iv,
     sealed.ciphertext,
+    expiresAt,
     now,
     connectionId,
   );

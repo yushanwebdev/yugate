@@ -34,17 +34,17 @@ describe("an OAuth connection's credential on the call path (criteria 6 and 9)",
   it("[oauth-two-accounts] two connections to one upstream each call as their own account, with their own credential", async () => {
     await withOAuth(async (ctx) => {
       await connect(ctx, "oauthfix-work", WORK);
-      await connect(ctx, "oauthfix-personal", PERSONAL, {});
+      await connect(ctx, "oauthfix-home", PERSONAL, {});
       const session = await ctx.gw.session(await ctx.gw.grant(), "2025-11-25");
       const names = (await session.list()).tools.map((t) => t.name);
       expect(names).toContain("oauthfix-work__whoami");
-      expect(names).toContain("oauthfix-personal__whoami");
+      expect(names).toContain("oauthfix-home__whoami");
       expect(accountOf(await session.call("oauthfix-work__whoami"))).toBe(WORK);
-      expect(accountOf(await session.call("oauthfix-personal__whoami"))).toBe(PERSONAL);
+      expect(accountOf(await session.call("oauthfix-home__whoami"))).toBe(PERSONAL);
       // One was registered ahead of time, the other by Dynamic Client Registration with its own callback.
       expect(ctx.connection("oauthfix-work").registration).toBe("pre");
-      expect(ctx.connection("oauthfix-personal").registration).toBe("dcr");
-      expect(ctx.connection("oauthfix-personal").oauth_client_id).not.toBe(PRE.id);
+      expect(ctx.connection("oauthfix-home").registration).toBe("dcr");
+      expect(ctx.connection("oauthfix-home").oauth_client_id).not.toBe(PRE.id);
       expect(ctx.oauth.requests.some((r) => r.path === "/register")).toBe(true);
       const calls = ctx.oauth.mcp.of("tools/call");
       expect(calls.length).toBe(2);

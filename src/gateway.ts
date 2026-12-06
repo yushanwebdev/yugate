@@ -32,6 +32,7 @@ export class Gateway extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     migrate(ctx.storage);
+    this.mcp.storage = ctx.storage;
     // After an eviction the alarm may be gone: arm it again if there is work.
     void ctx.blockConcurrencyWhile(() => scheduleAlarm(ctx.storage));
   }

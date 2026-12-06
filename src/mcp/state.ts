@@ -3,13 +3,14 @@ import type { Client } from "@modelcontextprotocol/client";
 import { Slots } from "../authorize/concurrency";
 import type { Destination } from "../egress/guard";
 import { credentialedFetch } from "../egress/install";
-import { storedCredentials, type CredentialProvider } from "./credentials";
+import { oauthCredentials } from "../connections/oauth-credentials";
+import type { CredentialProvider, Acquired } from "./credentials";
 import { RateBuckets } from "./buckets";
 import { Semaphore } from "./limits";
 import type { ExposedTool } from "./definition";
 
 /** How a request to an upstream server is sent; tests replace it. */
-export type UpstreamTransport = (destination: Destination, kind: "tools_list" | "tool_call") => typeof fetch;
+export type UpstreamTransport = (destination: Destination, kind: "tools_list" | "tool_call" | "token") => typeof fetch;
 
 /** A connection's tools as last fetched (or last stored, when the upstream failed). */
 export interface CatalogEntry {
@@ -26,8 +27,14 @@ export const MAX_COLD_CATALOGS = 4;
 export const MAX_FAN_OUT = 12;
 
 export class McpState {
+  /** The object's storage, for the credential writes that must be one transaction. Set by the object. */
+  storage?: DurableObjectStorage;
   transport: UpstreamTransport = credentialedFetch as UpstreamTransport;
-  credentials: CredentialProvider = storedCredentials;
+  /** Anonymous requests (discovery of an upstream's metadata); the guarded global `fetch`. Tests replace it. */
+  anonymous: typeof fetch = (input, init) => globalThis.fetch(input, init);
+  credentials: CredentialProvider = oauthCredentials(this);
+  /** Refreshes under way, one per (connection, generation): a second 401 waits for the first (ADR-0012). */
+  readonly refreshing = new Map<string, Promise<Acquired | null>>();
   /** Tool calls in flight, all grants together. */
   readonly calls = new Slots(MAX_CALLS);
   /** Catalog fetches that ask the upstream. */

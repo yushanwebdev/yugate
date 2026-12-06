@@ -110,7 +110,7 @@ async function dispatch(
           // This invocation's own upstream progress token: the SDK mints one per request.
           onprogress: (progress: { progress: number; total?: number; message?: string }) => {
             if (typeof harnessToken !== "string" && typeof harnessToken !== "number") return;
-            const clean = redact(progress, acquired.secrets);
+            const clean = redact(progress, call.acquired.secrets);
             pending.push(
               ctx.mcpReq
                 .notify({
@@ -129,12 +129,18 @@ async function dispatch(
       return errorResult(`Connection ${connection.label} asked for input, which this gateway does not pass on. The call was not completed.`);
     }
     outcome.code = "ok";
-    return forwardResult(result, acquired.secrets);
+    return forwardResult(result, call.acquired.secrets);
   } catch (error) {
     await Promise.allSettled(pending);
     if (call.refused || error instanceof Refused) {
       outcome.code = "refused";
       throw refusal();
+    }
+    // The sign-in ended while the call was made (the upstream refused its refresh token).
+    const unavailable = call.unavailable ?? (error instanceof Unavailable ? error : undefined);
+    if (unavailable) {
+      outcome.code = unavailable.reason;
+      return errorResult(unavailable.message);
     }
     if (isProtocolError(error) && error.code === ProtocolErrorCode.MissingRequiredClientCapability) {
       // The upstream wants to ask the harness something (elicitation, sampling, roots): not passed on.
@@ -143,7 +149,7 @@ async function dispatch(
     }
     if (isProtocolError(error)) {
       outcome.code = "upstream_error";
-      const clean = redact({ message: error.message, data: error.data }, acquired.secrets);
+      const clean = redact({ message: error.message, data: error.data }, call.acquired.secrets);
       throw new ProtocolError(error.code, String(clean.message), clean.data);
     }
     const egress = call.egress ?? (error instanceof EgressError ? error : undefined);

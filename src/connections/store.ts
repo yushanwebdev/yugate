@@ -2,8 +2,24 @@
 import { hasKek, type KekSource, type Sealed } from "../crypto/envelope";
 import { addMember } from "../profiles/store";
 import { insertCredential } from "./credentials";
+import type { Registration, TokenAuthMethod } from "./register";
 
-export type AuthKind = "api_key" | "none";
+export type AuthKind = "api_key" | "none" | "oauth";
+
+/** The non-secret OAuth record of a connection (ADR-0012), and the client secret sealed. */
+export interface NewOAuth {
+  issuer: string;
+  authorizationEndpoint: string;
+  tokenEndpoint: string;
+  registration: Registration;
+  clientId: string;
+  clientSecret: Sealed | null;
+  authMethod: TokenAuthMethod;
+  redirectUri: string;
+  resource: string;
+  scope: string | null;
+  issAdvertised: boolean;
+}
 
 export interface NewConnection {
   id: string;
@@ -11,24 +27,35 @@ export interface NewConnection {
   url: string;
   auth: AuthKind;
   apiKey: Sealed | null;
+  oauth?: NewOAuth;
   profileIds: string[];
 }
 
 /** Saves the connection, its credential and its memberships at once; false when the label is taken. */
 export function saveConnection(storage: DurableObjectStorage, connection: NewConnection, now = Date.now()): boolean {
-  const { id, label, url, auth, apiKey, profileIds } = connection;
+  const { id, label, url, auth, apiKey, oauth, profileIds } = connection;
   const { sql } = storage;
   return storage.transactionSync(() => {
     if (sql.exec("SELECT 1 FROM connections WHERE label = ?", label).toArray().length) return false;
     sql.exec(
-      "INSERT INTO connections (id, label, upstream_url, auth_kind, status, generation, trust_ack_at, created_at) VALUES (?, ?, ?, ?, 'ready', 1, ?, ?)",
+      "INSERT INTO connections (id, label, upstream_url, auth_kind, status, generation, trust_ack_at, created_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)",
       id,
       label,
       url,
       auth,
+      oauth ? "needs_signin" : "ready",
       now,
       now,
     );
+    if (oauth) {
+      sql.exec(
+        `UPDATE connections SET issuer = ?, authorization_endpoint = ?, token_endpoint = ?, registration = ?, oauth_client_id = ?,
+          token_auth_method = ?, redirect_uri = ?, resource = ?, oauth_scope = ?, iss_advertised = ? WHERE id = ?`,
+        oauth.issuer, oauth.authorizationEndpoint, oauth.tokenEndpoint, oauth.registration, oauth.clientId,
+        oauth.authMethod, oauth.redirectUri, oauth.resource, oauth.scope, oauth.issAdvertised ? 1 : 0, id,
+      );
+      if (oauth.clientSecret) insertCredential(sql, id, "client_secret", oauth.clientSecret, now);
+    }
     if (apiKey) insertCredential(sql, id, "api_key", apiKey, now);
     for (const profile of profileIds) addMember(sql, profile, id);
     return true;

@@ -67,7 +67,7 @@ describe("registration order (criterion 6, ADR-0012)", () => {
     await withOAuth(async (ctx) => {
       ctx.oauth.preRegister(PRE.id, PRE.secret, "https://gate.test/connections/callback");
       const pre = await ctx.add("oauthfix-work", { oauthClientId: PRE.id, clientSecret: PRE.secret });
-      const dcr = await ctx.add("oauthfix-personal");
+      const dcr = await ctx.add("oauthfix-home");
       for (const path of [`/oauth/client/${pre.id}.json`, `/oauth/client/${dcr.id}.json`, `/oauth/client/${"0".repeat(32)}.json`, "/oauth/client/x.json"]) {
         expect((await ctx.gw.owner.get(path, { cookies: false })).status).toBe(404);
       }
@@ -90,10 +90,10 @@ describe("registration order (criterion 6, ADR-0012)", () => {
       expect(rows("SELECT kind FROM credentials WHERE connection_id = ?", added.id)).toEqual([{ kind: "client_secret" }]);
       expect(JSON.stringify(rows("SELECT * FROM credentials"))).not.toContain(client?.[1].secret as string);
       // Two connections to one upstream register twice, each with its own callback.
-      const second = await ctx.add("oauthfix-personal");
+      const second = await ctx.add("oauthfix-home");
       expect(second.status).toBe(201);
       expect(ctx.oauth.clients.size).toBe(2);
-      expect(ctx.connection("oauthfix-personal").oauth_client_id).not.toBe(row.oauth_client_id);
+      expect(ctx.connection("oauthfix-home").oauth_client_id).not.toBe(row.oauth_client_id);
     });
   });
 

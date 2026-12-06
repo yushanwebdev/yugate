@@ -34,14 +34,20 @@ export class Unavailable extends Error {
 
 export interface CredentialProvider {
   acquire(deps: { sql: SqlStorage; keks: KekSource }, connection: ConnectionInfo, signal?: AbortSignal): Promise<Acquired>;
+  /**
+   * After the upstream refused `rejected`: a credential to try once more, or null when there is none
+   * to try (the connection was signed in again meanwhile, or the refresh failed for now). Throws
+   * `Unavailable` when the upstream ended the sign-in. Absent for providers that cannot refresh.
+   */
+  refresh?(deps: { sql: SqlStorage; keks: KekSource }, connection: ConnectionInfo, rejected: Acquired): Promise<Acquired | null>;
 }
 
 const KINDS: CredentialKind[] = ["api_key", "access_token", "refresh_token", "client_secret"];
 
-/** Credentials as stored: an API key is sent as `Authorization: Bearer`; nothing refreshes. */
+/** Credentials as stored: an API key or access token is sent as `Authorization: Bearer`; nothing refreshes. */
 export const storedCredentials: CredentialProvider = {
   async acquire({ sql, keks }, connection) {
-    if (connection.status !== "ready" || connection.kind === "oauth") throw new Unavailable(connection.label, "needs_signin");
+    if (connection.status !== "ready") throw new Unavailable(connection.label, "needs_signin");
     const secrets: string[] = [];
     const values = new Map<CredentialKind, string>();
     try {
@@ -56,8 +62,9 @@ export const storedCredentials: CredentialProvider = {
       if (error instanceof KekMissing) throw new Unavailable(connection.label, "key_missing", error.kekId);
       throw error;
     }
-    const key = values.get("api_key");
-    if (connection.kind === "api_key" && key === undefined) throw new Unavailable(connection.label, "needs_signin");
+    // An API key, or the access token of a connection that signed in with OAuth, goes as a Bearer.
+    const key = connection.kind === "oauth" ? values.get("access_token") : values.get("api_key");
+    if (connection.kind !== "none" && key === undefined) throw new Unavailable(connection.label, "needs_signin");
     return { generation: connection.generation, headers: key === undefined ? ({} as Record<string, string>) : { Authorization: `Bearer ${key}` }, secrets };
   },
 };

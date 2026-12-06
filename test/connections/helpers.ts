@@ -6,7 +6,12 @@ import { ISSUER } from "../helpers";
 import { withGateway, type Gw } from "../mcp/helpers";
 import { FakeOAuth } from "./oauth-upstream";
 
-export { rows } from "../mcp/helpers";
+let current: Gw | null = null;
+/** Rows of the gateway `withOAuth` is running (one at a time per file). */
+export const rows = <T extends Record<string, SqlStorageValue> = Record<string, SqlStorageValue>>(query: string, ...args: unknown[]): T[] => {
+  if (!current) throw new Error("rows outside withOAuth");
+  return current.rows<T>(query, ...args);
+};
 export const FLOW_COOKIE = "__Host-yg_f";
 export const PRE = { id: "pre-registered-client", secret: "pre-registered-secret-canary" };
 
@@ -31,6 +36,7 @@ export interface Ctx {
 
 export function withOAuth<T>(fn: (ctx: Ctx) => Promise<T>, options: { origin?: string } = {}): Promise<T> {
   return withGateway(async (gw) => {
+    current = gw;
     const { owner } = gw;
     const oauth = new FakeOAuth(options.origin);
     const host = new URL(oauth.origin).hostname;
@@ -66,7 +72,7 @@ export function withOAuth<T>(fn: (ctx: Ctx) => Promise<T>, options: { origin?: s
       async begin(ticketUrl) {
         const ticket = new URL(ticketUrl).searchParams.get("ticket") as string;
         const challenge = await owner.post("/connections/signin/challenge", { ticket });
-        if (challenge.status !== 200) return { status: challenge.status, body: await challenge.json().catch(() => ({})) };
+        if (challenge.status !== 200) return { status: challenge.status, body: (await challenge.json().catch(() => ({}))) as Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
         const { challenge: value } = await challenge.json<{ challenge: string }>();
         const start = await owner.post("/connections/signin/start", { ticket, response: await owner.key.assert(value) });
         const body = (await start.json().catch(() => ({}))) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any

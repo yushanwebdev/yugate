@@ -67,15 +67,15 @@ describe("the sign-in ticket and its page (criterion 6, ADR-0012)", () => {
   it("[oauth-ticket-binding] a ticket is bound to its connection and generation: a sign-in since makes it stale", async () => {
     await withOAuth(async (ctx) => {
       await connect(ctx);
-      await connect(ctx, "oauthfix-personal");
+      await connect(ctx, "oauthfix-home");
       const stale = await ctx.ticket("oauthfix-work");
-      const other = await ctx.ticket("oauthfix-personal");
+      const other = await ctx.ticket("oauthfix-home");
       ctx.gw.owner.state.storage.sql.exec("UPDATE connections SET generation = generation + 1 WHERE label = 'oauthfix-work'");
       expect((await ctx.begin(stale)).status).toBe(400);
       // The other connection's ticket starts a flow for that connection only.
       const redirectTo = (await ctx.begin(other)).redirectTo as URL;
-      expect(redirectTo.searchParams.get("redirect_uri")).toBe(`https://gate.test/connections/callback/${ctx.connection("oauthfix-personal").id}`);
-      expect(ctx.flows().map((f) => f.connection_id)).toEqual([ctx.connection("oauthfix-personal").id]);
+      expect(redirectTo.searchParams.get("redirect_uri")).toBe(`https://gate.test/connections/callback/${ctx.connection("oauthfix-home").id}`);
+      expect(ctx.flows().map((f) => f.connection_id)).toEqual([ctx.connection("oauthfix-home").id]);
     });
   });
 
@@ -228,13 +228,13 @@ describe("the callback of one connection (criterion 6; criterion 10, upstream si
   it("[oauth-callback-other-connection] a callback on another connection's path is refused", async () => {
     await withOAuth(async (ctx) => {
       await connect(ctx, "oauthfix-work");
-      const otherId = await connect(ctx, "oauthfix-personal");
+      const otherId = await connect(ctx, "oauthfix-home");
       const to = await started(ctx, "oauthfix-work");
       const back = await ctx.oauth.authorize(to, WORK);
       const wrongPath = `/connections/callback/${otherId}${back.search}`;
       expect((await ctx.gw.owner.get(wrongPath)).status).toBe(400);
       expect(ctx.oauth.tokenRequests()).toEqual([]);
-      expect(ctx.connection("oauthfix-personal")).toMatchObject({ status: "needs_signin", generation: 1 });
+      expect(ctx.connection("oauthfix-home")).toMatchObject({ status: "needs_signin", generation: 1 });
       // Neither a path of no connection.
       expect((await ctx.gw.owner.get(`/connections/callback/${"0".repeat(32)}${back.search}`)).status).toBe(400);
     });
@@ -332,12 +332,13 @@ describe("the callback of one connection (criterion 6; criterion 10, upstream si
       const fresh = new McpState();
       fresh.transport = transport;
       fresh.anonymous = anonymous;
+      fresh.storage = ctx.gw.owner.state.storage;
       instance.mcp = fresh;
       const response = await ctx.finish(to, WORK);
       expect(response.status).toBe(200);
       expect(ctx.connection("oauthfix-work")).toMatchObject({ status: "ready", generation: 2 });
       const exchange = ctx.oauth.tokenRequests("authorization_code")[0];
-      expect(new URLSearchParams(exchange?.body).get("code_verifier")).toMatch(/^[A-Za-z0-9_-]{43,128}$/);
+      expect(new URLSearchParams(exchange?.body).get("code_verifier")).toMatch(/^[A-Za-z0-9._~-]{43,128}$/);
     });
   });
 
