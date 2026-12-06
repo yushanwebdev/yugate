@@ -1992,6 +1992,19 @@ scripts/check-001.sh   439 cases passed, touching criteria 1-11, 13; every stage
 
 Not verified: the live e2e case `live-oauth-pending-confirm` was not run against the old CLI to see it fail (the vitest cases for B7 did fail first). The Signal e2e (`test/e2e/signal/run.mjs`) gained two `connection confirm` lines after the OAuth sign-ins, because OAuth connections no longer join profiles on add.
 
+### Merge of review fixes A and B (2026-12-06)
+
+Both merged into `feat/001-gateway` (`f9f0f08`; append conflicts in `criteria.tsv` and Evidence kept both sides).
+`npm run typecheck`, `npm run lint`, `python3 scripts/check-docs.py check` passed; `npm test` 42 files, 454 tests.
+With `.wrangler/state` removed, `PORT=8833 scripts/check-001.sh` outside the sandbox:
+
+```
+== coverage
+454 cases passed, touching criteria 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13 (all but 12, which --deployed checks)
+check-001: every stage passed (criterion 12 and --deployed are Plan step 11)
+exit 0
+```
+
 ## Review
 
 Written by cross-review: findings with evidence, and the verdict.
