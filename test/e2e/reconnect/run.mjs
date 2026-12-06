@@ -1,6 +1,6 @@
 // Plan step 9 end to end: reconnect elicitation behind the real stack. Two OAuth connections (`oauthfix-work`
-// in profile `work`, `oauthfix-home` in profile `personal`; the Signal's `oauthfix-personal` is 17 characters,
-// one over the label limit) are signed in with the real `yugate` command
+// in profile `work`, `oauthfix-home` in profile `personal`) are
+// signed in with the real `yugate` command
 // line; three harnesses (2026-07-28 declaring URL elicitation in `_meta`, 2025-11-25 declaring it at
 // `initialize`, 2025-06-18) are approved in headless Chromium; then the upstream revokes every token and each
 // harness's next call is answered per era. The link is opened in the browser, the passkey is checked on the

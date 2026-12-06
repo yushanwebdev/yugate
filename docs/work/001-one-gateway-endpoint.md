@@ -23,10 +23,10 @@ fixture upstream MCP servers, one protected by OAuth and one by an API key, plus
 serves Client ID Metadata Documents and a fixture that only records requests, and sets up through
 the `yugate` command line:
 
-- connections `oauthfix-work` and `oauthfix-personal` to the same OAuth fixture, each signed in as
+- connections `oauthfix-work` and `oauthfix-home` to the same OAuth fixture, each signed in as
   a different fixture account and so holding a different canary credential, and `keyfix` to the
   API-key fixture with a third canary key;
-- profiles `work` (`oauthfix-work`, `keyfix`) and `personal` (`oauthfix-personal`, `keyfix`), so
+- profiles `work` (`oauthfix-work`, `keyfix`) and `personal` (`oauthfix-home`, `keyfix`), so
   one connection is in two profiles;
 - for step 1 only, connection `conf` to the conformance suite's reference server, alone in profile
   `conf`.
@@ -79,9 +79,9 @@ fixture records every request it receives. The script then runs, stopping at the
    - Reconnect: the OAuth fixture revokes both connections' upstream tokens. The modern client's
      next `oauthfix-work` call returns an `InputRequiredResult` with a URL request; Playwright opens
      the URL, passes the passkey check and signs in again, and the client's retry returns the work
-     account. The 2025-11-25 client gets error -32042 for `oauthfix-personal`, follows it the same
+     account. The 2025-11-25 client gets error -32042 for `oauthfix-home`, follows it the same
      way and its retry returns the personal account. The 2025-06-18 client, revoked again, gets an
-     error naming `oauthfix-personal` and the command `yugate connection signin oauthfix-personal`.
+     error naming `oauthfix-home` and the command `yugate connection signin oauthfix-home`.
 3. The attack suite: every case listed under acceptance criterion 10 is refused as described there.
 4. The availability test: the cases of acceptance criterion 13.
 5. The secret scan: none of the three canary secrets (also in base64, base64url, URL-encoded and
@@ -401,6 +401,7 @@ Written by pilot: each question put to the user, the answer, and the date.
 - 2026-12-06 · Pilot · Step 6 builder questions: `yugate grant revoke` takes **exact grant ids only** (no prefixes; a prefix invites revoking the wrong grant). The grant list shows the client name cut to 40 characters and stripped of control characters, with the client id in `--json` only → **kept**. After a lost response and its one retry, the undelivered token counts as older and revokes the grant if presented → **kept**. The wrapper also refuses a `profile` parameter and any scope but `mcp`, and the alarm also ends grants past their lifetime and sweeps expired `oauth_kv` rows → **kept** (they strengthen). Until step 7, a revoked grant whose cleanup failed still passes the library's token check at `/mcp` → **step 7 closes it**.
 - 2026-12-06 · Pilot · Step 7 builder questions: `src/log/logger.ts` is a shared file builders may extend (its allowlist is where new log fields go; ADR-0013 still applies) → **yes**. `Mcp-Param-*` header mirroring towards upstreams → **deferred** (no `x-mcp-header` tool in the reference server; the five checks stay baselined); upstream calls use `client.request`, not `callTool`. The egress DNS lookup may run after the authorization point (a removed connection gets one name resolution, never a request) → **accepted**. The conformance missing-scenario assertion was never seen failing → **step 10 makes it fail once**.
 - 2026-12-06 · Pilot · Step 8 builder deviations: sign-in is `POST /admin/connections/signin` with `{label}` in the body → **kept** (ids in bodies). A `prefix: true` route type for `/connections/callback/<id>` and `/oauth/client/<id>.json`, matching exactly one path segment after the prefix → **accepted** (per-connection callbacks need the id in the path; the exact-path rule holds for every other route). Only a finished flow clears the `__Host-` flow cookie → **kept** (a stranger's refused request must not wipe the owner's cookie). CIMD towards an upstream is covered only by a unit case (no HTTPS local issuer) → **step 11's live check is where it is first seen for real**.
+- 2026-12-06 · Pilot · Step 9 builder questions: the Signal's label `oauthfix-personal` is 17 characters, over criterion 6's 16 → **Signal (and 002) renamed to `oauthfix-home`**; the label limit stays. `requestState` sealing derives its key by HKDF from the current KEK inside `src/mcp/reconnect.ts` → **move behind an exported `deriveSubkey` in `src/crypto/` in step 10**. Reconnect tickets also require a live grant whose profile still holds the connection, and links are capped at 10 per minute per grant (plain error past it) → **kept** (they strengthen; the cap protects the Free plan's write quota).
 
 ## Plan
 
