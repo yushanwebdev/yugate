@@ -65,8 +65,11 @@ scripts/check-001.sh
   of one sign-in), `oauth-credentials.ts` (the provider behind `src/mcp/credentials.ts`: refresh,
   single flight, compare-and-set) and `handlers.ts` (ticket page, callback, client document).
   Routes with an id in the path are `prefix: true` entries in `src/routes.ts`.
-- An OAuth connection is saved in no profile (`src/admin/handlers.ts`): after sign-in `yugate connection confirm`
-  shows its tools (`/admin/connections/tools`) and joins it to profiles (`/admin/connections/confirm`).
+- An OAuth connection is pending (`connections.pending_profiles`, `src/connections/pending.ts`): saved in no
+  profile, with the profiles it was added for kept. After sign-in `/admin/connections/tools` shows its tools and
+  returns a single-use preview token bound to the catalog and the profiles (and who is in them) as shown;
+  `/admin/connections/confirm` needs that token and joins exactly those profiles, or refuses. A trigger refuses
+  every other way of adding a pending connection to a profile. `signin` prints the confirm command for them.
 - `cli/` is the `yugate` command line: plain Node with no dependencies, using only the admin API
   (`src/admin/`) and the sign-in routes (`src/cli-login/`).
 - Every test title starts with `[case-id]`, and the id has a row in `scripts/check-001/criteria.tsv`.
@@ -149,6 +152,11 @@ Delete a row once the mistake is impossible.
   A stateless 2025-era request knows no `initialize` capabilities; the call path reads `client_caps` instead.
 - A reconnect ticket is only good while its grant is live and the connection is still in the grant's profile
   (`findTicket` and `claimTicket` in `src/connections/tickets.ts` check it in SQL).
+- A log line names a connection by `connectionId`, never its label: a label is free text and can equal a credential
+  (the logger has no field for it). `issueTicket` returns null when its one INSERT found the grant, profile
+  membership or generation changed; callers answer as for an unknown tool.
+- The stale catalog (`src/mcp/catalog.ts`) is redacted again on serve with the credentials read from storage, and is
+  not served at all when they cannot be read.
 - An upstream asking for input surfaces as `-32021` or `input_required`; both become an error result
   naming the connection.
 

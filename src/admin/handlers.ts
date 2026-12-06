@@ -7,6 +7,8 @@ import { redact } from "../connections/redact";
 import { oauthConnection } from "../connections/oauth";
 import { choose, prepare, type Refusal } from "../connections/setup";
 import { listConnections, saveConnection, type AuthKind } from "../connections/store";
+import { catalogDigest, confirmPending, issuePreview, pendingProfiles, profileNames, profilesDigest } from "../connections/pending";
+import { sha256Hex } from "../passkeys/session";
 import { issueTicket } from "../connections/tickets";
 import { parseApiKeyHeader } from "../connections/api-key-header";
 import { discoverTools } from "../connections/upstream";
@@ -41,6 +43,8 @@ function membership(change: "add" | "remove") {
     if (profile === null) return refuse(404, "unknown_profile");
     const connection = typeof input.connection === "string" ? connectionId(sql, input.connection) : null;
     if (connection === null) return refuse(404, "unknown_connection");
+    // A pending OAuth connection joins profiles only by confirmation, after its tools have been shown.
+    if (change === "add" && pendingProfiles(sql, connection) !== null) return refuse(409, "pending_confirmation");
     if (change === "add") addMember(sql, profile, connection);
     else if (!removeMember(sql, profile, connection)) return refuse(404, "not_in_profile");
     return reply({ ok: true });
@@ -127,9 +131,15 @@ const connections = admin(async (context) => {
   }
   const apiKey = key === null ? null : await sealCredential(env, id, "api_key", key);
   // An OAuth connection joins no profile until its tools have been shown to the owner after sign-in
-  // and confirmed (criterion 6, `/admin/connections/confirm`): until then no harness can see it.
-  if (!saveConnection(storage, { id, label, url, auth, apiKey, apiKeyHeader, oauth: record, profileIds: record ? [] : profileIds })) return refuse(409, "label_exists");
-  return reply({ label, profiles: record ? [] : profileNames, ...(record && { status: "needs_signin" }) }, 201);
+  // and confirmed (criterion 6, `/admin/connections/confirm`): until then no harness can see it. The
+  // profiles it was added for are kept, and are the only ones the confirmation can use.
+  const saved = saveConnection(storage, {
+    id, label, url, auth, apiKey, apiKeyHeader, oauth: record,
+    profileIds: record ? [] : profileIds,
+    ...(record && { pendingProfileIds: profileIds }),
+  });
+  if (!saved) return refuse(409, "label_exists");
+  return reply({ label, profiles: record ? [] : profileNames, ...(record && { status: "needs_signin", pendingProfiles: profileNames }) }, 201);
 });
 
 /** What the owner confirms: the upstream's tools, and who else is in the profiles it would join. */
@@ -166,47 +176,88 @@ const signin = admin(async ({ storage: { sql }, issuer, input }) => {
   if (id === null) return refuse(404, "unknown_connection");
   const connection = oauthConnection(sql, id);
   if (!connection) return refuse(400, "not_oauth");
-  return reply(await issueTicket(sql, issuer, { purpose: "signin", connectionId: id, grantId: null, generation: connection.generation }));
+  const ticket = await issueTicket(sql, issuer, { purpose: "signin", connectionId: id, grantId: null, generation: connection.generation });
+  if (ticket === null) return refuse(409, "connection_changed");
+  // What `connection confirm` will apply, so that the command line can print it.
+  const pending = pendingProfiles(sql, id);
+  return reply({ ...ticket, pendingProfiles: pending === null ? null : profileNames(sql, pending) });
 });
 
-/** A signed-in connection the owner names, with the profiles they name, or the refusal to send. */
-function signedIn({ storage: { sql }, input }: Context) {
+/**
+ * A signed-in OAuth connection that is waiting for the owner's confirmation, with the profiles it was added
+ * for, or the refusal to send. A `profiles` the request names must be those profiles: they are fixed when the
+ * connection is added.
+ */
+function pendingConnection({ storage: { sql }, input }: Context) {
   if (typeof input.label !== "string" || !isName(input.label)) return refuse(400, "invalid");
   const id = connectionId(sql, input.label);
   const connection = id === null ? null : connectionById(sql, id);
   if (!connection) return refuse(404, "unknown_connection");
-  const named = namedProfiles(sql, input);
+  const named = Array.isArray(input.profiles) && input.profiles.length ? namedProfiles(sql, input) : null;
   if (named instanceof Response) return named;
   if (connection.status !== "ready") return refuse(409, "needs_signin");
-  return { connection, ...named };
+  const ids = pendingProfiles(sql, connection.id);
+  if (ids === null) return refuse(409, "not_pending");
+  if (named && (named.ids.length !== ids.length || named.ids.some((profile) => !ids.includes(profile)))) return refuse(409, "profiles_changed");
+  return { connection, ids };
 }
 
-/** After sign-in: the tools yugate would pass on, and who is in the profiles it would join. Changes nothing a harness sees. */
-const tools = admin(async (context) => {
-  const found = signedIn(context);
-  if (found instanceof Response) return found;
-  const { storage, env, mcp } = context;
+/** The tools yugate would pass on, once the upstream has answered, or the refusal to send. */
+async function shownTools({ storage, env, mcp }: Context, connection: NonNullable<ReturnType<typeof connectionById>>, route: string) {
   let entry;
   try {
-    entry = await ensureCatalog({ state: mcp, storage, sql: storage.sql, keks: env }, found.connection);
+    entry = await ensureCatalog({ state: mcp, storage, sql: storage.sql, keks: env }, connection);
   } catch (error) {
-    logError(error, { route: "/admin/connections/tools" });
+    logError(error, { route });
     return refuse(502, "upstream_failed");
   }
   // A stale answer is not what the upstream lists now.
   if (!entry || entry.stale) return refuse(502, "upstream_failed");
-  const profiles = found.names.map((name) => findProfile(storage.sql, name));
-  return reply({ tools: entry.tools.map(({ name, description }) => ({ name, description })), profiles });
+  return entry.tools;
+}
+
+/**
+ * After sign-in: the tools yugate would pass on, and who is in the profiles it would join. Changes nothing a
+ * harness sees. The answer carries the preview token that `confirm` needs, bound to what is shown here.
+ */
+const tools = admin(async (context) => {
+  const found = pendingConnection(context);
+  if (found instanceof Response) return found;
+  const shown = await shownTools(context, found.connection, "/admin/connections/tools");
+  if (shown instanceof Response) return shown;
+  const { sql } = context.storage;
+  const previewToken = await issuePreview(sql, {
+    connectionId: found.connection.id,
+    generation: found.connection.generation,
+    catalog: await catalogDigest(shown),
+    profiles: profilesDigest(sql, found.ids),
+  });
+  const profiles = profileNames(sql, found.ids).map((name) => findProfile(sql, name));
+  return reply({ tools: shown.map(({ name, description }) => ({ name, description })), profiles, previewToken });
 });
 
-/** The owner has seen the tools: the connection joins the named profiles (or `default`). */
-const confirm = admin(({ storage, input, ...rest }) => {
-  const found = signedIn({ storage, input, ...rest });
+/**
+ * The owner has seen the tools: the connection joins the profiles it was added for. Needs the preview token of
+ * `tools`, and is refused when the tools, the profiles or who is in them are not as they were shown.
+ */
+const confirm = admin(async (context) => {
+  const found = pendingConnection(context);
   if (found instanceof Response) return found;
-  storage.transactionSync(() => {
-    for (const profile of found.ids) addMember(storage.sql, profile, found.connection.id);
+  const { storage, input } = context;
+  if (typeof input.previewToken !== "string" || input.previewToken.length > 256) return refuse(409, "preview_required");
+  const tokenHash = await sha256Hex(input.previewToken);
+  const shown = await shownTools(context, found.connection, "/admin/connections/confirm");
+  if (shown instanceof Response) return shown;
+  const catalog = await catalogDigest(shown);
+  const { sql } = storage;
+  // Nothing awaits from here to the write: what is checked is what is written.
+  const outcome = storage.transactionSync(() => {
+    const now = connectionById(sql, found.connection.id);
+    return now === null ? null : confirmPending(sql, now, tokenHash, { catalog, profiles: profilesDigest(sql, pendingProfiles(sql, now.id) ?? []) });
   });
-  return reply({ label: found.connection.label, profiles: found.names });
+  if (outcome === null) return refuse(404, "unknown_connection");
+  if (!outcome.ok) return refuse(409, outcome.error);
+  return reply({ label: found.connection.label, profiles: profileNames(sql, outcome.profileIds) });
 });
 
 export const adminHandlers = {

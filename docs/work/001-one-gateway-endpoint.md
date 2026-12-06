@@ -2024,6 +2024,8 @@ Branch `t3/fix-token-cimd-scan`, commits `429d401` (A'1 to A'3), `5a5fad5` (A'4)
 A'5 in the e2e: the browser's responses keep headers when the body read rejects (checked: for a 302 `text()` rejects and `allHeaders()` resolves); the CLI's own HTTP exchanges are captured by `test/e2e/signal/capture-fetch.mjs` loaded with `--import` (`cli/` unchanged); `SIGNAL_PLANT` now goes in through the capturing path (a stand-in server through `gw()` and the real CLI). All seven plants fail the run; with the hook disabled, `SIGNAL_PLANT=cli` passes (the hook is what finds it).
 `/token` Rules row added to AGENTS.md; the Gotcha for it was rewritten.
 
+Verify block:
+
 ```
 npm run typecheck   ok
 npm run lint        ok
@@ -2032,6 +2034,31 @@ npm run test:fixtures   ℹ fail 0
 python3 scripts/check-docs.py check   Doc check passed
 scripts/check-001.sh   464 cases passed, touching criteria 1-11, 13; every stage passed (exit 0)
 ```
+
+### Review round 2 fixes B (2026-12-06): findings B'1 to B'5
+
+Each test failed before its fix and passes after (`vitest run`; B'1 re-run against the previous `src/admin`, `store.ts`, `migrate.ts`).
+
+| Finding | Case ids | Failed first with | Fix |
+|---|---|---|---|
+| B'1 | `connect-oauth-pending`, `-confirm-profiles`, `-intended-profiles`, `-confirm-needs-preview`, `-pending-no-profile-add`, `-confirm-catalog-changed`, `-confirm-profiles-changed`; live `live-oauth-intended-profiles` | 7 failed, 1 passed (`expected [ 200, undefined ] to deeply equal [ 409, 'preview_changed' ]`; confirm without a token returned 200) | `connections.pending_profiles` (migration `008-pending.ts`) holds the profiles the connection was added for; trigger `profile_connections_not_pending` refuses any insert for a pending connection; `/tools` returns a single-use 5 minute token bound to generation, catalog hash and profiles (with their members); `/confirm` needs it; `signin` returns `pendingProfiles`, the CLI prints the confirm command with them |
+| B'2 | `mcp-catalog-stale-resanitised` | `expected true to be false` (credential in the stale list) | `lastGood` re-reads the credentials from storage, redacts stored rows in all five forms, drops names that hold one, serves nothing if they cannot be read |
+| B'3 | `reconnect-barrier-ticket-insert` | link with `ticket=` returned after the membership was removed during the state seal | `issueTicket` is one `INSERT ... SELECT ... WHERE EXISTS` (oauth, generation, live grant, membership); null means no row, no link, answered as an unknown tool (`NoLongerAllowed`) |
+| B'4 | `mcp-catalog-label-secret`, `mcp-catalog-name-secret` | `expected false to be true` (event had no `connectionId`) / label equal to the key | log fields carry `connectionId` (the logger has no label field any more), at all four sites |
+| B'5 | `mcp-upstream-error-generic` | passed before the fix by design (test-quality finding); mutation check: forwarding the upstream message and data fails it, forcing code -32603 fails it | fake upstream throws -32001 with a marker in message and data; test checks the exact code, the gateway's message, and that no upstream text, data or credential form appears |
+
+Verify block (outside the sandbox, `PORT=8947` because another worktree held 8787):
+
+```
+npm run typecheck   ok
+npm run lint        ok
+npm test            Test Files 42 passed (42), Tests 462 passed (462)
+npm run test:fixtures   ℹ fail 0
+python3 scripts/check-docs.py check   Doc check passed
+scripts/check-001.sh   463 cases passed, touching criteria 1-11, 13; every stage passed
+```
+
+Not verified: criterion 12 (`--deployed`). The signal e2e needed no change (its `confirm --profile` lines match the profiles added).
 
 ## Review
 

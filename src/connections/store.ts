@@ -30,12 +30,15 @@ export interface NewConnection {
   /** The header the key goes in; null or absent for `Authorization: Bearer`. */
   apiKeyHeader?: string | null;
   oauth?: NewOAuth;
+  /** Joined at once. An OAuth connection joins none: see `pendingProfileIds`. */
   profileIds: string[];
+  /** For an OAuth connection: the profiles it joins when the owner confirms its tools (criterion 6). */
+  pendingProfileIds?: string[];
 }
 
 /** Saves the connection, its credential and its memberships at once; false when the label is taken. */
 export function saveConnection(storage: DurableObjectStorage, connection: NewConnection, now = Date.now()): boolean {
-  const { id, label, url, auth, apiKey, apiKeyHeader, oauth, profileIds } = connection;
+  const { id, label, url, auth, apiKey, apiKeyHeader, oauth, profileIds, pendingProfileIds } = connection;
   const { sql } = storage;
   return storage.transactionSync(() => {
     if (sql.exec("SELECT 1 FROM connections WHERE label = ?", label).toArray().length) return false;
@@ -58,6 +61,7 @@ export function saveConnection(storage: DurableObjectStorage, connection: NewCon
         oauth.authMethod, oauth.redirectUri, oauth.resource, oauth.scope, oauth.issAdvertised ? 1 : 0, id,
       );
       if (oauth.clientSecret) insertCredential(sql, id, "client_secret", oauth.clientSecret, now);
+      sql.exec("UPDATE connections SET pending_profiles = ? WHERE id = ?", JSON.stringify(pendingProfileIds ?? []), id);
     }
     if (apiKey) insertCredential(sql, id, "api_key", apiKey, now);
     for (const profile of profileIds) addMember(sql, profile, id);

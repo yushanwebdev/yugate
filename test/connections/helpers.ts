@@ -68,6 +68,8 @@ export function withOAuth<T>(fn: (ctx: Ctx) => Promise<T>, options: { origin?: s
         const answer = await admin("/admin/connections", { label, url, auth: "oauth", ...extra });
         const id = (connection(label)?.id as string) ?? "";
         if (answer.status === 201) {
+          // As if confirmed: the connection is no longer pending, so the profiles may take it.
+          owner.state.storage.sql.exec("UPDATE connections SET pending_profiles = NULL WHERE id = ?", id);
           for (const name of (extra.profiles as string[] | undefined) ?? ["default"]) {
             const profile = profileId(owner.state.storage.sql, name);
             if (profile !== null) addMember(owner.state.storage.sql, profile, id);

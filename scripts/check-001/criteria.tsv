@@ -463,3 +463,12 @@ token-refresh-point-lookup	3,10,13
 authz-cimd-classifier	13
 scan-selftest-field	9
 scan-selftest-session-header	9
+connect-oauth-intended-profiles	6,7
+connect-oauth-confirm-needs-preview	6
+connect-oauth-pending-no-profile-add	6
+connect-oauth-confirm-catalog-changed	6,8
+connect-oauth-confirm-profiles-changed	6,7
+mcp-catalog-stale-resanitised	8,9
+mcp-catalog-label-secret	9
+reconnect-barrier-ticket-insert	10,11
+live-oauth-intended-profiles	6,7

@@ -27,7 +27,8 @@ const FIELDS: Record<string, (value: unknown) => boolean> = {
   // `/mcp` metadata (001 plan step 7): which era, which call, which connection, how long a name.
   rpc: (v) => typeof v === "string" && RPC.has(v),
   protocol: matches(/^\d{4}-\d{2}-\d{2}$/),
-  connection: matches(/^[a-z0-9-]{1,16}$/),
+  // A connection by its id, never its label: a label is free text the owner chose and can equal a credential.
+  connectionId: matches(/^[0-9a-f]{32}$/),
   nameLength: (v) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 256,
 };
 

@@ -5,6 +5,7 @@ import { forms } from "../../src/connections/redact";
 import { sink } from "../../src/log/logger";
 import { PRE, rows, withOAuth, type Ctx } from "../connections/helpers";
 import { withGateway } from "./helpers";
+import { FakeUpstream } from "./upstream";
 
 const WORK = "work";
 const tableText = () => JSON.stringify(rows("SELECT * FROM tool_catalog"));
@@ -45,7 +46,7 @@ describe("the catalog never holds a credential (criterion 9)", () => {
 
   it("[mcp-catalog-name-secret] a tool whose name holds the credential, in any form, is left out of the list, the catalog table and the log", async () => {
     await withGateway(async (gw) => {
-      const { upstream } = await gw.connect("keyfix");
+      const { id: connectionId, upstream } = await gw.connect("keyfix");
       upstream.extraTools = [...forms(upstream.key), "innocent"];
       const lines: string[] = [];
       const original = sink.write;
@@ -66,7 +67,57 @@ describe("the catalog never holds a credential (criterion 9)", () => {
         }
         // The rest of the connection's tools are unaffected, and the omission is logged as metadata.
         expect(tools.filter((t) => t.name.startsWith("keyfix__")).length).toBe(7);
-        expect(lines.map((l) => JSON.parse(l) as Record<string, unknown>).some((l) => l.code === "tool_name_secret" && l.connection === "keyfix")).toBe(true);
+        expect(lines.map((l) => JSON.parse(l) as Record<string, unknown>).some((l) => l.code === "tool_name_secret" && l.connectionId === connectionId)).toBe(true);
+      } finally {
+        sink.write = original;
+      }
+    });
+  });
+  it("[mcp-catalog-stale-resanitised] a stale catalog row that holds the credential, in a definition or a name, is served without it when the upstream fails", async () => {
+    await withGateway(async (gw) => {
+      const { id, upstream } = await gw.connect("keyfix");
+      const session = await gw.session(await gw.grant(), "2025-11-25");
+      const good = (await session.list()).tools.map((t) => t.name);
+      const sql = gw.owner.state.storage.sql;
+      // Rows as an older build, or a credential that changed form, could have left them.
+      const [row] = gw.rows<{ definition_json: string }>("SELECT definition_json FROM tool_catalog WHERE exposed_name = 'keyfix__whoami'");
+      const definition = JSON.parse(row?.definition_json ?? "{}") as Record<string, unknown>;
+      definition.description = `leaks ${forms(upstream.key).join(" ")}`;
+      definition.inputSchema = { type: "object", properties: { [upstream.key]: { type: "string", description: upstream.key } } };
+      sql.exec("UPDATE tool_catalog SET definition_json = ? WHERE exposed_name = 'keyfix__whoami'", JSON.stringify(definition));
+      const named = { ...definition, name: `keyfix__${upstream.key}` };
+      sql.exec(
+        "INSERT INTO tool_catalog (connection_id, upstream_name, exposed_name, definition_json, definition_sha256, fetched_at) VALUES (?, ?, ?, ?, 'x', ?)",
+        id, "named", `keyfix__${upstream.key}`, JSON.stringify(named), Date.now(),
+      );
+      // Acquisition fails, so the stale path cannot lean on the credential the fetch would have read.
+      const mcp = gw.owner.instance.mcp;
+      mcp.credentials = { acquire: () => Promise.reject(new Error("down")) };
+      mcp.catalogs.clear();
+      mcp.clients.clear();
+      const listed = await session.list();
+      const wire = JSON.stringify(listed.tools) + session.lastText();
+      for (const form of forms(upstream.key)) expect(wire.includes(form)).toBe(false);
+      expect(listed.tools.map((t) => t.name)).toEqual(good);
+      expect(listed.tools.find((t) => t.name === "keyfix__whoami")?.description).toContain("[redacted]");
+    });
+  });
+
+  it("[mcp-catalog-label-secret] a connection whose label is its credential is in no log line", async () => {
+    await withGateway(async (gw) => {
+      const key = "label-is-key-01";
+      const { upstream } = await gw.connect(key, { upstream: new FakeUpstream(key) });
+      upstream.extraTools = [key];
+      const lines: string[] = [];
+      const original = sink.write;
+      sink.write = (line) => void lines.push(line);
+      try {
+        const session = await gw.session(await gw.grant(), "2025-11-25");
+        await session.list();
+        await session.call(`${key}__whoami`);
+        const log = lines.join("\n");
+        expect(log).toContain("tool_name_secret");
+        for (const form of forms(key)) expect(log.includes(form)).toBe(false);
       } finally {
         sink.write = original;
       }

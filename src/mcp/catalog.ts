@@ -1,13 +1,16 @@
 /**
  * A connection's tool catalog (criterion 8, ADR-0007): fetched from the upstream, served from memory
  * for the upstream's `ttlMs` (60 s when it gives none), kept in `tool_catalog` with sticky exposed
- * names, and served from there for up to 24 hours when the upstream fails; after that the
- * connection is left out and the failure is logged.
+ * names, and served from there for up to 24 hours when the upstream fails (redacted again with the
+ * connection's current credentials: stored rows are not trusted); after that the connection is left
+ * out and the failure is logged.
  */
 import type { KekSource } from "../crypto/envelope";
-import { forms } from "../connections/redact";
+import { readCredential } from "../connections/credentials";
+import { forms, redact } from "../connections/redact";
 import { log, logError } from "../log/logger";
 import { profileConnections, type ConnectionInfo } from "./connections";
+import { KINDS } from "./credentials";
 import { exposeDefinition, type ExposedTool } from "./definition";
 import { assignNames } from "./names";
 import { clientFor, dropClient, scopes, type Scope, type UpstreamDeps } from "./upstream";
@@ -53,12 +56,46 @@ const holdsSecret = (text: string, needles: string[]) => needles.some((needle) =
 
 const byName = (a: ExposedTool, b: ExposedTool) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 
-/** The last good catalog from storage, if it is under 24 hours old. */
-function lastGood(sql: SqlStorage, connection: ConnectionInfo, now: number): CatalogEntry | null {
-  const rows = stored(sql, connection.id);
+/** Every credential the connection holds, read from storage; null when one cannot be opened (its key is gone). */
+async function heldSecrets({ storage, keks }: CatalogDeps, connection: ConnectionInfo): Promise<string[] | null> {
+  const secrets: string[] = [];
+  try {
+    for (const kind of KINDS) {
+      const value = await readCredential(storage.sql, keks, connection.id, kind);
+      if (value) secrets.push(value);
+    }
+  } catch {
+    return null;
+  }
+  return secrets;
+}
+
+/**
+ * The last good catalog from storage, if it is under 24 hours old. Stored rows are not trusted: each is
+ * redacted again with the connection's credentials as they are now, in every form, and one whose name holds
+ * a credential, or that still holds one after that, is left out. When the credentials cannot be read there is
+ * nothing to redact with, and nothing stale is served.
+ */
+async function lastGood(deps: CatalogDeps, connection: ConnectionInfo, now: number): Promise<CatalogEntry | null> {
+  const rows = stored(deps.storage.sql, connection.id);
   if (!rows.length || Math.max(...rows.map((r) => r.fetched_at)) < now - STALE_MS) return null;
-  const tools = rows.map((r) => JSON.parse(r.definition_json) as ExposedTool).sort(byName);
-  return { generation: connection.generation, expiresAt: now + RETRY_MS, stale: true, tools };
+  const secrets = await heldSecrets(deps, connection);
+  if (secrets === null) return null;
+  const needles = [...new Set(secrets.filter(Boolean).flatMap(forms))];
+  const tools: ExposedTool[] = [];
+  for (const row of rows) {
+    let tool: ExposedTool;
+    try {
+      tool = JSON.parse(row.definition_json) as ExposedTool;
+    } catch {
+      continue;
+    }
+    if (typeof tool?.name !== "string" || holdsSecret(tool.name, needles) || holdsSecret(row.exposed_name, needles)) continue;
+    const clean = redact(tool, secrets);
+    if (holdsSecret(JSON.stringify(clean), needles)) continue;
+    tools.push(clean);
+  }
+  return { generation: connection.generation, expiresAt: now + RETRY_MS, stale: true, tools: tools.sort(byName) };
 }
 
 async function fetchFresh(deps: CatalogDeps, connection: ConnectionInfo, now: number): Promise<CatalogEntry> {
@@ -103,8 +140,8 @@ async function fetchFresh(deps: CatalogDeps, connection: ConnectionInfo, now: nu
     if (before.get(name) !== json || existing.get(name) !== exposedName) writes.push([name, exposedName, json, await sha256Hex(json)]);
   }
   tools.sort(byName);
-  // Metadata only: which connection, never the name.
-  if (leaked) log("upstream", { code: "tool_name_secret", connection: connection.label });
+  // Metadata only: which connection, by id (a label can equal a credential), never the name.
+  if (leaked) log("upstream", { code: "tool_name_secret", connectionId: connection.id });
 
   const kept = new Set(tools.map((t) => t.name));
   const lastStamp = deps.state.stamped.get(connection.id) ?? 0;
@@ -150,7 +187,7 @@ export async function ensureCatalog(deps: CatalogDeps, connection: ConnectionInf
         // The upstream's own message may carry anything: only the class is logged.
         logError(error, { code: "catalog_failed" });
         dropClient(deps, connection);
-        const entry = lastGood(deps.storage.sql, connection, now);
+        const entry = await lastGood(deps, connection, now);
         // With nothing to serve, the connection is left out and not asked again for a few seconds.
         state.catalogs.set(connection.id, entry ?? { generation: connection.generation, expiresAt: now + RETRY_MS, stale: true, tools: [] });
         return entry;

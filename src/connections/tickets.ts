@@ -26,26 +26,40 @@ export interface Ticket extends TicketRequest {
   expiresAt: number;
 }
 
-/** A new ticket: its URL (shown once, never stored) and when it ends. */
+/**
+ * A new ticket: its URL (shown once, never stored) and when it ends. Null when nothing was written:
+ * the row goes in only if, at that moment, the connection is an OAuth one still at the generation the
+ * request names and, for a reconnect, its grant is live and the connection still in the grant's profile.
+ * Whatever was awaited before (sealing a state, hashing) cannot make the check stale: the check and the
+ * insert are one statement.
+ */
 export async function issueTicket(
   sql: SqlStorage,
   issuer: URL,
   request: TicketRequest,
   now = Date.now(),
-): Promise<{ url: string; expiresAt: number }> {
+): Promise<{ url: string; expiresAt: number } | null> {
   const token = randomToken();
+  const hash = await sha256Hex(token);
   const expiresAt = now + (request.purpose === "signin" ? SIGNIN_TICKET_MS : RECONNECT_TICKET_MS);
   sql.exec("DELETE FROM tickets WHERE expires_at <= ?", now - 60 * 60_000);
-  sql.exec(
-    "INSERT INTO tickets (ticket_hash, purpose, connection_id, grant_id, generation, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
-    await sha256Hex(token),
-    request.purpose,
-    request.connectionId,
-    request.grantId,
-    request.generation,
-    expiresAt,
-  );
-  return { url: `${issuer.origin}${TICKET_PATH}?ticket=${token}`, expiresAt };
+  const inserted = sql
+    .exec(
+      `INSERT INTO tickets (ticket_hash, purpose, connection_id, grant_id, generation, expires_at)
+        SELECT ?1, ?2, ?3, ?4, ?5, ?6
+        WHERE EXISTS (SELECT 1 FROM connections c WHERE c.id = ?3 AND c.auth_kind = 'oauth' AND c.generation = ?5)
+        AND (?2 <> 'reconnect' OR EXISTS (SELECT 1 FROM grant_meta g JOIN profile_connections pc ON pc.profile_id = g.profile_id AND pc.connection_id = ?3
+          WHERE g.grant_id = ?4 AND g.revoked_at IS NULL))
+        RETURNING 1`,
+      hash,
+      request.purpose,
+      request.connectionId,
+      request.grantId,
+      request.generation,
+      expiresAt,
+    )
+    .toArray();
+  return inserted.length === 1 ? { url: `${issuer.origin}${TICKET_PATH}?ticket=${token}`, expiresAt } : null;
 }
 
 type Row = { ticket_hash: string; purpose: TicketPurpose; connection_id: string; grant_id: string | null; generation: number; expires_at: number };

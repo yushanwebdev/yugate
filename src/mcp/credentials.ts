@@ -42,7 +42,7 @@ export interface CredentialProvider {
   refresh?(deps: { sql: SqlStorage; keks: KekSource }, connection: ConnectionInfo, rejected: Acquired): Promise<Acquired | null>;
 }
 
-const KINDS: CredentialKind[] = ["api_key", "access_token", "refresh_token", "client_secret"];
+export const KINDS: CredentialKind[] = ["api_key", "access_token", "refresh_token", "client_secret"];
 
 /** Credentials as stored: an API key or access token is sent as `Authorization: Bearer` (an API key in its connection's own header, bare, when it has one); nothing refreshes. */
 export const storedCredentials: CredentialProvider = {

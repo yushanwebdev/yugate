@@ -11,7 +11,7 @@ import { findTool, type CatalogDeps } from "./catalog";
 import type { ConnectionInfo } from "./connections";
 import { stillAllowed } from "./authorize";
 import { Unavailable } from "./credentials";
-import { checkState, reconnectAnswer, type ReconnectContext } from "./reconnect";
+import { checkState, NoLongerAllowed, reconnectAnswer, type ReconnectContext } from "./reconnect";
 import { errorResult, forwardResult } from "./result";
 import { dropClient, clientFor, Refused, scopes, type Scope } from "./upstream";
 
@@ -29,7 +29,7 @@ export interface RequestScope {
   era?: "legacy" | "modern";
   upstreamMs: { value: number };
   /** For the metadata log. */
-  outcome: { code?: string; connection?: string; nameLength?: number };
+  outcome: { code?: string; connectionId?: string; nameLength?: number };
 }
 
 interface CallContext {
@@ -83,7 +83,7 @@ async function dispatch(
     throw refusal();
   }
   const { connection, upstreamName } = found;
-  outcome.connection = connection.label;
+  outcome.connectionId = connection.id;
   // What a retry carries back from an earlier answer: it must open, be this grant's, this call's, and not have expired.
   try {
     await checkState(deps.keks, scope.grantId, ctx.mcpReq.requestState?.(), { connectionId: connection.id, name: params.name, args: params.arguments });
@@ -193,19 +193,25 @@ async function unavailableAnswer(
   const plain = errorResult(error.message);
   scope.outcome.code = error.reason;
   if (error.reason !== "needs_signin") return plain;
-  return reconnectAnswer({
-    state: deps.state,
-    sql: deps.storage.sql,
-    keks: deps.keks,
-    issuer: scope.issuer,
-    era: scope.era,
-    grantId: scope.grantId,
-    connection,
-    call: { name: params.name, args: params.arguments },
-    plain,
-    ctx,
-    outcome: scope.outcome,
-  });
+  try {
+    return await reconnectAnswer({
+      state: deps.state,
+      sql: deps.storage.sql,
+      keks: deps.keks,
+      issuer: scope.issuer,
+      era: scope.era,
+      grantId: scope.grantId,
+      connection,
+      call: { name: params.name, args: params.arguments },
+      plain,
+      ctx,
+      outcome: scope.outcome,
+    });
+  } catch (refused) {
+    if (!(refused instanceof NoLongerAllowed)) throw refused;
+    scope.outcome.code = "refused";
+    throw refusal();
+  }
 }
 
 /** -32021 and -32042, or any error whose data carries elicitations or input requests meant for the client. */
