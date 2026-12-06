@@ -2037,6 +2037,25 @@ binding, CLI loopback PKCE, upstream callback checks and generation compare-and-
 progress isolation, `requestState` sealing, the logger allowlist. Not verified by either: browser stages, criterion 12,
 CIMD against a real HTTPS upstream.
 
+### Round 2 (2026-12-06): GPT and Gemini, diff `20ed8f9...f9f0f08` (the round 1 fixes)
+
+Both verdicts: **not ready**. Both ran typecheck, lint, the doc check, `npm test` (454), the fixtures (24) and the
+scan self-tests (9); Gemini also probed `wrangler dev --local` live. Round 1 status: GPT 8 fixed, 6 partly (A5, A6,
+B2, B3, B5, B7); Gemini 13 fixed, 1 partly (A2). New or remaining findings, merged, with the fixer slice:
+
+| # | Severity | Finding | Evidence | Fix slice |
+|---|---|---|---|---|
+| R2-1 | High | `/token` refuses valid `private_key_jwt` CIMD clients (assertion without `client_id`) and two identical `resource` values, which the library accepts [GPT 1] | GPT: library `200`, wrapper `400` for the same signed request | A'1 |
+| R2-2 | High | OAuth activation without preview: `/confirm` needs no `/tools` call, profile-add accepts a pending connection, `signin` prints a bare `confirm` that lands in `default` [GPT 2] | source and the passing `pending.test.ts:59` | B'1 |
+| R2-3 | High (defence in depth) | Stale catalog fallback serves stored rows verbatim [GPT 3] | GPT: seeded row returned `returnedStoredCredential: true` | B'2 |
+| R2-4 | Medium | Leading `?` in a `/token` body: `URLSearchParams` and workerd `formData()` disagree, so a `client_assertion` `iss` drives a CIMD fetch past the client check; refresh vs revoke disagreement [Gemini 1] | Gemini: live `wrangler dev`, `cimdfix` recorded `GET /modern.json` | A'2 (+ AGENTS.md rule: second parsing mismatch) |
+| R2-5 | Medium | Every refresh reads all retired hashes for the grant (O(N) row reads) [GPT 8, Gemini 2] | GPT: 100,000 rows read vs 1 for a key lookup | A'3 |
+| R2-6 | Medium | Reconnect ticket inserted after awaits that follow the last authorization check [GPT 4] | GPT: `insertedWhileMember: false, returnedReconnectLink: true` | B'3 |
+| R2-7 | Medium | CIMD classifier misses an uppercase `HTTPS` client id that the library fetches; approval-budget test overstates "without consuming" [GPT 6] | GPT: `wrapperCimdClassifier: false`, `metadataFetches: 1` | A'4 |
+| R2-8 | Medium | Secret scan: redirect responses lose headers, CLI HTTP exchanges uncaptured, plants inserted after collection, allowances not limited to the field [GPT 5] | GPT: scanner returned `[]` for two synthetic leaks | A'5 |
+| R2-9 | Medium | Catalog omission log can carry the credential when the label equals it [GPT 7] | GPT: `loggedKnownCredential: true` | B'4 |
+| R2-10 | Low | Generic upstream-error test passes if every error became `InternalError` [GPT 9] | source | B'5 |
+
 ## Shipped
 
 Written by release: what was released, where, and the signal's result afterwards.
