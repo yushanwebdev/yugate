@@ -123,13 +123,13 @@ Pass: all target harnesses do. Fail: any one does not.
       request gets HTTP 401 with a `WWW-Authenticate` header naming the Protected Resource
       Metadata document (RFC 9728), and that document names an authorization server whose
       metadata (RFC 8414) advertises PKCE `S256` and `authorization_response_iss_parameter_supported`.
-- [ ] 2. The owner signs in with a passkey that yugate itself registers and verifies; yugate is its
+- [x] 2. The owner signs in with a passkey that yugate itself registers and verifies; yugate is its
       own OAuth authorization server. There is no password, no outside identity provider and no
       other way in. The first passkey can be registered only with a one-time setup secret created
       at deploy, and only once: setup is gone for good after the first passkey, also after a
       restore. After that, adding a passkey needs a sign-in with an existing one in the last 5
       minutes.
-- [ ] 3. Before any harness gets a token, yugate shows the owner a consent page naming the
+- [x] 3. Before any harness gets a token, yugate shows the owner a consent page naming the
       harness, its client ID, how it registered (a client name from Dynamic Client Registration is
       marked as self-declared; for a Client ID Metadata Document, the host that serves it) and the
       exact redirect URI, all as plain text, listing the owner's other active approvals of the same
@@ -146,14 +146,14 @@ Pass: all target harnesses do. Fail: any one does not.
       one Client ID Metadata Document URL; the owner lists and revokes grants with `yugate grant
       list` and `yugate grant revoke <id>`, and a harness changes profile only by being revoked
       and approved again.
-- [ ] 4. A harness that registers with a Client ID Metadata Document works. A harness that only
+- [x] 4. A harness that registers with a Client ID Metadata Document works. A harness that only
       supports Dynamic Client Registration (deprecated in 2026-07-28 but still the only option for
       some harnesses) also works, and still has to pass the owner consent page of criterion 3.
-- [ ] 5. Harnesses on protocol 2026-07-28 are served statelessly, and harnesses on 2025-11-25 or
+- [x] 5. Harnesses on protocol 2026-07-28 are served statelessly, and harnesses on 2025-11-25 or
       2025-06-18 are served through the `initialize` handshake, also without protocol sessions
       (no `Mcp-Session-Id`), on the same URL. A request whose `Host` is not the gateway's own, or
       whose `Origin` is present and not the gateway's own, gets 403 on every endpoint.
-- [ ] 6. The owner adds a connection from the `yugate` command line (the admin panel is 002),
+- [x] 6. The owner adds a connection from the `yugate` command line (the admin panel is 002),
       which acts only after the owner signs in with a passkey through the browser (the command
       line opens the browser and receives the result on a loopback address with PKCE; its
       15-minute admin session is never accepted at the MCP endpoint, no harness token is accepted
@@ -172,11 +172,11 @@ Pass: all target harnesses do. Fail: any one does not.
       without touching any ciphertext. yugate refreshes upstream tokens itself, one refresh at a
       time per connection, and discards a refresh that finishes after the connection was signed in
       again, so adding another harness needs no upstream sign-in.
-- [ ] 7. A profile is a named set of connections, managed from the `yugate` command line. A
+- [x] 7. A profile is a named set of connections, managed from the `yugate` command line. A
       `default` profile always exists. The owner can create a profile and add a connection to it or
       remove one; a new connection joins the profiles named when it is added, or `default` if none
       is named. One connection can be in several profiles.
-- [ ] 8. `tools/list` returns the tools of every connection in the harness's profile, and only
+- [x] 8. `tools/list` returns the tools of every connection in the harness's profile, and only
       those, in a stable order, marked for private caching (`cacheScope: "private"`, `ttlMs: 0`
       on 2026-07-28). Each tool name is `<label>__<upstream tool name>`, so names never collide,
       also across two connections of the same upstream server. Every name matches
@@ -187,7 +187,7 @@ Pass: all target harnesses do. Fail: any one does not.
       model APIs apply. A call names a tool only by this exposed name; yugate looks it up in the
       profile's tool list and never parses it. Each tool's description starts with `[<label>] `,
       has invisible and bidirectional-control characters removed and is cut at 4 KB.
-- [ ] 9. `tools/call` reaches the connection named in the tool name, with that connection's own
+- [x] 9. `tools/call` reaches the connection named in the tool name, with that connection's own
       credential, only when that connection is in the harness's profile at the moment the request
       is sent upstream. The harness's token is never sent upstream (a call whose arguments contain
       it is refused). Connection credentials never reach a harness: yugate redacts every
@@ -195,7 +195,7 @@ Pass: all target harnesses do. Fail: any one does not.
       forms, from results, structured content, errors, progress messages and tool definitions; an
       upstream that deliberately disguises its own credential some other way is not covered.
       Upstream progress notifications reach only the call that caused them.
-- [ ] 10. These attacks are refused, each by its own case in the attack suite:
+- [x] 10. These attacks are refused, each by its own case in the attack suite:
       - Tokens: a token issued for another audience (401); an expired or revoked token (401), also
         when deleting the revoked grant's stored tokens failed part-way; a token in the query
         string (rejected); an admin session presented at the MCP endpoint, or a harness token
@@ -239,7 +239,7 @@ Pass: all target harnesses do. Fail: any one does not.
         (refused, nothing sent upstream); a request with a foreign `Host` or `Origin` (403); an
         upstream result, error, progress message or tool definition that contains the connection's
         credential (the credential is redacted).
-- [ ] 11. When a connection's credential is missing or can no longer be refreshed, a call to that
+- [x] 11. When a connection's credential is missing or can no longer be refreshed, a call to that
       connection's tool returns a URL-mode elicitation to harnesses that declared URL-mode
       elicitation: an `InputRequiredResult` with a URL request on 2026-07-28 (declared in that
       request's `_meta`), or the URL-elicitation-required error, -32042, on 2025-11-25 (declared at
@@ -254,7 +254,7 @@ Pass: all target harnesses do. Fail: any one does not.
       Claude Desktop, Antigravity) each connect with the one URL, are approved for the `default`
       profile and call a GitHub tool. The setup secret is deleted from the Worker after the first
       passkey is registered.
-- [ ] 13. Anonymous or slow traffic cannot lock the owner out: while four Client ID Metadata
+- [x] 13. Anonymous or slow traffic cannot lock the owner out: while four Client ID Metadata
       Document fetches hang and twenty tool calls stream, the owner signs in, approves a harness
       and revokes a grant, each answered within 2 seconds; a request refused by the Worker's own
       checks (foreign `Host` or `Origin`, unknown path or method, oversized body, missing or
@@ -2108,6 +2108,23 @@ body: yugate login), `log` (in a log), `recording` (in a fixture recording: else
 
 Not verified: criterion 12 (`--deployed`). The CLI's `redirect: "error"` behaviour under the hook is checked by
 `scan-selftest-redirect-cli` (same `TypeError: fetch failed`, cause `unexpected redirect`); no `cli/**` file changed.
+
+### Merge of review round 3 fixes (2026-12-06)
+
+Merged into `feat/001-gateway`. `npm run typecheck`, `npm run lint`, `python3 scripts/check-docs.py check` passed;
+`npm test` 44 files, 484 tests. The first full check failed once on `[reconnect-state-modified]`: its `flip()` helper
+tested the last character but replaced the second-to-last, so about one run in 64 sent the issued state back
+unchanged. Fixed in both copies (`2e38c4c`), each bad state now asserted to differ; five reruns of the file passed.
+With `.wrangler/state` removed, `PORT=8839 scripts/check-001.sh` outside the sandbox:
+
+```
+== coverage
+492 cases passed, touching criteria 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13 (all but 12, which --deployed checks)
+check-001: every stage passed (criterion 12 and --deployed are Plan step 11)
+exit 0
+```
+
+Criteria 1 to 11 and 13 are ticked on this evidence. Criterion 12 waits for Plan step 11 (deploy with the owner).
 
 ## Review
 
