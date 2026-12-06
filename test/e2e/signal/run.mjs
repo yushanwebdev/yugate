@@ -5,7 +5,7 @@
 // headless Chromium with a virtual passkey. Then: tool lists, calls, the other profile's tools, a profile
 // change, progress, reconnect elicitation (step 2); the latency guard (step 6); and the secret scan over every
 // response, log line, fixture recording and stored file (step 5).
-// SIGNAL_PLANT=response|log|recording|state plants a canary in that source first: the run must then fail.
+// SIGNAL_PLANT=response|header|mixup|cli|log|recording|state plants a canary in that source first: the run must then fail.
 // Usage: node test/e2e/signal/run.mjs [file to append passed case ids to] [work dir] [port]
 /* global fetch, setTimeout, clearTimeout, URLSearchParams */
 import assert from "node:assert/strict";
@@ -48,13 +48,28 @@ const running = new Set();
 const callbacks = [];
 /** Everything a client of the gateway received, for the secret scan. */
 const received = [];
-const record = (where, path, text) => received.push({ where, path, text });
-/** A request to the gateway from a script of this run; the response is kept for the scan. */
+/** `client` is who received it: the client_id of a token request, "browser", "cli" or "script". */
+const record = (where, path, text, client = "script", headers = "") => received.push({ where, path, client, text, headers });
+const headerLines = (headers) => [...headers].map(([name, value]) => `${name}: ${value}`).join("\n");
+/** A request to the gateway from a script of this run; the response is kept for the scan, headers too. */
 async function gw(path, init) {
   const response = await fetch(`${ISSUER}${path}`, init);
   const text = await response.clone().text();
-  record(`${init?.method ?? "GET"} ${path} (${response.status})`, path.split("?")[0], text);
+  const client = path.startsWith("/token") && typeof init?.body === "string" ? (new URLSearchParams(init.body).get("client_id") ?? "script") : "script";
+  record(`${init?.method ?? "GET"} ${path} (${response.status})`, path.split("?")[0], text, client, headerLines(response.headers));
   return response;
+}
+/** Every admin session `yugate login` was given, and every browser session cookie the browser held. */
+const adminSessions = new Set();
+const browserSessions = new Set();
+const SESSION_COOKIE = "__Host-yg_b";
+async function noteSessions() {
+  try {
+    adminSessions.add(JSON.parse(readFileSync(join(config, "session.json"), "utf8")).session);
+  } catch {
+    // No session file yet.
+  }
+  for (const cookie of await context.cookies()) if (cookie.name === SESSION_COOKIE) browserSessions.add(cookie.value);
 }
 /** Authorization codes the CLI's sign-in redeemed, and the admin session it was given. */
 const cliCodes = [];
@@ -109,7 +124,7 @@ function cli(args, { input = "" } = {}) {
     child.on("close", (code) => {
       clearTimeout(timer);
       running.delete(child);
-      record(`yugate ${args[0]} ${args[1] ?? ""}`.trim(), "cli", run.out + run.err);
+      record(`yugate ${args[0]} ${args[1] ?? ""}`.trim(), "cli", run.out + run.err, "cli");
       resolve({ code, out: run.out, err: run.err });
     }),
   );
@@ -139,6 +154,7 @@ async function login() {
   if (code) cliCodes.push(code);
   const result = await run.done;
   assert.equal(result.code, 0, result.err);
+  await noteSessions();
 }
 
 const pkce = () => {
@@ -155,6 +171,7 @@ async function tokenRequest(params) {
   return { status: response.status, body: await response.json().catch(() => ({})) };
 }
 
+/** Tokens issued, each with the client it was issued to. */
 const issued = [];
 /** A harness approved in the browser for `profile`: its tokens. `cimd` is a Client ID Metadata Document URL; else it registers. */
 async function harness(name, profile, cimd) {
@@ -188,7 +205,8 @@ async function harness(name, profile, cimd) {
     redirect_uri: REDIRECT, code_verifier: verifier,
   });
   assert.equal(tokens.status, 200, JSON.stringify(tokens.body));
-  issued.push(tokens.body.access_token, tokens.body.refresh_token);
+  issued.push({ value: tokens.body.access_token, client: clientId }, { value: tokens.body.refresh_token, client: clientId });
+  await noteSessions();
   return tokens.body.access_token;
 }
 
@@ -341,7 +359,13 @@ async function run() {
     // Every body the browser got from the gateway counts as a response.
     page.on("response", (response) => {
       if (!response.url().startsWith(ISSUER)) return;
-      response.text().then((text) => record(`browser ${response.request().method()} ${response.url()}`, new URL(response.url()).pathname, text), () => {});
+      Promise.all([response.text(), response.allHeaders()]).then(
+        ([text, headers]) => {
+          record(`browser ${response.request().method()} ${response.url()}`, new URL(response.url()).pathname, text, "browser", Object.entries(headers).map(([k, v]) => `${k}: ${v}`).join("\n"));
+          for (const [, value] of (headers["set-cookie"] ?? "").matchAll(new RegExp(`${SESSION_COOKIE}=([^;\\s]+)`, "g"))) browserSessions.add(value);
+        },
+        () => {},
+      );
     });
     const cdp = await context.newCDPSession(page);
     await cdp.send("WebAuthn.enable");
@@ -397,9 +421,9 @@ async function run() {
       const keyfixNames = KEYFIX_TOOLS.map((n) => `keyfix__${n}`);
       for (const [who, c, label] of [["modern", modern, "oauthfix-work"], ["legacy", legacy, "oauthfix-home"], ["older", older, "oauthfix-home"]]) {
         const listed = await c.list();
-        const upstream = names(listed).filter((n) => n.startsWith(`${label}__`));
-        assert.ok(upstream.includes(`${label}__whoami`), `${who}: ${listed.text.slice(0, 300)}`);
-        assert.deepEqual(names(listed), [...keyfixNames, ...upstream].sort(), `${who}: exactly the tools of its profile`);
+        // What oauthfix defines (test/fixtures/oauthfix.mjs), written out here, not read from the response.
+        const upstream = ["count", "whoami"].map((n) => `${label}__${n}`);
+        assert.deepEqual(names(listed), [...keyfixNames, ...upstream].sort(), `${who}: exactly the tools of its profile: ${listed.text.slice(0, 300)}`);
         assert.ok(names(listed).every((n) => n.startsWith(`${label}__`) || n.startsWith("keyfix__")), who);
       }
     });
@@ -510,7 +534,9 @@ async function run() {
 
     // ---- Signal step 5: the secret scan ----------------------------------------------------------------
     await check("live-secret-scan", async () => {
-      const sessionValue = JSON.parse(readFileSync(join(config, "session.json"), "utf8")).session;
+      await noteSessions();
+      assert.equal(adminSessions.size, 2, "login() runs twice: each admin session must be captured");
+      assert.ok(browserSessions.size >= 1, "no browser session cookie was captured");
       const oauthState = JSON.stringify(await (await fetch(`${oauthfix.control}/state`)).json());
       const dcrSecrets = [...new Set(oauthState.match(/dcr-secret-[0-9a-f]+/g) ?? [])];
       const recordings = readdirSync(recordDir).map((name) => ({
@@ -527,14 +553,18 @@ async function run() {
         { name: "pre-registered client secret", value: pre.client_secret, allow: { recordings: ["oauthfix"] } },
         { name: "key-encryption key", value: KEK },
         { name: "setup secret", value: SECRET },
-        { name: "admin session", value: sessionValue, allow: { responses: [/^\/cli\/token$/, /^cli$/] } },
+        // An admin session is given to the command line, in the response to its own token request.
+        ...[...adminSessions].map((value, i) => ({ name: `admin session ${i + 1}`, value, allow: { responses: [{ path: /^\/cli\/token$/, client: "cli" }] } })),
+        // A browser session is set on the browser, in a header, once the passkey was checked.
+        ...[...browserSessions].map((value, i) => ({ name: `browser session ${i + 1}`, value, allow: { responses: [{ path: /^\/(login|cli\/login)(\/|$)/, client: "browser", in: "headers" }] } })),
         // The code is handed to the browser, once, by the page that checked the passkey.
-        ...cliCodes.map((value, i) => ({ name: `CLI login code ${i + 1}`, value, allow: { responses: [/^\/cli\/login\/verify$/] } })),
+        ...cliCodes.map((value, i) => ({ name: `CLI login code ${i + 1}`, value, allow: { responses: [{ path: /^\/cli\/login\/verify$/, client: "browser" }] } })),
         ...dcrSecrets.map((value, i) => ({ name: `upstream client secret ${i + 1}`, value, allow: { recordings: ["oauthfix"] } })),
         ...verifiers.map((value, i) => ({ name: `upstream PKCE verifier ${i + 1}`, value, allow: { recordings: ["oauthfix"] } })),
-        ...issued.filter(Boolean).flatMap((value, i) => [
-          { name: `issued token ${i + 1}`, value, allow: { responses: [/^\/token$/] } },
-          { name: `issued token ${i + 1} secret`, value: value.split(":")[2] ?? value, allow: { responses: [/^\/token$/] } },
+        // A token is in the body of the /token response to the client it was issued to, nowhere else.
+        ...issued.filter((t) => t.value).flatMap(({ value, client }, i) => [
+          { name: `issued token ${i + 1}`, value, allow: { responses: [{ path: /^\/token$/, client }] } },
+          { name: `issued token ${i + 1} secret`, value: value.split(":")[2] ?? value, allow: { responses: [{ path: /^\/token$/, client }] } },
         ]),
       ];
       // The gateway's log, wrangler's own files, and each stored file.
@@ -545,7 +575,13 @@ async function run() {
       const plant = process.env.SIGNAL_PLANT;
       if (plant) {
         const planted = keyfixKey;
-        if (plant === "response") sources.responses.push({ where: "planted", path: "/mcp", text: `{"x":"${planted.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"}` });
+        if (plant === "response") sources.responses.push({ where: "planted", path: "/mcp", client: "script", text: `{"x":"${planted.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"}` });
+        else if (plant === "header") sources.responses.push({ where: "planted", path: "/mcp", client: "script", text: "{}", headers: `x-planted: ${planted}` });
+        else if (plant === "mixup") {
+          // Client A's token in client B's /token response.
+          const [a, b] = [issued[0], issued.find((t) => t.client !== issued[0].client)];
+          sources.responses.push({ where: "planted", path: "/token", client: b.client, text: JSON.stringify({ access_token: a.value }), headers: "" });
+        } else if (plant === "cli") sources.responses.push({ where: "planted", path: "cli", client: "cli", text: `session ${[...adminSessions][0]}`, headers: "" });
         else if (plant === "log") {
           appendFileSync(log, `{"event":"planted","note":"${encodeURIComponent(planted)}"}\n`);
           sources.logs = [{ where: log, text: readFileSync(log) }];

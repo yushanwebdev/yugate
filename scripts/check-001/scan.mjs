@@ -1,8 +1,9 @@
 // Signal step 5: the secret scan. Four sources are read in full: every response a client got, every
 // log line, every fixture recording and every file under the gateway's `.wrangler/state`. A secret is
 // looked for in its raw form and in base64, base64url, URL-encoded and JSON-escaped form; the only
-// places it may be are the ones its `allow` names (a token in the `/token` response that issued it,
-// a canary in the recording of its own fixture).
+// places it may be are the ones its `allow` names: a response body or header of one path, to one
+// recipient (a token in the `/token` response to the client it was issued to), or a canary in the
+// recording of its own fixture. A response is its body and its headers, scanned separately.
 //
 //   import { scan, formsOf } from "./scan.mjs";
 //   scan({ secrets, responses, logs, recordings, stored }) -> ["<secret> in <source>: <where>", ...]
@@ -32,8 +33,9 @@ export function formsOf(value) {
 const toBuffer = (data) => (Buffer.isBuffer(data) ? data : Buffer.from(String(data)));
 
 /**
- * secrets:    [{ name, value, allow?: { responses?: RegExp[] (on the path), recordings?: string[] (fixture names) } }]
- * responses:  [{ where, path, text }]       what each client received
+ * secrets:    [{ name, value, allow?: { responses?: { path: RegExp, client: string, in?: "body" | "headers" }[],
+ *              recordings?: string[] (fixture names) } }]   `in` defaults to the body; `client` is required
+ * responses:  [{ where, path, client, text, headers? }]   what each client received; `headers` as `name: value` lines
  * logs:       [{ where, text }]             every log line, as files or captured output
  * recordings: [{ where, fixture, text }]    what each fixture recorded
  * stored:     [{ where, bytes }]            every file of the gateway's stored data
@@ -43,8 +45,14 @@ export function scan({ secrets, responses = [], logs = [], recordings = [], stor
   for (const { name, value, allow = {} } of secrets) {
     const forms = formsOf(value).map((form) => Buffer.from(form));
     const seen = (data) => forms.some((form) => toBuffer(data).includes(form));
+    const permitted = (r, part) =>
+      (allow.responses ?? []).some((a) => {
+        if (typeof a.client !== "string") throw new Error(`the allowance for ${name} names no recipient`);
+        return a.path.test(r.path) && a.client === r.client && (a.in ?? "body") === part;
+      });
     for (const r of responses) {
-      if (seen(r.text) && !(allow.responses ?? []).some((path) => path.test(r.path))) found.push(`${name} in a response: ${r.where}`);
+      if (seen(r.text) && !permitted(r, "body")) found.push(`${name} in a response body: ${r.where}`);
+      if (r.headers && seen(r.headers) && !permitted(r, "headers")) found.push(`${name} in a response header: ${r.where}`);
     }
     for (const l of logs) if (seen(l.text)) found.push(`${name} in a log: ${l.where}`);
     for (const r of recordings) {
@@ -58,17 +66,25 @@ export function scan({ secrets, responses = [], logs = [], recordings = [], stor
 /** The scan checked against itself: it passes clean sources and fails for a canary in each source. */
 function selfTest(passedFile) {
   const canary = "canary-selftest~+/\"\\0123456789abcdef";
-  const secret = { name: "canary", value: canary, allow: { responses: [/^\/token$/], recordings: ["own"] } };
+  const secret = { name: "canary", value: canary, allow: { responses: [{ path: /^\/token$/, client: "A" }], recordings: ["own"] } };
   const clean = () => ({
     secrets: [secret],
-    responses: [{ where: "POST /mcp", path: "/mcp", text: "{}" }, { where: "POST /token", path: "/token", text: JSON.stringify({ t: canary }) }],
+    responses: [
+      { where: "POST /mcp", path: "/mcp", client: "A", text: "{}", headers: "content-type: application/json" },
+      { where: "POST /token", path: "/token", client: "A", text: JSON.stringify({ t: canary }), headers: "cache-control: no-store" },
+    ],
     logs: [{ where: "gateway.log", text: '{"event":"mcp"}' }],
     recordings: [{ where: "own.jsonl", fixture: "own", text: canary }, { where: "other.jsonl", fixture: "other", text: "{}" }],
     stored: [{ where: "gateway.sqlite", bytes: Buffer.from("rows") }],
   });
   const cases = {
     "scan-selftest-clean": [() => {}, false],
-    "scan-selftest-response": [(s) => s.responses.push({ where: "POST /mcp", path: "/mcp", text: `x ${Buffer.from(canary).toString("base64url")} y` }), true],
+    "scan-selftest-response": [(s) => s.responses.push({ where: "POST /mcp", path: "/mcp", client: "A", text: `x ${Buffer.from(canary).toString("base64url")} y` }), true],
+    "scan-selftest-header": [(s) => s.responses.push({ where: "POST /mcp", path: "/mcp", client: "A", text: "{}", headers: `x-debug: ${encodeURIComponent(canary)}` }), true],
+    // A token is allowed in the body of the response to the client it was issued to: not to another client, not in a header.
+    "scan-selftest-client": [(s) => s.responses.push({ where: "POST /token (client B)", path: "/token", client: "B", text: JSON.stringify({ t: canary }), headers: "" }), true],
+    "scan-selftest-token-header": [(s) => s.responses.push({ where: "POST /token (client A)", path: "/token", client: "A", text: "{}", headers: `set-cookie: t=${canary}` }), true],
+    "scan-selftest-cli": [(s) => s.responses.push({ where: "yugate login", path: "cli", client: "cli", text: `session ${canary}`, headers: "" }), true],
     "scan-selftest-log": [(s) => s.logs.push({ where: "gateway.log", text: `{"note":"${JSON.stringify(canary).slice(1, -1)}"}` }), true],
     "scan-selftest-recording": [(s) => s.recordings.push({ where: "other.jsonl", fixture: "other", text: encodeURIComponent(canary) }), true],
     "scan-selftest-state": [(s) => s.stored.push({ where: "gateway.sqlite", bytes: Buffer.concat([Buffer.from([0, 1]), Buffer.from(canary), Buffer.from([2])]) }), true],

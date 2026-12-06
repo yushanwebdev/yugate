@@ -432,3 +432,7 @@ lib-empty-client-param	10
 mcp-token-audience	10
 mcp-token-expired	10
 authz-approval-budget	13
+scan-selftest-header	9
+scan-selftest-client	9
+scan-selftest-token-header	9
+scan-selftest-cli	9
