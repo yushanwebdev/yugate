@@ -1865,6 +1865,74 @@ Deviations and notes:
   oauthfix's own "Sign in as" page in a browser (as in step 8); the Signal's CIMD-registered modern client (DCR is
   used here); CPU cost of the HKDF per reconnect answer.
 
+### Plan step 10 (2026-12-06): full signal, and the four follow-ups
+
+Branch `t3/full-signal-api-key-header`, from `feat/001-gateway` at e3c1a52 (commits: `1add4aa` deriveSubkey, `ebbef57`
+`--api-key-header`, `9555857` signal stage, scan and coverage, then the docs commit).
+
+**Full signal.** `scripts/check-001.sh` now runs `install static tests scan gateway egress fixtures passkeys authorize cli
+conformance signal grants connections reconnect mcp coverage`; PENDING is gone (only `--deployed` is left to step 11). New:
+`test/e2e/signal/run.mjs` (Signal step 2 as written: `oauthfix-work`, `oauthfix-home`, `keyfix`, profiles `work` and
+`personal`, the modern client registered by CIMD at `https://cimd.test/modern.json`, two legacy ones by DCR; tool lists,
+calls, other-profile refusal with no fixture request, profile change, progress, reconnect), then step 6 (200 warm
+calls) and step 5 (the scan). `scripts/check-001/scan.mjs` is the scan. Steps 1, 3 and 4 reuse `conformance`, the
+vitest cases with `grants`, `connections`, `reconnect`, `mcp` (availability under load). `fix-*` cases are `-` in
+`criteria.tsv`; `coverage.mjs` now fails unless every criterion but 12 has a passing case.
+
+Latency, from the run: `gateway-added time over 200 warm calls: p50 1 ms, p95 2 ms, max 3 ms` (limit 10).
+
+Scan proof (a canary planted in each source of the real run with `SIGNAL_PLANT`, the run exits 1 each time):
+
+```
+SIGNAL_PLANT=response  -> keyfix key in a response: planted
+SIGNAL_PLANT=log       -> keyfix key in a log: .../signal-gateway.log
+SIGNAL_PLANT=recording -> keyfix key in a fixture recording: elsewhere.jsonl
+SIGNAL_PLANT=state     -> keyfix key in stored data: .wrangler/state/check-001-signal/planted.bin
+clean run:                scanning 324 responses, 6 log files, 4 recordings, 39 stored files, 26 secrets / ok live-secret-scan
+```
+
+Exempt places: the `/token` response for the token it issued, the admin session in `/cli/token`, the CLI login code in
+`/cli/login/verify`, canaries in the recording of their own fixture. A first scan run failed on the CLI code in the
+`/cli/login/verify` answer (intended delivery) and on a PKCE verifier regex that missed `.` and `~`; both fixed.
+
+`scripts/check-001.sh` exit 0 twice in a row (outside the sandbox, `PORT=8810`, `.wrangler/state` removed before the first;
+the script removes its own `.wrangler/state/check-001*` and temp directory each run):
+
+```
+run 1:  == coverage
+        422 cases passed, touching criteria 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13 (all but 12, which --deployed checks)
+        check-001: every stage passed (criterion 12 and --deployed are Plan step 11)
+        exit 0
+run 2:  == coverage
+        422 cases passed, touching criteria 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13 (all but 12, which --deployed checks)
+        check-001: every stage passed (criterion 12 and --deployed are Plan step 11)
+        exit 0
+```
+
+**B1, conformance missing-scenario guard.** With `server-tools-list-*` removed from the results before `verify`, the stage
+failed: `AssertionError: scenarios of 2026-07-28 with no results ... + 'tools-list'`. Restored; the full runs above pass.
+
+**B2, `deriveSubkey`** (`src/crypto/subkey.ts`; `src/mcp/reconnect.ts` uses it with the same `info`, so existing states stay
+valid). Check first: `Cannot find module '../../src/crypto/subkey'`; after: `test/crypto test/mcp/reconnect.test.ts` 31 passed
+(`subkey-deterministic`, `-distinct`, `-no-kek`).
+
+**B3, `--api-key-header <name>`.** `connections.api_key_header` already exists since migration 004 (stored empty), so there is
+no migration 008. Names: token characters, 1 to 64; `Host`, `Cookie`, `Set-Cookie`, `Origin`, `Connection`, `Upgrade`, `TE`,
+`Transfer-Encoding`, `Content-*`, `Mcp-*`, `Proxy-*` refused (`invalid_api_key_header`); `Authorization` is the default and stored
+empty. The key goes bare in that header, in `discoverTools` and on calls (`storedCredentials.acquire`); redaction covers it
+(it is in `secrets`). Checks failed first (3 vitest cases: header not stored, `Host` accepted, key not in `X-Api-Key`); then
+`apikey-header-stored`, `-refused`, `-call` pass. Live: `live-cli-api-key-header` against `keyfix` with `authHeader: "x-api-key"`
+(no fixture edit); with `discoverTools` made to ignore the header it failed (`The upstream server did not list its tools`).
+
+**Final verify** (after the last code change): `npm run typecheck`, `npm run lint` exit 0; `npm test`: `Test Files  37 passed (37)`,
+`Tests  424 passed (424)`; `npm run test:fixtures`: `tests 24`, `pass 24`, `fail 0`; `python3 scripts/check-docs.py check`:
+`Doc check passed`.
+
+Not verified: criterion 12 and every real harness (step 11); the scan's exemptions are as listed, a secret disguised by an
+upstream stays out of reach (R-G8's stated limit); p95 uses `Date.now()` in workerd, which advances in whole milliseconds only
+at I/O, so the 1-2 ms figures are coarse; run 2 started with `.wrangler/state/check-001*` removed by the script, not by a
+manual `rm -rf .wrangler/state` (my `rm` aborted on an unmatched glob).
+
 ## Review
 
 Written by cross-review: findings with evidence, and the verdict.
