@@ -376,6 +376,35 @@ describe("authorization concurrency", () => {
     expect(await slots.run(async () => "fifth")).toBe("fifth");
   });
 
+  it("[authz-approval-budget] approves an open CIMD consent with every metadata slot busy, and refuses without consuming when its own are", async () => {
+    await asOwner(async (owner) => {
+      const client = "https://cimd.test/budget.json";
+      const document = { client_id: client, client_name: "Budget harness", redirect_uris: [REDIRECT], token_endpoint_auth_method: "none" };
+      vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json(document, { headers: { "Cache-Control": "no-store" } }));
+      try {
+        const { handle } = await openConsent(owner, client);
+        const hold = (slots: Slots) => Array.from({ length: 4 }, () => slots.run(() => new Promise<void>((r) => releases.push(r))));
+        const releases: (() => void)[] = [];
+        const lookups = hold(owner.instance.authorize.cimd);
+        expect(await owner.instance.authorize.cimd.run(async () => "fifth")).toBeNull();
+        // Anonymous lookups fill their budget: the owner's approval has its own.
+        const before = grants(owner).length;
+        const approvals = hold(owner.instance.authorize.approvals);
+        const refused = await approve(owner, { handle });
+        expect([refused.status, refused.headers.get("Retry-After") !== null]).toEqual([503, true]);
+        expect(grants(owner)).toHaveLength(before);
+        releases.splice(4).forEach((release) => release());
+        await Promise.all(approvals);
+        const done = await approve(owner, { handle });
+        expect([done.status, grants(owner).length]).toEqual([200, before + 1]);
+        releases.forEach((release) => release());
+        await Promise.all(lookups);
+      } finally {
+        vi.restoreAllMocks();
+      }
+    });
+  });
+
   it("[authz-dev-localhost] honours the local-run settings with a localhost issuer", () => {
     const env = {
       YUGATE_DEV_ORIGINS: '{"https://cimd.test":"http://127.0.0.1:9101"}',

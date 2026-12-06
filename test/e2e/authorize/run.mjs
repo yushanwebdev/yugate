@@ -485,13 +485,18 @@ async function run() {
       assert.equal(fifth.status, 503);
       assert.ok(fifth.headers["retry-after"]);
       assert.equal((await recorded("cimdfix")).length, 4);
+      // Criterion 13: the owner's approval, already begun, does not wait on the anonymous budget.
       const before = grantCount();
-      assert.equal((await pressApprove(page)).status, 503);
-      assert.equal(grantCount(), before);
+      const seen = callbacks.length;
+      const started = Date.now();
+      const approved = await pressApprove(page);
+      assert.equal(approved.status, 200, JSON.stringify(approved.body));
+      assert.ok(Date.now() - started < 2000, `the approval took ${Date.now() - started} ms with four lookups hung`);
+      assert.equal(grantCount(), before + 1);
+      for (let i = 0; callbacks.length === seen && i < 100; i++) await sleep(100);
+      assert.ok(callbacks[seen], "the harness got no authorization response");
       await control("cimdfix", "POST", "/barriers/slow/release");
       assert.deepEqual((await Promise.all(hanging)).map((r) => r.status), [200, 200, 200, 200]);
-      // The refused approval consumed nothing: the same page approves now.
-      await approve(page);
       await control("cimdfix", "POST", "/reset");
     });
 

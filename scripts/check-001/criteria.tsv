@@ -431,3 +431,4 @@ token-refresh-history	3,10
 lib-empty-client-param	10
 mcp-token-audience	10
 mcp-token-expired	10
+authz-approval-budget	13

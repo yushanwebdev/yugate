@@ -33,6 +33,7 @@ import {
   type PendingConsent,
 } from "./consents";
 import { cleanUpRevoked } from "../grants/revoke";
+import type { Slots } from "./concurrency";
 import { activeGrants, recordApproval } from "./grants";
 import { listProfiles } from "./profiles";
 import type { AuthorizeState } from "./state";
@@ -76,9 +77,13 @@ function ownerPost(handle: (context: Context, body: Record<string, unknown>) => 
 
 const isCimd = (clientId: string) => clientId.startsWith("https://");
 
-/** Client ID Metadata Document lookups share a budget; null when it is spent. */
-const lookingUp = <T>(state: AuthorizeState, clientId: string, fn: () => Promise<T>): Promise<T | null> =>
-  isCimd(clientId) ? state.cimd.run(fn) : fn();
+/**
+ * Client ID Metadata Document lookups share a budget; null when it is spent. The lookups of an
+ * approval already under way (owner session, passkey assertion) have a budget of their own, so
+ * anonymous traffic that fills the first cannot refuse the owner's approval (criterion 13).
+ */
+const lookingUp = <T>(slots: Slots, clientId: string, fn: () => Promise<T>): Promise<T | null> =>
+  isCimd(clientId) ? slots.run(fn) : fn();
 
 const authorize = handler(async ({ request, oauth, storage, state }) => {
   const params = new URL(request.url).searchParams;
@@ -89,7 +94,7 @@ const authorize = handler(async ({ request, oauth, storage, state }) => {
   const clientId = params.get("client_id") as string;
   let looked;
   try {
-    looked = await lookingUp(state, clientId, async () => {
+    looked = await lookingUp(state.cimd, clientId, async () => {
       const authRequest = await oauth.parseAuthRequest(request);
       return { authRequest, facts: await oauth.describeConsent(authRequest) };
     });
@@ -174,8 +179,8 @@ async function grant(
   const grantRef = randomToken();
   let issued;
   try {
-    // The budget is taken first: a refused approval consumes nothing and can be tried again.
-    issued = await lookingUp(state, consent.request.clientId, async () => {
+    // The approval budget is taken first: a refused approval consumes nothing and can be tried again.
+    issued = await lookingUp(state.approvals, consent.request.clientId, async () => {
       // Consumes the library's transaction, bound by cookie to the browser that was shown the page.
       const approved = await oauth.approveConsent(request, handle);
       deleteConsent(storage.sql, handleHash);
