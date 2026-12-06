@@ -65,6 +65,8 @@ scripts/check-001.sh
   of one sign-in), `oauth-credentials.ts` (the provider behind `src/mcp/credentials.ts`: refresh,
   single flight, compare-and-set) and `handlers.ts` (ticket page, callback, client document).
   Routes with an id in the path are `prefix: true` entries in `src/routes.ts`.
+- An OAuth connection is saved in no profile (`src/admin/handlers.ts`): after sign-in `yugate connection confirm`
+  shows its tools (`/admin/connections/tools`) and joins it to profiles (`/admin/connections/confirm`).
 - `cli/` is the `yugate` command line: plain Node with no dependencies, using only the admin API
   (`src/admin/`) and the sign-in routes (`src/cli-login/`).
 - Every test title starts with `[case-id]`, and the id has a row in `scripts/check-001/criteria.tsv`.
@@ -116,6 +118,12 @@ Delete a row once the mistake is impossible.
   credential generation) travels in an `AsyncLocalStorage` (`src/mcp/upstream.ts`) into its custom
   `fetch`, where the authorization point runs synchronously before the send. Use `client.request`,
   not `callTool` (which would validate output schemas and mirror `Mcp-Param-*` headers).
+- The authorization point runs twice: early in `src/mcp/upstream.ts`, and again as the `beforeSend` the
+  egress guard calls after DNS and body preparation, with no await before the send. `McpState.transport`
+  takes it as its third argument; a test transport that ignores it skips the second check (use the real
+  guard over `fakeNet`, as `test/mcp/authorization.test.ts` does).
+- A fake upstream that speaks 2026 turns a thrown `UrlElicitationRequiredError` into -32603: set
+  `legacyOnly` to make it answer -32042 (`test/mcp/upstream.ts`).
 - SDK servers stamp `ttlMs: 0` on every `tools/list`, so the 60 s default only applies to upstreams
   that omit it (the fixture's `stripTtl`).
 - A callback and the ticket page's `start` answer from SQLite only (`upstream_flows`, `tickets`): the
