@@ -30,11 +30,37 @@ export function formsOf(value) {
   ])];
 }
 
+/** What is left of a response part once the one allowed field is taken out: where a secret must not be. */
+function without(response, part, field) {
+  if (part === "headers") {
+    const kept = [];
+    let dropping = false;
+    // A header is `name: value`; a line that starts no header continues the one before it (a second `set-cookie`).
+    for (const line of String(response.headers).split("\n")) {
+      const name = /^([A-Za-z0-9!#$%&'*+.^_`|~-]+):/.exec(line)?.[1];
+      if (name !== undefined) dropping = name.toLowerCase() === field.toLowerCase();
+      if (!dropping) kept.push(line);
+    }
+    return kept.join("\n");
+  }
+  try {
+    const parsed = JSON.parse(String(response.text));
+    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+      delete parsed[field];
+      return JSON.stringify(parsed);
+    }
+  } catch {
+    // Not JSON: the field is nowhere in it, all of it counts.
+  }
+  return response.text;
+}
+
 const toBuffer = (data) => (Buffer.isBuffer(data) ? data : Buffer.from(String(data)));
 
 /**
- * secrets:    [{ name, value, allow?: { responses?: { path: RegExp, client: string, in?: "body" | "headers" }[],
- *              recordings?: string[] (fixture names) } }]   `in` defaults to the body; `client` is required
+ * secrets:    [{ name, value, allow?: { responses?: { path: RegExp, client: string, field: string, in?: "body" | "headers" }[],
+ *              recordings?: string[] (fixture names) } }]   `in` defaults to the body; `client` and `field` are required:
+ *              `field` is the top-level member of a JSON body, or the header, that may carry the secret; it is the only place
  * responses:  [{ where, path, client, text, headers? }]   what each client received; `headers` as `name: value` lines
  * logs:       [{ where, text }]             every log line, as files or captured output
  * recordings: [{ where, fixture, text }]    what each fixture recorded
@@ -45,10 +71,12 @@ export function scan({ secrets, responses = [], logs = [], recordings = [], stor
   for (const { name, value, allow = {} } of secrets) {
     const forms = formsOf(value).map((form) => Buffer.from(form));
     const seen = (data) => forms.some((form) => toBuffer(data).includes(form));
+    // Allowed only where the allowance says: this path, to this recipient, in this field and nowhere else of the response.
     const permitted = (r, part) =>
       (allow.responses ?? []).some((a) => {
         if (typeof a.client !== "string") throw new Error(`the allowance for ${name} names no recipient`);
-        return a.path.test(r.path) && a.client === r.client && (a.in ?? "body") === part;
+        if (typeof a.field !== "string" || a.field === "") throw new Error(`the allowance for ${name} names no field`);
+        return a.path.test(r.path) && a.client === r.client && (a.in ?? "body") === part && !seen(without(r, part, a.field));
       });
     for (const r of responses) {
       if (seen(r.text) && !permitted(r, "body")) found.push(`${name} in a response body: ${r.where}`);
@@ -66,10 +94,14 @@ export function scan({ secrets, responses = [], logs = [], recordings = [], stor
 /** The scan checked against itself: it passes clean sources and fails for a canary in each source. */
 function selfTest(passedFile) {
   const canary = "canary-selftest~+/\"\\0123456789abcdef";
-  const secret = { name: "canary", value: canary, allow: { responses: [{ path: /^\/token$/, client: "A" }], recordings: ["own"] } };
+  const secret = { name: "canary", value: canary, allow: { responses: [{ path: /^\/token$/, client: "A", field: "t" }], recordings: ["own"] } };
+  // A browser session is set on the browser by the login response, in its `set-cookie` header.
+  const session = "session-selftest-0123456789abcdef";
+  const sessionSecret = { name: "session", value: session, allow: { responses: [{ path: /^\/login$/, client: "browser", in: "headers", field: "set-cookie" }] } };
   const clean = () => ({
-    secrets: [secret],
+    secrets: [secret, sessionSecret],
     responses: [
+      { where: "POST /login", path: "/login", client: "browser", text: "{}", headers: `content-type: application/json\nset-cookie: s=${session}; Path=/\nset-cookie: other=1` },
       { where: "POST /mcp", path: "/mcp", client: "A", text: "{}", headers: "content-type: application/json" },
       { where: "POST /token", path: "/token", client: "A", text: JSON.stringify({ t: canary }), headers: "cache-control: no-store" },
     ],
@@ -84,6 +116,9 @@ function selfTest(passedFile) {
     // A token is allowed in the body of the response to the client it was issued to: not to another client, not in a header.
     "scan-selftest-client": [(s) => s.responses.push({ where: "POST /token (client B)", path: "/token", client: "B", text: JSON.stringify({ t: canary }), headers: "" }), true],
     "scan-selftest-token-header": [(s) => s.responses.push({ where: "POST /token (client A)", path: "/token", client: "A", text: "{}", headers: `set-cookie: t=${canary}` }), true],
+    // The right recipient and path, the wrong field: a token in a field that is not the one that carries it, a session in another header.
+    "scan-selftest-field": [(s) => s.responses.push({ where: "POST /token (client A)", path: "/token", client: "A", text: JSON.stringify({ t: "x", note: canary }), headers: "" }), true],
+    "scan-selftest-session-header": [(s) => s.responses.push({ where: "POST /login", path: "/login", client: "browser", text: "{}", headers: `x-debug: ${session}` }), true],
     "scan-selftest-cli": [(s) => s.responses.push({ where: "yugate login", path: "cli", client: "cli", text: `session ${canary}`, headers: "" }), true],
     "scan-selftest-log": [(s) => s.logs.push({ where: "gateway.log", text: `{"note":"${JSON.stringify(canary).slice(1, -1)}"}` }), true],
     "scan-selftest-recording": [(s) => s.recordings.push({ where: "other.jsonl", fixture: "other", text: encodeURIComponent(canary) }), true],

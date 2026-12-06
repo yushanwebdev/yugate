@@ -380,7 +380,7 @@ describe("authorization concurrency", () => {
     expect(await slots.run(async () => "fifth")).toBe("fifth");
   });
 
-  it("[authz-approval-budget] approves an open CIMD consent with every metadata slot busy, and refuses without consuming when its own are", async () => {
+  it("[authz-approval-budget] approves an open CIMD consent with every metadata slot busy, and refuses with a 503 when its own are busy (the retry asks for a fresh challenge)", async () => {
     await asOwner(async (owner) => {
       const client = "https://cimd.test/budget.json";
       const document = { client_id: client, client_name: "Budget harness", redirect_uris: [REDIRECT], token_endpoint_auth_method: "none" };
@@ -403,6 +403,25 @@ describe("authorization concurrency", () => {
         expect([done.status, grants(owner).length]).toEqual([200, before + 1]);
         releases.forEach((release) => release());
         await Promise.all(lookups);
+      } finally {
+        vi.restoreAllMocks();
+      }
+    });
+  });
+
+  it("[authz-cimd-classifier] gives a client id the library reads as a metadata URL a slot, whatever the case of its scheme", async () => {
+    await asOwner(async (owner) => {
+      const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("slow", { status: 404 }));
+      try {
+        const releases: (() => void)[] = [];
+        const held = Array.from({ length: 4 }, () => authorizeState(owner).cimd.run(() => new Promise<void>((r) => releases.push(r))));
+        for (const client of ["HTTPS://cimd.test/budget.json", "Https://cimd.test/budget.json"]) {
+          const response = await owner.get(await authorizePath(client));
+          expect([client, response.status, response.headers.get("Retry-After") !== null]).toEqual([client, 503, true]);
+        }
+        expect(spy).not.toHaveBeenCalled();
+        releases.forEach((release) => release());
+        await Promise.all(held);
       } finally {
         vi.restoreAllMocks();
       }

@@ -2005,6 +2005,34 @@ check-001: every stage passed (criterion 12 and --deployed are Plan step 11)
 exit 0
 ```
 
+### Review round 2 fixes A (2026-12-06)
+
+Branch `t3/fix-token-cimd-scan`, commits `429d401` (A'1 to A'3), `5a5fad5` (A'4), `4fbff2b` (A'5), `6f39846` (docs). Each test failed first.
+
+| Finding | Test | Failed first with | Fix |
+|---|---|---|---|
+| A'1 private_key_jwt CIMD client refused | `[token-pkjwt-cimd]` | `400 invalid_request "client_id is required with a client assertion"` | the assertion's claimed `iss` (read as the library reads it) names the client for the grant comparison |
+| A'1 assertion `iss` not the grant's client | `[token-pkjwt-issuer-mismatch]` | `invalid_request`, not `invalid_grant` | refused before forwarding, zero outbound requests |
+| A'1 identical repeated `resource` | `[token-resource-repeat]` | `400` for two identical values | identical repeats pass to the library; values that differ are refused |
+| A'2 leading `?` differential | `[token-leading-question-mark]` | `401` from the library, which had fetched the attacker's CIMD URL | body parsed with `request.formData()`; the `?client_id` key is no client, the assertion's `iss` is compared |
+| A'2 forwarded bytes | `[token-parse-differential]` | forwarded body was the raw bytes | only `new URLSearchParams(parsed pairs).toString()` is forwarded (9 awkward bodies) |
+| A'2 bogus code for a live CIMD grant | `[token-bogus-code]` | `401 invalid_client` after a metadata fetch | a code whose hash is not `authCodeId` is refused before forwarding |
+| A'3 whole retired history read | `[token-refresh-point-lookup]` | 306 rows read with 300 retired, against 7 | `SELECT 1 ... WHERE grant_id = ? AND token_hash = ? LIMIT 1`; reuse still revokes |
+| A'4 uppercase scheme | `[authz-cimd-classifier]` | `HTTPS://` and `Https://` ids got no slot (no 503) | `isCimd` is the library's test (`https:` in any case, a raw path) |
+| A'5 field-limited allowances | `scan-selftest-field`, `scan-selftest-session-header` | `NOT FOUND` | an allowance names a recipient and a field (JSON member or header) |
+
+A'5 in the e2e: the browser's responses keep headers when the body read rejects (checked: for a 302 `text()` rejects and `allHeaders()` resolves); the CLI's own HTTP exchanges are captured by `test/e2e/signal/capture-fetch.mjs` loaded with `--import` (`cli/` unchanged); `SIGNAL_PLANT` now goes in through the capturing path (a stand-in server through `gw()` and the real CLI). All seven plants fail the run; with the hook disabled, `SIGNAL_PLANT=cli` passes (the hook is what finds it).
+`/token` Rules row added to AGENTS.md; the Gotcha for it was rewritten.
+
+```
+npm run typecheck   ok
+npm run lint        ok
+npm test            Test Files 43 passed (43), Tests 462 passed (462)
+npm run test:fixtures   ℹ fail 0
+python3 scripts/check-docs.py check   Doc check passed
+scripts/check-001.sh   464 cases passed, touching criteria 1-11, 13; every stage passed (exit 0)
+```
+
 ## Review
 
 Written by cross-review: findings with evidence, and the verdict.

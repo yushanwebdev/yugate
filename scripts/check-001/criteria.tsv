@@ -453,3 +453,13 @@ connect-oauth-pending	6,8
 connect-oauth-confirm-needs-signin	6
 connect-oauth-confirm-profiles	6,7
 live-oauth-pending-confirm	6
+token-pkjwt-cimd	10
+token-pkjwt-issuer-mismatch	10
+token-parse-differential	3,10
+token-leading-question-mark	10
+token-bogus-code	10
+token-resource-repeat	10
+token-refresh-point-lookup	3,10,13
+authz-cimd-classifier	13
+scan-selftest-field	9
+scan-selftest-session-header	9

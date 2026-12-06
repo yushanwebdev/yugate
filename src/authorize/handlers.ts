@@ -75,7 +75,22 @@ function ownerPost(handle: (context: Context, body: Record<string, unknown>) => 
   });
 }
 
-const isCimd = (clientId: string) => clientId.startsWith("https://");
+/**
+ * The library's own test for a Client ID Metadata Document URL (`isClientIdMetadataDocumentUrl`, ADR-0009):
+ * an `https:` scheme in any case and a raw path. A narrower test here would let a lookup the library makes
+ * skip the budget.
+ */
+function isCimd(clientId: string): boolean {
+  try {
+    if (new URL(clientId).protocol !== "https:") return false;
+  } catch {
+    return false;
+  }
+  const authority = clientId.indexOf("://") + 3;
+  if (authority < 3) return false;
+  const pathStart = clientId.slice(authority).search(/[/?#]/);
+  return pathStart !== -1 && clientId[authority + pathStart] === "/";
+}
 
 /**
  * Client ID Metadata Document lookups share a budget; null when it is spent. The lookups of an
