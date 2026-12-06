@@ -1807,6 +1807,63 @@ Deviations from the Plan text, and what was not verified:
   replays the upstream's redirect from Node, because Playwright does not intercept redirects. The refresh,
   token exchange and every callback check do run against the real fixture.
 
+### Plan step 9 (2026-12-06): reconnect elicitation
+
+Branch `t3/reconnect-elicitation`, from `feat/001-gateway` at 87ec46e. Checks first in a082362 (22 cases in
+`test/mcp/reconnect.test.ts` against a stub of `src/mcp/reconnect.ts`): `Tests  16 failed | 6 passed (22)`. The
+16 failed because no link was issued (`expected 'complete' to be 'input_required'`, `expected undefined to be
+-32042`, `Invalid URL string`); the 6 that passed are the plain-error cases that already held. Build: 3f4e937.
+After it: `Tests  22 passed (22)`.
+
+Mutations (protection removed, named cases fail, restored): the grant and profile test in
+`findTicket`/`claimTicket` removed → `reconnect-ticket-grant-revoked`, `reconnect-ticket-left-profile` fail;
+`checkState` made a no-op → `reconnect-state-modified`, `-other-grant`, `-other-call` fail, and the live
+`live-reconnect-state-modified` fails (`resultType complete` for a modified state).
+
+| Check of the step | Case |
+|---|---|
+| era matrix: 2026 with / without URL in `_meta`; 2025-11-25 with / without at `initialize`; 2025-06-18 | `reconnect-modern-url`, `-modern-plain`, `-2025-11-25-url`, `-2025-11-25-plain`, `-2025-06-18` (declared URL, still plain), `-no-handshake`, `-per-grant-caps`; live `live-reconnect-modern`, `-2025-11-25`, `-2025-06-18`, `-plain` |
+| `personal` client calling an `oauthfix-work` tool: "unknown tool", no link | `reconnect-foreign-profile`, `live-reconnect-foreign-profile` |
+| used ticket / ticket for another connection / modified `requestState` refused | `reconnect-ticket-single-use`, `-other-connection`, `-generation`, `-grant-revoked`, `-left-profile`, `reconnect-state-modified`, `-other-grant`, `-other-call`, `-sealed`; live `live-reconnect-ticket-misuse`, `-state-modified` |
+| retry after reconnect returns the account | `reconnect-link-signs-in`, `-link-signs-in-2025`; live cases above |
+
+Results (macOS, Node 24.22.1; browser and `check-001.sh` outside the sandbox, `PORT=8796`): `npm run typecheck`,
+`npm run lint` exit 0; `npm test`: `Test Files  35 passed (35)`, `Tests  418 passed (418)`;
+`npm run test:fixtures`: `tests 24`, `pass 24`, `fail 0`; `python3 scripts/check-docs.py check`: `Doc check passed`.
+`scripts/check-001.sh` exit 0:
+
+```
+== reconnect
+  ok live-reconnect-modern
+  ok live-reconnect-2025-11-25
+  ok live-reconnect-2025-06-18
+  ok live-reconnect-plain
+  ok live-reconnect-foreign-profile
+  ok live-reconnect-ticket-misuse
+  ok live-reconnect-state-modified
+  ok live-reconnect-no-secret-stored
+== coverage
+400 cases passed, touching criteria 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13
+```
+
+A first full run failed in this stage (`live-reconnect-ticket-misuse`: my `goto` raced the page's own navigation
+to the upstream); fixed by waiting for that navigation (0f1db6d).
+
+Deviations and notes:
+
+- No `src/pages/reconnect`: the step 8 ticket page already serves `reconnect` tickets unchanged.
+- `findTicket` and `claimTicket` (step 8 code) now also require, for reconnect tickets, a live grant whose profile
+  still holds the connection. New: an in-memory limit of 10 links a minute per grant (`McpState.reconnects`), beyond
+  which the plain error is returned (`reconnect-link-rate`). `RequestScope` gained `issuer` and `era`.
+- `requestState` key: HKDF of the current KEK (`YUGATE_KEK_K1`), read in `src/mcp/reconnect.ts` rather than via
+  `src/crypto/envelope.ts`; AES-GCM, AAD the grant, payload grant, connection, SHA-256 of tool name and arguments
+  (key order ignored) and expiry. A missing KEK gives the plain error. A restart does not invalidate states.
+- The Signal's connection label `oauthfix-personal` is 17 characters, one over criterion 6's limit of 16; the
+  stage uses `oauthfix-home`.
+- Not verified: a real harness's handling of `input_required` / -32042 (the stage writes each era's wire by hand);
+  oauthfix's own "Sign in as" page in a browser (as in step 8); the Signal's CIMD-registered modern client (DCR is
+  used here); CPU cost of the HKDF per reconnect answer.
+
 ## Review
 
 Written by cross-review: findings with evidence, and the verdict.
