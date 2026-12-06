@@ -407,6 +407,9 @@ Written by pilot: each question put to the user, the answer, and the date.
 - 2026-12-06 · Gate (review) · Round 3 findings → **fix R3-1, R3-2, R3-4 and R3-5 with failing-first tests, verified by the full check, no fourth review round**. R3-3 (a reused code revokes its grant before an assertion-only retry is authenticated) → **kept as is** (pilot: RFC 6749 §4.1.2 says to revoke on code reuse; the same holds on the `client_id` path).
 - 2026-12-06 · Gate (review) · ADR wording → **approved**: ADR-0005's DoH lookup uses `redirect: 'manual'` with any answer but 200 refused; ADR-0006 keeps retired refresh hashes until the grant ends.
 - 2026-12-06 · Gate (release) · Deploy timing → **PR first, deploy after**: the PR opens with criterion 12 pending; step 11 (account, subdomain, secrets, first passkey, live check) runs on the reviewed code with the owner.
+- 2026-12-06 · Gate 6 · PR #1 → **merged by the owner's instruction ("merge it and deploy")**, both CI checks green.
+- 2026-12-06 · Gate (deploy) · Hostname → **custom domain `gate.yushanweb.dev`** (the account's only zone), not workers.dev: the issuer and passkey RP ID must not change later.
+- 2026-12-06 · Pilot · Step 11 tooling built on `feat/001-deploy` (probe, `--deployed`, `npm run deploy`, `docs/deploy.md`) → **kept**; the issuer and Custom Domain are passed by `npm run deploy`, not `wrangler.jsonc`, so local runs keep a loopback issuer and a bare `wrangler deploy` fails closed. Secrets are put by the owner in their own shell, so the key-encryption key never passes through an agent.
 
 ## Plan
 
@@ -2127,6 +2130,35 @@ exit 0
 Criteria 1 to 11 and 13 are ticked on this evidence. Criterion 12 waits for Plan step 11 (deploy with the owner).
 
 PR: https://github.com/yushanwebdev/yugate/pull/1 (new public repo `yushanwebdev/yugate`; the earlier repo of that name had been renamed `yugate-old`, whose redirect the new repo replaces).
+
+### Plan step 11 (2026-12-06): deploy tooling and the egress probe
+
+Tooling on `feat/001-deploy` (`docs/deploy.md`). `scripts/check-001.sh` on that branch, outside the sandbox:
+
+```
+== deployed
+  ok live-deployed-rehearsal-pass
+  ok live-deployed-rehearsal-own-grant
+  ok live-deployed-rehearsal-refuses
+  ok live-deployed-rehearsal-bad-input
+== coverage
+509 cases passed, touching criteria 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13 (all but 12, which --deployed checks)
+check-001: every stage passed (criterion 12 is the --deployed check, docs/deploy.md)
+exit 0
+```
+
+The egress probe, deployed to `yugate-egress-probe.yushanwebdev.workers.dev` with yugate's date and flags, run once from
+colo CMB at 2026-12-06T13:36:38Z, then deleted (its URL answers 404 afterwards):
+
+- DoH `fetch` in yugate's own form **works**: A and AAAA for example.com, cloudflare.com, github.com and
+  api.githubcopilot.com, all 200 with DNS Status 0, 2 to 38 ms (github.com and api.githubcopilot.com have no AAAA).
+  So the step 2 resolver stands; no new decision is needed.
+- `node:dns` works too (it is the same DoH `fetch` in workerd).
+- Unguarded `fetch`: IP literals 127.0.0.1, 10.0.0.1, 192.168.0.1, 169.254.169.254 and [::1] got **HTTP 403** in 0 to 1 ms;
+  public names that resolve to those addresses (`*.nip.io`, `*.sslip.io`, `--1.sslip.io`) got **HTTP 530** in 4 to 761 ms.
+  Both are Cloudflare's own refusals, not answers from a private host: from the deployed network an unguarded fetch reached
+  no private address. The probe's summary lists any HTTP status as "reached", so its line overstates it; the statuses are the
+  evidence. This is platform behaviour on top of option A of O2, not a replacement for yugate's guard.
 
 ## Review
 
