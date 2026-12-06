@@ -4,7 +4,10 @@
  */
 import { sealCredential } from "../connections/credentials";
 import { redact } from "../connections/redact";
+import { oauthConnection } from "../connections/oauth";
+import { choose, prepare, type Refusal } from "../connections/setup";
 import { listConnections, saveConnection, type AuthKind } from "../connections/store";
+import { issueTicket } from "../connections/tickets";
 import { discoverTools } from "../connections/upstream";
 import { CURRENT_KEK_ID, hasKek } from "../crypto/envelope";
 import { EgressError } from "../egress/error";
@@ -62,8 +65,15 @@ function connectionRequest({ env, issuer, storage: { sql }, input }: Context) {
   if (connectionId(sql, label) !== null) return refuse(409, "label_exists");
   const url = upstreamUrl(input.url, issuer);
   if (url === null) return refuse(400, "invalid_url");
-  // OAuth upstream sign-in is plan step 8.
-  if (auth !== "api_key" && auth !== "none") return refuse(400, "unsupported_auth");
+  if (auth !== "api_key" && auth !== "none" && auth !== "oauth") return refuse(400, "unsupported_auth");
+  let oauth: { clientId: string | null; clientSecret: string | null } | null = null;
+  if (auth === "oauth") {
+    const { oauthClientId, clientSecret } = input;
+    if (oauthClientId !== undefined && (typeof oauthClientId !== "string" || !API_KEY.test(oauthClientId))) return refuse(400, "invalid_client_id");
+    if (clientSecret !== undefined && (typeof clientSecret !== "string" || !API_KEY.test(clientSecret))) return refuse(400, "invalid_client_secret");
+    if (clientSecret !== undefined && oauthClientId === undefined) return refuse(400, "invalid_client_id");
+    oauth = { clientId: (oauthClientId as string | undefined) ?? null, clientSecret: (clientSecret as string | undefined) ?? null };
+  }
   let key: string | null = null;
   if (auth === "api_key") {
     if (typeof apiKey !== "string" || !API_KEY.test(apiKey)) return refuse(400, "invalid_api_key");
@@ -79,26 +89,47 @@ function connectionRequest({ env, issuer, storage: { sql }, input }: Context) {
     if (id === null) return refuse(404, "unknown_profile");
     profileIds.push(id);
   }
-  return { label, url, auth: auth as AuthKind, key, profileNames: names as string[], profileIds };
+  return { label, url, auth: auth as AuthKind, key, oauth, profileNames: names as string[], profileIds };
 }
 
+const refusal = ({ status, error, extra }: Refusal) => refuse(status, error, extra);
+const isRefusal = (value: object): value is Refusal => "error" in value;
+
 const connections = admin(async (context) => {
-  const { env, storage, method } = context;
+  const { env, storage, method, mcp, issuer } = context;
   if (method === "GET") return reply({ connections: listConnections(storage.sql, env) });
   const wanted = connectionRequest(context);
   if (wanted instanceof Response) return wanted;
-  const { label, url, auth, key, profileNames, profileIds } = wanted;
+  const { label, url, auth, key, oauth, profileNames, profileIds } = wanted;
   const id = crypto.randomUUID().replaceAll("-", "");
+  let record;
+  if (oauth) {
+    const chosen = await choose(mcp, url, issuer, oauth);
+    if (isRefusal(chosen)) return refusal(chosen);
+    record = await prepare(mcp, env, chosen, oauth, issuer, id, label);
+    if (isRefusal(record)) return refusal(record);
+  }
   const apiKey = key === null ? null : await sealCredential(env, id, "api_key", key);
-  if (!saveConnection(storage, { id, label, url, auth, apiKey, profileIds })) return refuse(409, "label_exists");
-  return reply({ label, profiles: profileNames }, 201);
+  if (!saveConnection(storage, { id, label, url, auth, apiKey, oauth: record, profileIds })) return refuse(409, "label_exists");
+  return reply({ label, profiles: profileNames, ...(record && { status: "needs_signin" }) }, 201);
 });
 
 /** What the owner confirms: the upstream's tools, and who else is in the profiles it would join. */
 const preview = admin(async (context) => {
   const wanted = connectionRequest(context);
   if (wanted instanceof Response) return wanted;
-  const { url, key, profileNames } = wanted;
+  const { url, key, oauth, profileNames } = wanted;
+  const profiles = profileNames.map((name) => findProfile(context.storage.sql, name));
+  if (oauth) {
+    // An OAuth upstream shows no tools before sign-in; the owner confirms who yugate would be.
+    const chosen = await choose(context.mcp, url, context.issuer, oauth);
+    if (isRefusal(chosen)) return refusal(chosen);
+    return reply({
+      tools: [],
+      oauth: { issuer: chosen.found.issuer, registration: chosen.registration, issAdvertised: chosen.found.issAdvertised },
+      profiles,
+    });
+  }
   let tools;
   try {
     tools = await discoverTools(url, key);
@@ -107,10 +138,17 @@ const preview = admin(async (context) => {
     logError(error, { route: "/admin/connections/preview" });
     return refuse(502, "upstream_failed", error instanceof EgressError ? { reason: error.code } : {});
   }
-  return reply({
-    tools: redact(tools, key === null ? [] : [key]),
-    profiles: profileNames.map((name) => findProfile(context.storage.sql, name)),
-  });
+  return reply({ tools: redact(tools, key === null ? [] : [key]), profiles });
+});
+
+/** A single-use link for the passkey page that starts the sign-in of one OAuth connection. */
+const signin = admin(async ({ storage: { sql }, issuer, input }) => {
+  if (typeof input.label !== "string" || !isName(input.label)) return refuse(400, "invalid");
+  const id = connectionId(sql, input.label);
+  if (id === null) return refuse(404, "unknown_connection");
+  const connection = oauthConnection(sql, id);
+  if (!connection) return refuse(400, "not_oauth");
+  return reply(await issueTicket(sql, issuer, { purpose: "signin", connectionId: id, grantId: null, generation: connection.generation }));
 });
 
 export const adminHandlers = {
@@ -119,5 +157,6 @@ export const adminHandlers = {
   "/admin/profiles/remove": membership("remove"),
   "/admin/connections": connections,
   "/admin/connections/preview": preview,
+  "/admin/connections/signin": signin,
   ...grantHandlers,
 };

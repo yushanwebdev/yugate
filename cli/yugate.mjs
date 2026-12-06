@@ -5,7 +5,7 @@ import process from "node:process";
 import { parseArgs } from "node:util";
 import { admin } from "./lib/api.mjs";
 import { CliError } from "./lib/error.mjs";
-import { login } from "./lib/login.mjs";
+import { login, openBrowser } from "./lib/login.mjs";
 import { input } from "./lib/prompt.mjs";
 import { printable } from "./lib/text.mjs";
 
@@ -15,7 +15,9 @@ const USAGE = `usage:
   yugate profile list
   yugate profile add <profile> <connection>
   yugate profile remove <profile> <connection>
-  yugate connection add <label> <url> [--profile <name>]... (--api-key-stdin | --no-auth) [--yes]
+  yugate connection add <label> <url> [--profile <name>]... (--api-key-stdin | --no-auth | --oauth) [--yes]
+      with --oauth: [--oauth-client-id <id> [--client-secret-stdin]] for a client registered by hand
+  yugate connection signin <label> [--no-browser]
   yugate connection list
   yugate grant list [--json]
   yugate grant revoke <grant-id>
@@ -74,23 +76,50 @@ async function grantRevoke(id) {
   say(status === "already_revoked" ? `Grant ${printable(id)} was already revoked.` : `Revoked grant ${printable(id)}.`);
 }
 
+/** The sign-in link for an OAuth connection: shown, and opened unless `--no-browser`. */
+async function connectionSignin(label, options) {
+  const { url } = await admin("/admin/connections/signin", { label });
+  say(`Sign in to ${printable(label)} with your passkey, then at the upstream server. The link works once, for 5 minutes:`);
+  say(url);
+  if (!options["no-browser"]) openBrowser(url);
+}
+
 /** Shows what saving would do, and saves only on a yes. */
 async function connectionAdd(label, url, options) {
-  if (options["api-key-stdin"] && options["no-auth"]) throw new CliError("Use --api-key-stdin or --no-auth, not both.");
-  if (!options["api-key-stdin"] && !options["no-auth"]) {
-    throw new CliError("Pass --api-key-stdin or --no-auth. Signing in to an OAuth server is not built yet.");
+  const ways = ["api-key-stdin", "no-auth", "oauth"].filter((way) => options[way]);
+  if (ways.length > 1) throw new CliError("Use only one of --api-key-stdin, --no-auth and --oauth.");
+  if (!ways.length) throw new CliError("Pass --api-key-stdin, --no-auth or --oauth.");
+  if ((options["oauth-client-id"] || options["client-secret-stdin"]) && !options.oauth) {
+    throw new CliError("--oauth-client-id and --client-secret-stdin go with --oauth.");
+  }
+  if (options["client-secret-stdin"] && !options["oauth-client-id"]) {
+    throw new CliError("--client-secret-stdin needs --oauth-client-id.");
   }
   const from = input();
   try {
-    const request = { label, url, profiles: options.profile ?? [], auth: options["no-auth"] ? "none" : "api_key" };
+    const request = { label, url, profiles: options.profile ?? [], auth: options.oauth ? "oauth" : options["no-auth"] ? "none" : "api_key" };
     if (request.auth === "api_key") {
       request.apiKey = await from.secret("API key: ");
       if (!request.apiKey) throw new CliError("No API key was given on standard input.");
     }
-    const { tools, profiles } = await admin("/admin/connections/preview", request);
+    if (request.auth === "oauth" && options["oauth-client-id"]) {
+      request.oauthClientId = options["oauth-client-id"];
+      if (options["client-secret-stdin"]) {
+        request.clientSecret = await from.secret("Client secret: ");
+        if (!request.clientSecret) throw new CliError("No client secret was given on standard input.");
+      }
+    }
+    const { tools, oauth, profiles } = await admin("/admin/connections/preview", request);
     say(`${printable(label)} → ${printable(url)}`);
-    say(`\nTools (${tools.length}):`);
-    for (const tool of tools) say(`  ${printable(tool.name, 80)}  ${printable(tool.description, 100)}`.trimEnd());
+    if (oauth) {
+      const how = { pre: "the client you gave", cimd: "a Client ID Metadata Document yugate serves", dcr: "Dynamic Client Registration" }[oauth.registration];
+      say(`\nSign-in server: ${printable(oauth.issuer)}`);
+      say(`yugate would identify itself with ${how ?? printable(oauth.registration)}.`);
+      say("Its tools are listed after you sign in.");
+    } else {
+      say(`\nTools (${tools.length}):`);
+      for (const tool of tools) say(`  ${printable(tool.name, 80)}  ${printable(tool.description, 100)}`.trimEnd());
+    }
     say("\nIt joins these profiles, next to their connections:");
     for (const profile of profiles) say(`  ${printable(profile.name)}: ${names(profile.connections)}`);
     say();
@@ -99,6 +128,7 @@ async function connectionAdd(label, url, options) {
     }
     const saved = await admin("/admin/connections", request);
     say(`Added ${printable(saved.label)} to ${names(saved.profiles)}.`);
+    if (oauth) say(`It needs signing in. Run: yugate connection signin ${printable(saved.label)}`);
   } finally {
     from.close();
   }
@@ -129,6 +159,7 @@ const commands = {
     },
   },
   "connection add": { args: 2, run: ([label, url], options) => connectionAdd(label, url, options) },
+  "connection signin": { args: 1, run: ([label], options) => connectionSignin(label, options) },
   "connection list": { args: 0, run: connectionList },
   "grant list": { args: 0, run: (_args, options) => grantList(options) },
   "grant revoke": { args: 1, run: ([id]) => grantRevoke(id) },
@@ -144,6 +175,9 @@ async function main(argv) {
       profile: { type: "string", multiple: true },
       "api-key-stdin": { type: "boolean" },
       "no-auth": { type: "boolean" },
+      oauth: { type: "boolean" },
+      "oauth-client-id": { type: "string" },
+      "client-secret-stdin": { type: "boolean" },
       yes: { type: "boolean" },
       json: { type: "boolean" },
       help: { type: "boolean" },

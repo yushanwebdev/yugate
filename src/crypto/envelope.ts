@@ -4,6 +4,8 @@
  * rotation never touches a ciphertext. The AAD holds only identifiers that never change.
  */
 export type CredentialKind = "access_token" | "refresh_token" | "client_secret" | "api_key";
+/** What may be sealed: a credential row, or the PKCE verifier of a sign-in in progress (never a row). */
+export type SealKind = CredentialKind | "pkce_verifier";
 
 /** The KEK new records are sealed under. */
 export const CURRENT_KEK_ID = "k1";
@@ -28,7 +30,7 @@ export class KekMissing extends Error {
 export type KekSource = object;
 
 const utf8 = (text: string) => new TextEncoder().encode(text);
-const credentialAad = (connectionId: string, kind: CredentialKind) => utf8(`yugate/cred/v1:${connectionId}:${kind}`);
+const credentialAad = (connectionId: string, kind: SealKind) => utf8(`yugate/cred/v1:${connectionId}:${kind}`);
 const dekAad = (connectionId: string, kekId: string) => utf8(`yugate/dek/v1:${connectionId}:${kekId}`);
 
 const importAes = (raw: BufferSource) =>
@@ -75,7 +77,7 @@ export async function seal(
   keks: KekSource,
   kekId: string,
   connectionId: string,
-  kind: CredentialKind,
+  kind: SealKind,
   plaintext: string,
 ): Promise<Sealed> {
   const dek = crypto.getRandomValues(new Uint8Array(32));
@@ -84,7 +86,7 @@ export async function seal(
   return { ...wrapped, iv, ciphertext };
 }
 
-export async function open(keks: KekSource, connectionId: string, kind: CredentialKind, sealed: Sealed): Promise<string> {
+export async function open(keks: KekSource, connectionId: string, kind: SealKind, sealed: Sealed): Promise<string> {
   const dek = await importAes(await unwrap(keks, connectionId, sealed));
   return new TextDecoder().decode(await decrypt(dek, sealed.iv, sealed.ciphertext, credentialAad(connectionId, kind)));
 }

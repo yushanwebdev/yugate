@@ -1746,6 +1746,66 @@ OAuth upstream connections (step 8); the authorization-point timing under real n
 barriers); the missing-scenario assertion of the conformance stage failing; sign-in measured through the
 command line plus the passkey page, not a separate browser-only timer.
 
+### Plan step 8 (2026-12-06): OAuth upstream connections
+
+Branch `t3/oauth-upstream-connections`, from `feat/001-gateway` at a250fd4. Checks first in 6482bf4
+(51 cases in `test/connections/`, one migration `007-upstream.ts`); the build is 3f5d4e2 and what follows it.
+
+Checks failed first, for the expected reason: `ctx.add` answered `400 unsupported_auth` for
+`auth: "oauth"`, and `src/connections/oauth-upstream` imports (`chooseRegistration`, the flow modules) did
+not exist. After the build, `vitest run test/connections`: `Tests 51 passed (51)`; `npm test`:
+`Test Files 34 passed (34)`, `Tests 396 passed (396)`. `typecheck`, `lint`, `npm run test:fixtures` and
+`python3 scripts/check-docs.py check` pass.
+
+The brief's checks, and where they are:
+
+| Check of the step | Case |
+|---|---|
+| two accounts on one upstream | `oauth-two-accounts`, `live-oauth-two-accounts` (one connection with `--oauth-client-id` and a secret from stdin, one by DCR) |
+| callback replayed / other browser / other connection's path / wrong `iss` / no `iss` while advertised | `oauth-callback-replay`, `-other-browser`, `-other-connection`, `-wrong-iss`, `-no-iss` and the `live-oauth-callback-*` cases |
+| a flow finished after the object restarts | `oauth-callback-restart`; `live-oauth-restart` stops and starts `wrangler dev` between the ticket page and the callback |
+| a refresh held until after a re-sign-in is discarded | `oauth-refresh-discarded`; `live-oauth-refresh-discarded` (oauthfix hold on the refresh `/token` response) |
+| two concurrent 401s, one refresh, no token presented twice | `oauth-refresh-single-flight`; `live-oauth-refresh-single-flight` reads `refreshes` (+1) and `refreshReuse` (0) from oauthfix |
+| a token endpoint answering 307 to `elsewhere.test` | `oauth-redirect-refresh`, `-exchange` (real egress guard); `live-oauth-redirect` (elsewhere recorded `[]`) |
+
+`scripts/check-001.sh` (outside the sandbox, `PORT=8794`), exit 0; the new stage and the coverage line:
+
+```
+== connections
+  ok live-oauth-two-accounts
+  ok live-oauth-callback-replay
+  ok live-oauth-callback-other-browser
+  ok live-oauth-callback-other-connection
+  ok live-oauth-callback-wrong-iss
+  ok live-oauth-callback-no-iss
+  ok live-oauth-restart
+  ok live-oauth-refresh-single-flight
+  ok live-oauth-refresh-discarded
+  ok live-oauth-redirect
+  ok live-oauth-no-secret-logged
+== coverage
+370 cases passed, touching criteria 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13
+```
+
+A first run of the whole script failed in the `cli` stage (`live-cli-connection-refused`: my new usage
+message no longer said "only one"); fixed in `cli/yugate.mjs`, then the run above.
+
+Deviations from the Plan text, and what was not verified:
+
+- The sign-in route is `POST /admin/connections/signin` with `{label}` in the body, not
+  `/admin/connections/<id>/signin`: the admin router matches exact paths and names travel in bodies.
+- New: routes with an id in the path (`prefix: true` in `src/routes.ts`, longest-prefix lookup in
+  `src/pages.ts`) for `/connections/callback/<id>` and `/oauth/client/<id>.json`; `McpState.anonymous`
+  (discovery path) and `McpState.storage`; the `upstream` log event; `SealKind` `pkce_verifier`;
+  columns `connections.iss_advertised` and `oauth_scope`; `--client-secret-stdin`.
+- Only a finished flow clears the flow cookie: a refused callback from another browser must not wipe the owner's.
+- The older case `[connection-input]` expected `auth: "oauth"` to be `unsupported_auth`; it now uses `auth: "basic"`.
+- Not verified: a CIMD registration against a real upstream (oauthfix does not advertise CIMD; the unit
+  case uses the fake, and an `http` issuer, as in every local run, never chooses it), and oauthfix's own
+  "Sign in as" page in a real browser: the e2e stops the browser's request to `oauthfix.test` and
+  replays the upstream's redirect from Node, because Playwright does not intercept redirects. The refresh,
+  token exchange and every callback check do run against the real fixture.
+
 ## Review
 
 Written by cross-review: findings with evidence, and the verdict.

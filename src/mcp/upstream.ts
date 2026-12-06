@@ -10,7 +10,7 @@ import type { KekSource } from "../crypto/envelope";
 import { EgressError } from "../egress/error";
 import { stillAllowed, type Principal } from "./authorize";
 import type { ConnectionInfo } from "./connections";
-import type { Acquired } from "./credentials";
+import { Unavailable, type Acquired } from "./credentials";
 import type { McpState } from "./state";
 
 /** What an upstream request is being made for. */
@@ -24,6 +24,8 @@ export interface Scope {
   refused: boolean;
   /** The egress refusal, kept here because the SDK wraps what its `fetch` throws. */
   egress?: EgressError;
+  /** The connection's sign-in ended while this request was being made (kept for the same reason). */
+  unavailable?: Unavailable;
   /** Milliseconds spent waiting for the upstream, for `Server-Timing`. */
   upstreamMs: { value: number };
 }
@@ -41,31 +43,53 @@ export interface UpstreamDeps {
   keks: KekSource;
 }
 
-function upstreamFetch({ state, sql }: UpstreamDeps, connection: ConnectionInfo): typeof fetch {
+function upstreamFetch({ state, sql, keks }: UpstreamDeps, connection: ConnectionInfo): typeof fetch {
   const origin = new URL(connection.url).origin;
   return (async (input: RequestInfo | URL, init?: RequestInit) => {
     const scope = scopes.getStore();
     // The SDK opens a GET stream and ends sessions with DELETE; neither is wanted (no sessions).
     if (init?.method === "GET" || init?.method === "DELETE") return new Response(null, { status: 405 });
     if (!scope) throw new Refused("no scope");
-    const headers = new Headers(init?.headers);
-    for (const name of ["Authorization", "Cookie", "Proxy-Authorization"]) headers.delete(name);
-    for (const [name, value] of Object.entries(scope.acquired.headers)) headers.set(name, value);
     const send = state.transport({ origin }, scope.kind === "call" ? "tool_call" : "tools_list");
-    // The authorization point: no await between this check and handing the request on.
-    if (scope.principal && !stillAllowed(sql, scope.principal, { id: scope.connection.id, generation: scope.acquired.generation })) {
-      scope.refused = true;
-      throw new Refused("not allowed");
-    }
-    const started = Date.now();
+    /** One request with the scope's current credential, after the authorization point. */
+    const attempt = async (): Promise<Response> => {
+      const headers = new Headers(init?.headers);
+      for (const name of ["Authorization", "Cookie", "Proxy-Authorization"]) headers.delete(name);
+      for (const [name, value] of Object.entries(scope.acquired.headers)) headers.set(name, value);
+      // The authorization point: no await between this check and handing the request on.
+      if (scope.principal && !stillAllowed(sql, scope.principal, { id: scope.connection.id, generation: scope.acquired.generation })) {
+        scope.refused = true;
+        throw new Refused("not allowed");
+      }
+      const started = Date.now();
+      try {
+        return await send(input, { ...init, headers });
+      } catch (error) {
+        if (error instanceof EgressError) scope.egress = error;
+        throw error;
+      } finally {
+        scope.upstreamMs.value += Date.now() - started;
+      }
+    };
+    const first = await attempt();
+    const provider = state.credentials;
+    if (first.status !== 401 || scope.connection.kind !== "oauth" || !provider.refresh) return first;
+    // The upstream refused the access token: one refresh (shared with any concurrent caller), one retry.
+    let next: Acquired | null;
     try {
-      return await send(input, { ...init, headers });
+      next = await provider.refresh({ sql, keks }, scope.connection, scope.acquired);
     } catch (error) {
+      if (error instanceof Unavailable) scope.unavailable = error;
       if (error instanceof EgressError) scope.egress = error;
+      void first.body?.cancel().catch(() => {});
       throw error;
-    } finally {
-      scope.upstreamMs.value += Date.now() - started;
     }
+    if (!next || next.generation !== scope.acquired.generation) return first;
+    void first.body?.cancel().catch(() => {});
+    // Both the token that failed and its successor stay among the secrets to redact.
+    scope.acquired = { ...next, secrets: [...new Set([...next.secrets, ...scope.acquired.secrets])] };
+    // Back through the authorization point: the connection may have left the profile while the refresh ran.
+    return attempt();
   }) as typeof fetch;
 }
 

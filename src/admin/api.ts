@@ -4,12 +4,15 @@
  */
 import { parseIssuer } from "../admission";
 import type { Env } from "../env";
+import type { McpState } from "../mcp/state";
 import { readAdminSession, STEP_UP_MS } from "./session";
 
 export interface Context {
   env: Env;
   issuer: URL;
   storage: DurableObjectStorage;
+  /** The in-memory state of `/mcp`: its egress paths, which tests replace. */
+  mcp: McpState;
   method: string;
   input: Record<string, unknown>;
 }
@@ -30,6 +33,6 @@ export function admin(handle: (context: Context) => Response | Promise<Response>
     if (method !== "GET" && Date.now() - session.authAt >= STEP_UP_MS) return refuse(401, "step_up_required");
     const body: unknown = method === "GET" ? null : await request.json().catch(() => null);
     const input = typeof body === "object" && body !== null ? (body as Record<string, unknown>) : {};
-    return handle({ env, issuer, storage: owner.storage, method, input });
+    return handle({ env, issuer, storage: owner.storage, mcp: owner.mcp, method, input });
   };
 }

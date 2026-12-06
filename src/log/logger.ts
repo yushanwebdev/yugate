@@ -8,7 +8,7 @@ const write = console.log.bind(console);
 /** Replaceable by tests. */
 export const sink = { write: (line: string): void => write(line) };
 
-const EVENTS = new Set(["request", "mcp", "error", "oauth_error", "console"]);
+const EVENTS = new Set(["request", "mcp", "upstream", "error", "oauth_error", "console"]);
 const METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]);
 const LEVELS = new Set(["log", "info", "warn", "error", "debug", "trace"]);
 /** JSON-RPC methods `/mcp` logs by name; the handler maps every other one to `other`. */

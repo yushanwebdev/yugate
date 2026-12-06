@@ -42,7 +42,7 @@ function listen(state) {
 }
 
 /** Without a shell, so nothing in the URL is interpreted. Failing is fine: the URL is printed. */
-function openBrowser(url) {
+export function openBrowser(url) {
   const opener = { darwin: "open", linux: "xdg-open" }[process.platform];
   if (!opener) return;
   spawn(opener, [url], { stdio: "ignore", detached: true })

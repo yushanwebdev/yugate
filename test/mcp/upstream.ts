@@ -55,6 +55,10 @@ export class FakeUpstream {
   legacyOnly = false;
   /** Take `ttlMs` out of `tools/list` answers (the SDK server stamps one; other servers give none). */
   stripTtl = false;
+  /** Which `Authorization` header this server accepts; an OAuth fake replaces it. */
+  accepts: (authorization: string | null) => boolean = (authorization) => authorization === `Bearer ${this.key}`;
+  /** The account `whoami` answers as; an OAuth fake sets it per request. */
+  account = "keyfix";
   /** Answer `tools/list` with this status instead. */
   failList: number | null = null;
   /** Hold every `tools/list` until released. */
@@ -117,7 +121,7 @@ export class FakeUpstream {
   }
 
   private async call(name: string, args: Json, ctx: Parameters<FakeUpstream["progress"]>[0]) {
-    if (name === "whoami") return structured({ account: "keyfix" });
+    if (name === "whoami") return structured({ account: this.account });
     if (name === "slow") {
       const tag = String(args.tag ?? "slow");
       for (let i = 1; i <= Number(args.steps ?? 3); i++) {
@@ -186,7 +190,7 @@ export class FakeUpstream {
       const { id } = (await request.clone().json()) as { id: unknown };
       return Response.json({ jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found" } });
     }
-    if (request.headers.get("Authorization") !== `Bearer ${this.key}`) {
+    if (!this.accepts(request.headers.get("Authorization"))) {
       return new Response(null, { status: 401, headers: { "WWW-Authenticate": "Bearer" } });
     }
     if (entry.rpc === "tools/list") {

@@ -23,6 +23,16 @@ const messages = {
   temporarily_unavailable: () => "The gateway is busy with that grant. Try again in a moment.",
   not_in_profile: () => "That connection is not in that profile.",
   kek_missing: (b) => `The gateway has no key-encryption key ${printable(b.kekId)} configured.`,
+  invalid_client_id: () => "The OAuth client ID cannot be sent as given, or a client secret came without one.",
+  invalid_client_secret: () => "That client secret cannot be sent in an HTTP header.",
+  no_registration: () =>
+    "yugate cannot register with that server: it takes no Client ID Metadata Document yugate can serve, and no Dynamic Client Registration. Register a client there and pass --oauth-client-id.",
+  discovery_failed: (b) =>
+    `The server did not describe how to sign in${b.reason ? ` (${printable(b.reason)})` : ""}. Nothing was saved.`,
+  registration_failed: (b) =>
+    `The server refused to register yugate${b.reason ? ` (${printable(b.reason)})` : ""}. Nothing was saved.`,
+  not_oauth: () => "That connection does not sign in with OAuth.",
+  invalid: () => "Give the label of a connection.",
   upstream_failed: (b) =>
     `The upstream server did not list its tools${b.reason ? ` (${printable(b.reason)})` : ""}. Nothing was saved.`,
 };
