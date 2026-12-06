@@ -2078,6 +2078,37 @@ check-001: every stage passed (criterion 12 and --deployed are Plan step 11)
 exit 0
 ```
 
+### Review round 3 fixes (2026-12-06): R3-1, R3-2, R3-4, R3-5 and the nits
+
+Each test failed before its fix and passes after (`vitest run`, the fix removed or not yet written; R3-5 with
+`node scripts/check-001/scan.mjs`). The owner decided on no further review round.
+
+| Finding | Case ids | Failed first with | Fix |
+|---|---|---|---|
+| R3-1 | `connect-oauth-confirm-catalog-fresh`, `-catalog-changed-ttl`, `-catalog-upstream-down` (each with no `ttlMs` and with `ttlMs` 3 600 000) | 6 failures: `[200, undefined]` where `[409, "preview_changed"]` was expected; the second `/tools` did not list `surprise`; `/tools` answered 200 with the upstream down | `freshCatalog` in `src/mcp/catalog.ts`: skips the in-memory entry and any fetch in flight, throws when the upstream cannot be listed (no stale rows); `/tools` and `/confirm` use it |
+| R3-2 | `connect-oauth-preview-snapshot`, `-snapshot-changed` | `connections: ["someone-else"]` shown where the token bound `[]` (membership changed during the token hash) | one `profilesSnapshot` (only the intended profiles) is shown and bound (`snapshotDigest`); nothing awaited between |
+| R3-4 | `reconnect-ticket-lifetime-absolute`, `-idle`, `-claim-before`, `reconnect-lifetime-sql-agrees` | `expected { url, expiresAt } to be null` at the 90-day and 30-day limits; the SQL case needed the shared fragment | `grantLiveSql` in `src/grants/lifetime.ts`, used by the ticket insert, `findTicket` and `claimTicket`; the SQL case compares it with `endedBy` and `stillAllowed` at every boundary |
+| R3-5 | `scan-selftest-duplicate-member`, `-duplicate-member-escaped`, `-nested-field`, `-other-cookie`, `-cookie-attribute`, `-cookie-twice`, `-redirect-cli`, `-redirect-script` | `NOT FOUND` for the duplicate member, the other cookie, the attribute and the doubled cookie; `the hook captured nothing for a refused redirect`; `Cannot find module .../hops.mjs` | `scan.mjs` matches an allowance against the exact span (a top-level member once, a header once, one named cookie once; otherwise nothing is allowed); `hops.mjs` records every hop for the CLI hook and `gw()`, then applies the caller's policy (`error` throws the undici error) |
+| nits | `connect-oauth-profiles-malformed`, `mcp-catalog-stale-no-kek` | `profiles` as a string, object, number or null was ignored; the stale-catalog test fails when `if (secrets === null) return null` is removed (mutation) | 400 `invalid`; comment in `src/authorize/handlers.ts` corrected; leftovers removed from `test/token/round2.test.ts` |
+
+Verify block (outside the sandbox; a `wrangler dev` left by `check-docs.py run` held 8787 once and was stopped):
+
+```
+npm run typecheck   ok
+npm run lint        ok
+npm test            Test Files 44 passed (44), Tests 484 passed (484)
+npm run test:fixtures   ℹ fail 0
+python3 scripts/check-docs.py check   Doc check passed
+scripts/check-001.sh   492 cases passed, touching criteria 1-11, 13; every stage passed
+```
+
+`SIGNAL_PLANT=<each> node test/e2e/signal/run.mjs` fails each time, with: `response` (keyfix key in a response body: POST /mcp),
+`header` (in a response header), `mixup` (issued token 1 in a response body: POST /token), `cli` (admin session 1 in a response
+body: yugate login), `log` (in a log), `recording` (in a fixture recording: elsewhere.jsonl), `state` (in stored data: planted.bin).
+
+Not verified: criterion 12 (`--deployed`). The CLI's `redirect: "error"` behaviour under the hook is checked by
+`scan-selftest-redirect-cli` (same `TypeError: fetch failed`, cause `unexpected redirect`); no `cli/**` file changed.
+
 ## Review
 
 Written by cross-review: findings with evidence, and the verdict.
