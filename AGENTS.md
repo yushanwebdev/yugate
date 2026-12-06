@@ -20,6 +20,9 @@ npx --no-install playwright install --with-deps chromium-headless-shell
 - OAuth upstream connections in a real browser (add, sign in with a passkey on the ticket page, the
   callback attacks, a restart mid-flow, refresh races, a redirected token endpoint; own gateway and
   fixtures): `node test/e2e/connections/run.mjs`
+- Reconnect elicitation in a real browser (three protocol eras, tokens revoked at the upstream, the link
+  followed with a passkey, link and `requestState` misuse; own gateway and fixtures):
+  `node test/e2e/reconnect/run.mjs`
 - The official conformance suite against the gateway, both revisions (own gateway, fixtures, and the
   adapter in `scripts/conformance/`): `node test/e2e/conformance/run.mjs`
 - The `yugate` command line: `node cli/yugate.mjs --help`; end to end in a real browser (own gateway
@@ -45,7 +48,8 @@ scripts/check-001.sh
   grant lifetimes and the object's alarm (cleanup retries, purge of unapproved clients).
 - `src/mcp/` is `/mcp`: the grant check, the per-connection tool catalog, sticky exposed tool names,
   `tools/call` with the authorization point, redaction, budgets and in-memory rate buckets.
-  `credentials.ts` is the interface step 8 adds refresh behind.
+  `credentials.ts` is the interface step 8 adds refresh behind. `reconnect.ts` answers a call to a
+  connection that needs signing in again, per protocol era (ADR-0011), and seals `requestState`.
 - `src/connections/` is how yugate is a client of an upstream: API-key rows and, for OAuth,
   `register.ts` (discovery and the registration order), `setup.ts` (add and preview),
   `tickets.ts` (`issueTicket` is what step 9's reconnect link calls), `flows.ts` (start and finish
@@ -110,6 +114,11 @@ Delete a row once the mistake is impossible.
   refused request cannot wipe the owner's.
 - `McpState.anonymous` is the egress path for discovery (anonymous GET); a test replaces it together with
   `McpState.transport`. A PKCE verifier is sealed with kind `pkce_verifier` and wiped when the flow is taken.
+- `ctx.mcpReq.requestState()` is the raw string the client sent: the SDK verifies nothing unless a hook is
+  configured, so `src/mcp/reconnect.ts` opens it itself (key derived from the KEK, bound to grant and call).
+  A stateless 2025-era request knows no `initialize` capabilities; the call path reads `client_caps` instead.
+- A reconnect ticket is only good while its grant is live and the connection is still in the grant's profile
+  (`findTicket` and `claimTicket` in `src/connections/tickets.ts` check it in SQL).
 - An upstream asking for input surfaces as `-32021` or `input_required`; both become an error result
   naming the connection.
 

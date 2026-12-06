@@ -47,6 +47,8 @@ export class McpState {
    * routes that anonymous traffic can reach and that spend a row or a secret: twice the edge's numbers.
    */
   readonly rate = { RL_ANON: new RateBuckets(40, 60_000), RL_TOKEN: new RateBuckets(120, 60_000) };
+  /** Reconnect links offered per grant: a harness that keeps calling a dead connection gets the plain error (plan step 9). */
+  readonly reconnects = new RateBuckets(10, 60_000);
   /** When each connection's stored catalog rows were last stamped. */
   readonly stamped = new Map<string, number>();
 }

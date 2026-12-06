@@ -32,6 +32,7 @@ const handler = createMcpHandler(
     const server = new Server({ name: "yugate", version: "0.0.0" }, { capabilities: { tools: {} } });
     if (!served) return server;
     const { deps, scope } = served;
+    scope.era = context.era;
     server.setRequestHandler("tools/list", async () => {
       const connections = profileConnections(deps.storage.sql, scope.profileId);
       const entries = await mapLimit(connections, MAX_FAN_OUT, (connection) => ensureCatalog(deps, connection));
@@ -88,6 +89,7 @@ export const mcpHandler = {
     const scope: RequestScope = {
       ...grant,
       bearer,
+      issuer,
       upstreamMs: { value: 0 },
       outcome: {},
     };
