@@ -78,11 +78,11 @@ Pass: exit code 0. Fail: any other exit code, with the failing test printed.
 ## Needs
 
 - 001 shipped: the gateway, its sign-in, connections, profiles, its credential store and its
-  fixtures: **missing**, owner: build.
+  fixtures: **present** (shipped 2026-12-06), owner: build.
 - A headless browser runner with WebAuthn virtual authenticator support (Playwright or similar)
   installable from npm: **present** (npm reachable), owner: build.
 - The Cloudflare account and subdomain from 001, for the live panel only (the check script runs
-  without them): **missing**, owner: user.
+  without them): **present** (`gate.yushanweb.dev`), owner: user.
 - The exact connect command or setting for each target harness, checked against each harness's
   current docs at build time: **missing**, owner: build.
 

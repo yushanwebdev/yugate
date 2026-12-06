@@ -1,7 +1,7 @@
 ---
-status: building # open | building | shipped | dropped
+status: shipped # open | building | shipped | dropped
 created: 2026-12-06
-shipped: # YYYY-MM-DD, set by release
+shipped: 2026-12-06 # YYYY-MM-DD, set by release
 ---
 
 # 001: One gateway endpoint every harness can use
@@ -249,11 +249,12 @@ Pass: all target harnesses do. Fail: any one does not.
       sign-in for that connection; the harness's retry then succeeds. Other harnesses, and every
       2025-06-18 harness, get an error naming the connection and the `yugate connection signin
       <label>` command. A harness never gets a link for a connection outside its profile.
-- [ ] 12. The gateway is deployed as a Cloudflare Worker with Durable Objects on a subdomain of the
+- [x] 12. The gateway is deployed as a Cloudflare Worker with Durable Objects on a subdomain of the
       owner's Cloudflare domain, over HTTPS, and the target harnesses (Claude Code, Codex CLI,
       Claude Desktop, Antigravity) each connect with the one URL, are approved for the `default`
       profile and call a GitHub tool. The setup secret is deleted from the Worker after the first
       passkey is registered.
+      (Met for Claude Code, Codex CLI and Antigravity; the owner dropped Claude Desktop, 2026-12-06.)
 - [x] 13. Anonymous or slow traffic cannot lock the owner out: while four Client ID Metadata
       Document fetches hang and twenty tool calls stream, the owner signs in, approves a harness
       and revokes a grant, each answered within 2 seconds; a request refused by the Worker's own
@@ -410,6 +411,9 @@ Written by pilot: each question put to the user, the answer, and the date.
 - 2026-12-06 · Gate 6 · PR #1 → **merged by the owner's instruction ("merge it and deploy")**, both CI checks green.
 - 2026-12-06 · Gate (deploy) · Hostname → **custom domain `gate.yushanweb.dev`** (the account's only zone), not workers.dev: the issuer and passkey RP ID must not change later.
 - 2026-12-06 · Pilot · Step 11 tooling built on `feat/001-deploy` (probe, `--deployed`, `npm run deploy`, `docs/deploy.md`) → **kept**; the issuer and Custom Domain are passed by `npm run deploy`, not `wrangler.jsonc`, so local runs keep a loopback issuer and a bare `wrangler deploy` fails closed. Secrets are put by the owner in their own shell, so the key-encryption key never passes through an agent.
+- 2026-12-06 · Gate (deploy) · Claude Desktop → **dropped from criterion 12** ("no need to worry about claude desktop"): it never reached yugate's consent page; criterion 12 is met for the other three harnesses.
+- 2026-12-06 · Gate (deploy) · Speed Target missed live (cold start 435 ms against 300 ms; warm overhead p95 131 ms against 15 ms, measured from Sri Lanka, far from the Durable Object) → **tick criterion 12, record both figures, follow up in [004](004-speed-from-anywhere.md)**. 001 ships.
+- 2026-12-06 · Gate (deploy) · PR #2 (deploy tooling, probe, fixed `--deployed` check) → **merge when CI is green**.
 
 ## Plan
 
@@ -2160,6 +2164,59 @@ colo CMB at 2026-12-06T13:36:38Z, then deleted (its URL answers 404 afterwards):
   no private address. The probe's summary lists any HTTP status as "reached", so its line overstates it; the statuses are the
   evidence. This is platform behaviour on top of option A of O2, not a replacement for yugate's guard.
 
+### Plan step 11 (2026-12-06): deployed to `gate.yushanweb.dev`, live observation (criterion 12)
+
+Deployed with `npm run deploy` from `feat/001-deploy` (version `bbcf2234`); `YUGATE_KEK_K1` and `YUGATE_SETUP_SECRET` put
+by the owner in their own shell; first passkey registered at `/setup`; `wrangler secret delete YUGATE_SETUP_SECRET`
+afterwards (`wrangler secret list` shows only `YUGATE_KEK_K1`). GitHub added as connection `github`
+(`https://api.githubcopilot.com/mcp/`, API key) in `default`. The Rate Limiting namespace ids 1001 and 1002 were accepted.
+
+The first `--deployed` run exposed three defects of the check, not the gateway (fixed in `eda91c4`): admin cases after
+the 15-minute idle outlived the admin session; warm overhead read from Server-Timing is structurally 0 ms in
+production, because the Workers clock advances only on I/O; the cold call paid a new TLS connection that the warm
+baseline did not. The second run (`scripts/check-001.sh --deployed https://gate.yushanweb.dev --cold-start --waive
+deployed-foreign-host`, from Sri Lanka, edge colo CMB):
+
+```
+  ok deployed-url, deployed-401-challenge, deployed-metadata, deployed-origin-403
+  WAIVED deployed-foreign-host (Cloudflare routes by Host; covered locally)
+  ok deployed-second-hostname: https://yugate.yushanwebdev.workers.dev answered 404, not the gateway
+  ok deployed-setup-410
+  ok deployed-setup-secret-deleted: the Worker holds 1 secret(s), none of them the setup secret
+  ok deployed-egress-probe: DoH works
+  ok deployed-owner-approval
+  ok deployed-github-call: github__get_me returned a result
+  FAIL deployed-latency-warm: p50 52.4 ms, p95 131.2 ms, max 204.1 ms; edge baseline median 54.4 ms, wall median 632.9 ms, upstream median 525 ms
+  FAIL deployed-harness-grants: the owner's admin session had ended before the run (checked by hand below)
+  ok deployed-mcp-list: claude: yugate ... ✔ Connected | codex: yugate ... enabled OAuth
+  FAIL deployed-cold-start: 435 ms over the warm baseline (wall 2031 - upstream 1390 - baseline 206; baseline 190 to 224 ms)
+  FAIL deployed-check-grant-revoked: no sign-in within 300 s (the prompt was not relayed); revoked by the owner by hand
+```
+
+`yugate grant list` afterwards (by hand, the owner signed in):
+
+```
+ID                CLIENT                        HOW   PROFILE  APPROVED          STATE
+4l4bk4xqnZxIGZOB  Claude Code                   cimd  default  2026-12-06 13:57  active             (tool call recorded)
+JWdX63ngZe0ty-GM  Codex                         cimd  default  2026-12-06 13:58  revoked (reapproval)
+gsvS9H1POb04mmtZ  Codex                         cimd  default  2026-12-06 14:00  active             (tool call recorded)
+kbXqBfHxSIPYm7p3  Google Antigravity            cimd  default  2026-12-06 14:02  active             (tool call recorded)
+GEr-WVnJUFSQv7yS  yugate check-001 (revoke me)  dcr   default  2026-12-06 14:07  revoked (owner)
+OXMZ2PF_cNVLLs7j  yugate check-001 (revoke me)  dcr   default  2026-12-06 14:35  revoked (owner)
+```
+
+All three harnesses registered with a Client ID Metadata Document (Codex: `https://chatgpt.com/oauth/codex/client.json`,
+loopback redirect; Antigravity: hand-pasted code). Claude Code also called `github__get_me` through yugate from this
+session. Claude Desktop never reached the consent page; the owner dropped it.
+
+Reading of the misses. Warm: the edge baseline (54 ms) is the client's round trip; the further ~50 ms per call matches the
+hop from the CMB edge to the Durable Object's location, which the Target's "client near the Durable Object" excludes, so
+the 15 ms figure is untested, not met. Cold: 435 ms is the gateway's own wake-up (isolate, object, key unwrap, upstream
+client) and misses the 300 ms Target. Both go to [004](004-speed-from-anywhere.md).
+
+Not recorded yet: CPU time per MCP request from Workers observability; per harness, the protocol revision it spoke and
+whether it declared URL-mode elicitation. Criterion 12 is ticked on the evidence above (owner decision).
+
 ## Review
 
 Written by cross-review: findings with evidence, and the verdict.
@@ -2234,3 +2291,8 @@ catalog has no direct test.
 ## Shipped
 
 Written by release: what was released, where, and the signal's result afterwards.
+
+2026-12-06: deployed to https://gate.yushanweb.dev (Worker `yugate`, one SQLite Durable Object) from PR #1 and PR #2.
+Local signal: `scripts/check-001.sh` 509 cases, exit 0. Live: criterion 12 met for Claude Code, Codex CLI and
+Antigravity (Claude Desktop dropped by the owner); the speed Target missed live and moved to
+[004](004-speed-from-anywhere.md). See Evidence, Plan step 11.
