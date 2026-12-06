@@ -126,7 +126,7 @@ describe("/authorize", () => {
       expect(stored.scope).toEqual(["mcp"]);
       const tokens = await redeem(owner, client, redirectTo);
       expect(tokens.scope).toBe("mcp");
-      expect(await mcpStatus(owner, tokens.access_token)).toBe(501);
+      expect(await mcpStatus(owner, tokens.access_token)).toBe(200);
       // No admin session, and no new browser session either.
       expect(rows(owner, "SELECT name FROM sqlite_master WHERE name = 'admin_sessions'").length
         ? rows(owner, "SELECT * FROM admin_sessions") : []).toEqual([]);
@@ -158,7 +158,7 @@ describe("/authorize", () => {
       }
       const first = await exchange(VERIFIER);
       expect(first.status).toBe(200);
-      expect(await mcpStatus(owner, first.body.access_token ?? "")).toBe(501);
+      expect(await mcpStatus(owner, first.body.access_token ?? "")).toBe(200);
       expect(await exchange(VERIFIER)).toMatchObject({ status: 400, body: { error: "invalid_grant" } });
       expect(await mcpStatus(owner, first.body.access_token ?? "")).toBe(401);
     });
@@ -283,7 +283,7 @@ describe("/authorize", () => {
       expect((await approve(owner, { handle, revoke: [one?.grant_id ?? ""] })).status).toBe(200);
       // Before the new code is redeemed, the revoked grant's token is dead and the other lives.
       expect(await mcpStatus(owner, tokens[0]?.access_token ?? "")).toBe(401);
-      expect(await mcpStatus(owner, tokens[1]?.access_token ?? "")).toBe(501);
+      expect(await mcpStatus(owner, tokens[1]?.access_token ?? "")).toBe(200);
       const after = grants(owner);
       expect(after.map((g) => g.revoked_at !== null)).toEqual([true, false, false]);
       expect((await openConsent(owner, client)).html).not.toContain(`value="${one?.grant_id}"`);

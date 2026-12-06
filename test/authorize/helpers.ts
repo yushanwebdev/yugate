@@ -183,10 +183,14 @@ export async function redeem(owner: Owner, clientId: string, redirectTo: string)
   return response.json<Tokens>();
 }
 
-/** 401 for a token the library refuses; 501 (the step 7 seam) for one it accepts. */
+/** 401 for a token the library or the gateway refuses; 200 for one the gateway core serves (a `ping`). */
 export const mcpStatus = async (owner: Owner, token: string) =>
   (await owner.instance.fetch(
-    new Request(`${ISSUER}/mcp`, { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: "{}" }),
+    new Request(`${ISSUER}/mcp`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+    }),
   )).status;
 
 export function rows<T extends Record<string, SqlStorageValue>>(owner: Owner, query: string, ...args: unknown[]): T[] {

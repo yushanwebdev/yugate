@@ -190,9 +190,15 @@ async function tokenRequest(params) {
 }
 const refresh = (grant, token = grant.refresh_token) =>
   tokenRequest({ grant_type: "refresh_token", client_id: grant.clientId, refresh_token: token });
-/** 401 for a token that is refused; 501, the seam of plan step 7, for one that is accepted. */
+/** 401 for a token that is refused; 200 for one the gateway core serves (a `ping`). */
 const mcpStatus = async (token) =>
-  (await fetch(`${ISSUER}/mcp`, { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: "{}" })).status;
+  (
+    await fetch(`${ISSUER}/mcp`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+    })
+  ).status;
 
 async function check(id, fn) {
   try {
@@ -290,10 +296,10 @@ async function run() {
 
     await check("live-grant-two-installs", async () => {
       // The other installation of the same Client ID Metadata Document client is untouched.
-      assert.equal(await mcpStatus(second.access_token), 501);
+      assert.equal(await mcpStatus(second.access_token), 200);
       const next = await refresh(second);
       assert.equal(next.status, 200, JSON.stringify(next.body));
-      assert.equal(await mcpStatus(next.body.access_token), 501);
+      assert.equal(await mcpStatus(next.body.access_token), 200);
       Object.assign(second, next.body);
     });
 
@@ -331,7 +337,7 @@ async function run() {
       // Revoking needs a passkey sign-in from the last 10 minutes; listing does not.
       database((db) => db.prepare("UPDATE admin_sessions SET auth_at = auth_at - ?").run(11 * 60_000));
       await refused(["grant", "revoke", second.id], /passkey sign-in/);
-      assert.equal(await mcpStatus(second.access_token), 501);
+      assert.equal(await mcpStatus(second.access_token), 200);
       await ok(["grant", "list"]);
       await login();
       assert.match(await ok(["grant", "revoke", second.id]), /Revoked grant/);

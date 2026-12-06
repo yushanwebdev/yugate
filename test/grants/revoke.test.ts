@@ -115,7 +115,7 @@ describe("revoking a grant", () => {
       expect(meta(owner, grant.grantId).cleanup_done_at).not.toBeNull();
       // The neighbour's keys are untouched.
       expect(mine(other.grantId)).toBeGreaterThan(1);
-      expect(await mcpStatus(owner, other.tokens.access_token)).toBe(501);
+      expect(await mcpStatus(owner, other.tokens.access_token)).toBe(200);
     });
   });
 
@@ -149,9 +149,9 @@ describe("revoking a grant", () => {
       expect(await revoke(owner, laptop.grantId)).toBe("revoked");
       expect(await mcpStatus(owner, laptop.tokens.access_token)).toBe(401);
       expect((await refresh(owner, client, laptop.tokens.refresh_token)).status).toBe(400);
-      expect(await mcpStatus(owner, desktop.tokens.access_token)).toBe(501);
+      expect(await mcpStatus(owner, desktop.tokens.access_token)).toBe(200);
       const next = await rotate(owner, desktop, desktop.tokens.refresh_token);
-      expect(await mcpStatus(owner, next.access_token)).toBe(501);
+      expect(await mcpStatus(owner, next.access_token)).toBe(200);
       expect(meta(owner, desktop.grantId).revoked_at).toBeNull();
     });
   });
@@ -217,7 +217,7 @@ describe("the alarm", () => {
         expect([meta(owner, grant.grantId).revoke_reason, keysOf(owner, grant.grantId)]).toEqual(["expired", []]);
       }
       expect(meta(owner, live.grantId).revoked_at).toBeNull();
-      expect(await mcpStatus(owner, live.tokens.access_token)).toBe(501);
+      expect(await mcpStatus(owner, live.tokens.access_token)).toBe(200);
     });
   });
 

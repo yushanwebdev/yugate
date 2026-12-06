@@ -8,6 +8,7 @@ import { egressConfig } from "./egress/config";
 import type { Env } from "./env";
 import { serverError, withErrorBoundary } from "./log/boundary";
 import { log } from "./log/logger";
+import { bearerChallenge } from "./mcp/challenge";
 import { MCP_TOKEN_SHAPE } from "./oauth/token-shape";
 import { findRoute, type Route } from "./routes";
 
@@ -17,13 +18,7 @@ const RETRY_AFTER_SECONDS = "60";
 
 const refuse = (status: number, headers: HeadersInit = {}): Response => new Response(null, { status, headers });
 
-function challenge(issuer: URL, presented: boolean): Response {
-  const error = presented ? `, error="invalid_token"` : "";
-  return refuse(401, {
-    "WWW-Authenticate": `Bearer realm="OAuth", resource_metadata="${issuer.origin}/.well-known/oauth-protected-resource/mcp"${error}, scope="mcp"`,
-    "Cache-Control": "no-store",
-  });
-}
+const challenge = bearerChallenge;
 
 function hasTokenShape(authorization: string | null): boolean {
   const token = authorization && /^bearer[\t ]+(\S+)$/i.exec(authorization)?.[1];

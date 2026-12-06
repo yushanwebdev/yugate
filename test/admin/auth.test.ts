@@ -36,7 +36,7 @@ async function harnessToken(state: DurableObjectState, call: (r: Request) => Pro
   });
   const request = await api.parseAuthRequest(new Request(`${ISSUER}/authorize?${query}`));
   const { redirectTo } = await api.completeAuthorization({
-    request, userId: "owner", scope: ["mcp"], metadata: {}, props: {}, revokeExistingGrants: false,
+    request, userId: "owner", scope: ["mcp"], metadata: { grantRef: "ref" }, props: { profileId: "default", grantRef: "ref" }, revokeExistingGrants: false,
   });
   // The approval record that `/token` requires; the consent route writes it in real life.
   const code = new URL(redirectTo).searchParams.get("code") ?? "";
@@ -72,9 +72,13 @@ describe("admin sessions", () => {
     await fresh(async (admin, instance, state) => {
       const token = await harnessToken(state, (r) => instance.fetch(r));
       const mcp = await instance.fetch(
-        new Request(`${ISSUER}/mcp`, { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: "{}" }),
+        new Request(`${ISSUER}/mcp`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+        }),
       );
-      expect(mcp.status).toBe(501); // Past the token check; the gateway core is step 7.
+      expect(mcp.status).toBe(200); // Past the token check and the gateway's grant check.
       expect((await admin("/admin/profiles", undefined, token)).status).toBe(401);
       expect((await admin("/admin/profiles", { name: "work" }, token)).status).toBe(401);
     });

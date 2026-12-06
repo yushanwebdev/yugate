@@ -24,7 +24,7 @@ describe("refresh tokens", () => {
       const next = await rotate(owner, grant, grant.tokens.refresh_token);
       expect(next.refresh_token).not.toBe(grant.tokens.refresh_token);
       expect(next.scope).toBe("mcp");
-      expect(await mcpStatus(owner, next.access_token)).toBe(501);
+      expect(await mcpStatus(owner, next.access_token)).toBe(200);
       const after = meta(owner, grant.grantId);
       expect([after.revoked_at, after.predecessor_used]).toEqual([null, 0]);
       expect(after.rotated_at).toBeGreaterThanOrEqual(before.created_at);
@@ -38,11 +38,11 @@ describe("refresh tokens", () => {
       const grant = await newGrant(owner);
       const lost = await rotate(owner, grant, grant.tokens.refresh_token); // the response never arrived
       const retried = await rotate(owner, grant, grant.tokens.refresh_token);
-      expect(await mcpStatus(owner, retried.access_token)).toBe(501);
+      expect(await mcpStatus(owner, retried.access_token)).toBe(200);
       expect(meta(owner, grant.grantId).revoked_at).toBeNull();
       // The retry's successor works as the current token.
       const onward = await rotate(owner, grant, retried.refresh_token);
-      expect(await mcpStatus(owner, onward.access_token)).toBe(501);
+      expect(await mcpStatus(owner, onward.access_token)).toBe(200);
       // The replaced token a second time.
       const again = await refresh(owner, grant.clientId, grant.tokens.refresh_token);
       expect([again.status, await errorOf(again)]).toEqual([400, "invalid_grant"]);
@@ -86,7 +86,7 @@ describe("refresh tokens", () => {
       const grant = await newGrant(owner);
       const harness = await rotate(owner, grant, grant.tokens.refresh_token); // the harness rotated once
       const thief = await rotate(owner, grant, grant.tokens.refresh_token); // the thief replays the old one: once is allowed
-      expect(await mcpStatus(owner, thief.access_token)).toBe(501);
+      expect(await mcpStatus(owner, thief.access_token)).toBe(200);
       const response = await refresh(owner, grant.clientId, harness.refresh_token); // now the harness's current one
       expect([response.status, await errorOf(response)]).toEqual([400, "invalid_grant"]);
       await expectDead(owner, grant, grant.tokens, harness, thief);
@@ -116,7 +116,7 @@ describe("refresh tokens", () => {
       const one = await rotate(owner, grant, grant.tokens.refresh_token);
       const two = await rotate(owner, grant, one.refresh_token); // the harness moved on
       const thief = await rotate(owner, grant, one.refresh_token); // the thief, with `one`: the replaced token, once
-      expect(await mcpStatus(owner, thief.access_token)).toBe(501);
+      expect(await mcpStatus(owner, thief.access_token)).toBe(200);
       const harness = await refresh(owner, grant.clientId, two.refresh_token);
       expect([harness.status, await errorOf(harness)]).toEqual([400, "invalid_grant"]);
       await expectDead(owner, grant, grant.tokens, one, two, thief);

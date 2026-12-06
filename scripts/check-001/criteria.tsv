@@ -255,3 +255,8 @@ mcp-def-cap	8
 mcp-def-fields	8
 mcp-def-redact	9
 mcp-def-invalid	8
+mcp-token-ok	5
+mcp-revoked-marker	3,10
+mcp-grant-age	3,10
+mcp-grant-binding	10
+mcp-grant-unknown	10
