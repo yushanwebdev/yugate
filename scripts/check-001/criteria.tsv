@@ -477,3 +477,7 @@ connect-oauth-confirm-catalog-changed-ttl	6,8
 connect-oauth-confirm-catalog-upstream-down	6,8
 connect-oauth-preview-snapshot	6
 connect-oauth-preview-snapshot-changed	6
+reconnect-ticket-lifetime-absolute	3,10,11
+reconnect-ticket-lifetime-idle	3,10,11
+reconnect-ticket-lifetime-claim-before	11
+reconnect-lifetime-sql-agrees	3,11

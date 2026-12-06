@@ -4,6 +4,7 @@
  * (plan step 9). Only the SHA-256 of the ticket is stored. Plan step 9 issues its own with
  * `issueTicket(sql, issuer, { purpose: "reconnect", connectionId, grantId, generation })`.
  */
+import { grantLiveSql } from "../grants/lifetime";
 import { randomToken, sha256Hex } from "../passkeys/session";
 
 export const SIGNIN_TICKET_MS = 5 * 60_000;
@@ -49,7 +50,7 @@ export async function issueTicket(
         SELECT ?1, ?2, ?3, ?4, ?5, ?6
         WHERE EXISTS (SELECT 1 FROM connections c WHERE c.id = ?3 AND c.auth_kind = 'oauth' AND c.generation = ?5)
         AND (?2 <> 'reconnect' OR EXISTS (SELECT 1 FROM grant_meta g JOIN profile_connections pc ON pc.profile_id = g.profile_id AND pc.connection_id = ?3
-          WHERE g.grant_id = ?4 AND g.revoked_at IS NULL))
+          WHERE g.grant_id = ?4 AND ${grantLiveSql("g", "?7")}))
         RETURNING 1`,
       hash,
       request.purpose,
@@ -57,6 +58,7 @@ export async function issueTicket(
       request.grantId,
       request.generation,
       expiresAt,
+      now,
     )
     .toArray();
   return inserted.length === 1 ? { url: `${issuer.origin}${TICKET_PATH}?ticket=${token}`, expiresAt } : null;
@@ -74,15 +76,15 @@ const fromRow = (row: Row): Ticket => ({
 
 /**
  * The ticket, if it is unused, unexpired and still for the connection's current generation. A reconnect
- * ticket also needs its grant to be live and the connection to still be in the grant's profile.
+ * ticket also needs its grant to be live (not revoked, within its lifetime limits) and the connection to still be in the grant's profile.
  */
 export function findTicket(sql: SqlStorage, hash: string, now = Date.now()): Ticket | null {
   const [row] = sql
     .exec<Row & Record<string, SqlStorageValue>>(
       `SELECT t.* FROM tickets t JOIN connections c ON c.id = t.connection_id
-        WHERE t.ticket_hash = ? AND t.used_at IS NULL AND t.expires_at > ? AND c.auth_kind = 'oauth' AND c.generation = t.generation
+        WHERE t.ticket_hash = ?1 AND t.used_at IS NULL AND t.expires_at > ?2 AND c.auth_kind = 'oauth' AND c.generation = t.generation
         AND (t.purpose <> 'reconnect' OR EXISTS (SELECT 1 FROM grant_meta g JOIN profile_connections pc ON pc.profile_id = g.profile_id AND pc.connection_id = t.connection_id
-          WHERE g.grant_id = t.grant_id AND g.revoked_at IS NULL))`,
+          WHERE g.grant_id = t.grant_id AND ${grantLiveSql("g", "?2")}))`,
       hash,
       now,
     )
@@ -94,14 +96,13 @@ export function findTicket(sql: SqlStorage, hash: string, now = Date.now()): Tic
 export function claimTicket(sql: SqlStorage, hash: string, now = Date.now()): Ticket | null {
   const [row] = sql
     .exec<Row & Record<string, SqlStorageValue>>(
-      `UPDATE tickets SET used_at = ? WHERE ticket_hash = ? AND used_at IS NULL AND expires_at > ?
+      `UPDATE tickets SET used_at = ?1 WHERE ticket_hash = ?2 AND used_at IS NULL AND expires_at > ?1
         AND EXISTS (SELECT 1 FROM connections c WHERE c.id = connection_id AND c.auth_kind = 'oauth' AND c.generation = tickets.generation)
         AND (tickets.purpose <> 'reconnect' OR EXISTS (SELECT 1 FROM grant_meta g JOIN profile_connections pc ON pc.profile_id = g.profile_id AND pc.connection_id = tickets.connection_id
-          WHERE g.grant_id = tickets.grant_id AND g.revoked_at IS NULL))
+          WHERE g.grant_id = tickets.grant_id AND ${grantLiveSql("g", "?1")}))
         RETURNING *`,
       now,
       hash,
-      now,
     )
     .toArray();
   return row ? fromRow(row) : null;
