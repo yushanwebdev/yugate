@@ -297,3 +297,17 @@ mcp-timing	9
 mcp-bucket-unit	13
 mcp-login-options-limit	13
 mcp-progress-isolation	9
+live-mcp-era-2026-07-28	5,8,9
+live-mcp-era-2025-11-25	5,8,9
+live-mcp-era-2025-06-18	5,8,9
+live-mcp-outside-profile	8,9,10
+live-mcp-profile-change	7,8,9
+live-mcp-progress	9,10
+live-mcp-redaction	8,9,10
+live-mcp-bearer-in-arguments	10
+live-mcp-timing	9
+live-mcp-availability	13
+live-mcp-revoked	3,10
+live-mcp-no-secret-logged	9,10
+live-conformance-2026-07-28	5,8,9
+live-conformance-2025-11-25	5,8,9

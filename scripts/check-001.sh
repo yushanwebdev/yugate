@@ -202,15 +202,25 @@ stage_grants() {
   node test/e2e/grants/run.mjs "$LIVE" "$WORK" "$PORT" || fail "grants"
 }
 
+# Plan step 7: the gateway core with the keyfix fixture behind it, for all three protocol revisions,
+# and the availability check of criterion 13; starts the fixtures and its own gateway.
+stage_mcp() {
+  node test/e2e/mcp/run.mjs "$LIVE" "$WORK" "$PORT" || fail "mcp"
+}
+
+# Signal step 1: the vendored reference server (hash-checked by the fixtures) connected as `conf`
+# behind the gateway, and the official suite run through the test adapter for both revisions.
+stage_conformance() {
+  node test/e2e/conformance/run.mjs "$LIVE" "$WORK" "$PORT" || fail "conformance"
+}
+
 stage_coverage() {
   node scripts/check-001/coverage.mjs "$WORK/vitest.json" "$LIVE" || fail "coverage"
 }
 
 PENDING=(
-  "Signal 1: conformance server runs, vendored reference server hashes (steps F, 7)"
   "Signal 2: end-to-end with three scripted clients (steps 4-9)"
   "Signal 3: attack suite (steps 2-9)"
-  "Signal 4: availability (step 7)"
   "Signal 5: secret scan (step 10)"
   "Signal 6: latency guard (step 10)"
   "Signal 7: every criterion except 12 has a passing case (step 10)"
@@ -218,7 +228,7 @@ PENDING=(
 )
 
 [ $# -eq 0 ] || { echo "FAIL: unknown argument $1 (--deployed is built in Plan step 11)" >&2; exit 2; }
-for CURRENT in install static tests gateway egress fixtures passkeys authorize cli grants coverage; do
+for CURRENT in install static tests gateway egress fixtures passkeys authorize cli grants mcp conformance coverage; do
   echo "== $CURRENT"
   "stage_$CURRENT"
 done
