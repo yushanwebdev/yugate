@@ -101,6 +101,9 @@ export async function checkState(
   if (!opened || opened.connectionId !== call.connectionId || opened.call !== (await callDigest(call.name, call.args))) throw refusedState();
 }
 
+/** The grant, the profile or the connection changed after the last authorization check: the caller answers as for an unknown tool. */
+export class NoLongerAllowed extends Error {}
+
 /** The part of a request's context this module reads. */
 export interface ReconnectContext {
   mcpReq: { envelope?: Record<string, unknown>; requestState?: () => unknown };
@@ -152,7 +155,7 @@ export async function reconnectAnswer(request: ReconnectRequest): Promise<Json> 
   const current = connectionById(sql, connection.id);
   if (!current || current.kind !== "oauth") return plainError("needs_signin");
 
-  let url: string;
+  let issued: { url: string } | null;
   let requestState: string | undefined;
   try {
     if (request.era === "modern") {
@@ -163,14 +166,17 @@ export async function reconnectAnswer(request: ReconnectRequest): Promise<Json> 
         expiresAt: Date.now() + RECONNECT_TICKET_MS,
       });
     }
-    ({ url } = await issueTicket(sql, issuer, { purpose: "reconnect", connectionId: connection.id, grantId, generation: current.generation }));
+    issued = await issueTicket(sql, issuer, { purpose: "reconnect", connectionId: connection.id, grantId, generation: current.generation });
   } catch (error) {
     // No key to seal the state with, or no row to write: the harness still learns what to do.
     logError(error, { code: "reconnect_failed" });
     return plainError("needs_signin");
   }
+  // Nothing was written: the grant, the profile or the connection changed while the ticket was being made.
+  if (issued === null) throw new NoLongerAllowed();
+  const { url } = issued;
   outcome.code = "reconnect_offered";
-  log("upstream", { code: "reconnect_offered", connection: connection.label });
+  log("upstream", { code: "reconnect_offered", connectionId: connection.id });
   const message = `Connection ${connection.label} (${new URL(connection.url).origin}) needs to be signed in again. Open the link, confirm with your passkey, then retry.`;
   if (request.era === "modern") {
     return inputRequired({ inputRequests: { reconnect: inputRequired.elicitUrl({ message, url }) }, requestState }) as unknown as Json;

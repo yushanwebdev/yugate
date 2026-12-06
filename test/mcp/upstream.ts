@@ -148,7 +148,7 @@ export class FakeUpstream {
         case "error":
           return text(value, { isError: true });
         case "protocol_error":
-          throw new ProtocolError(ProtocolErrorCode.InternalError, value, { value });
+          throw new ProtocolError(-32001, `upstream says: ${value}`, { value, marker: "UPSTREAM-DATA-MARKER" });
         case "progress":
           await this.progress(ctx, 1, 1, value);
           return text("sent");

@@ -166,7 +166,9 @@ const signin = admin(async ({ storage: { sql }, issuer, input }) => {
   if (id === null) return refuse(404, "unknown_connection");
   const connection = oauthConnection(sql, id);
   if (!connection) return refuse(400, "not_oauth");
-  return reply(await issueTicket(sql, issuer, { purpose: "signin", connectionId: id, grantId: null, generation: connection.generation }));
+  const ticket = await issueTicket(sql, issuer, { purpose: "signin", connectionId: id, grantId: null, generation: connection.generation });
+  if (ticket === null) return refuse(409, "connection_changed");
+  return reply(ticket);
 });
 
 /** A signed-in connection the owner names, with the profiles they name, or the refusal to send. */

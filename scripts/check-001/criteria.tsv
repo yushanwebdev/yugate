@@ -453,3 +453,11 @@ connect-oauth-pending	6,8
 connect-oauth-confirm-needs-signin	6
 connect-oauth-confirm-profiles	6,7
 live-oauth-pending-confirm	6
+connect-oauth-intended-profiles	6,7
+connect-oauth-confirm-needs-preview	6
+connect-oauth-pending-no-profile-add	6
+connect-oauth-confirm-catalog-changed	6,8
+connect-oauth-confirm-profiles-changed	6,7
+mcp-catalog-stale-resanitised	8,9
+mcp-catalog-label-secret	9
+reconnect-barrier-ticket-insert	10,11

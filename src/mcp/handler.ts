@@ -111,7 +111,7 @@ export const mcpHandler = {
         grantId: grant.grantId,
         rpc,
         protocol: declared?.protocolVersion ?? protocol,
-        connection: scope.outcome.connection,
+        connectionId: scope.outcome.connectionId,
         nameLength: scope.outcome.nameLength,
         code: scope.outcome.code,
       });

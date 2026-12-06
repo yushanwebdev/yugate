@@ -206,7 +206,7 @@ export async function finishFlow(deps: FlowDeps, request: Request, connectionId:
     return true;
   });
   if (!written) return refuse("stale_generation");
-  log("upstream", { code: "signed_in", connection: connection.label });
+  log("upstream", { code: "signed_in", connectionId: connection.id });
   return { ok: true, label: connection.label };
 }
 
