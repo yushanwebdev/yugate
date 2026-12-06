@@ -35,7 +35,7 @@ if (!response.ok) {
 const result = await response.json();
 writeFileSync(out, `${JSON.stringify(result, null, 2)}\n`);
 
-const line = (label, value) => console.log(`${label.padEnd(34)}${value}`);
+const line = (label, value) => console.log(`${label.padEnd(42)}${value}`);
 console.log(`egress probe at ${result.at}, colo ${result.colo}`);
 line("DoH fetch (yugate's own form)", result.doh.ok ? "WORKS" : "FAILS");
 for (const r of result.doh.results) {
