@@ -492,6 +492,36 @@ scan-selftest-redirect-script	9
 mcp-catalog-stale-no-kek	8,9
 connect-oauth-profiles-malformed	6
 deploy-config-issuer-is-route	12
+deploy-config-local-host	12
 deploy-config-one-hostname	12
 deploy-config-secrets	12
 deploy-config-rate-limits	12
+deployed-lib-percentile	12
+deployed-lib-server-timing	12
+deployed-lib-harnesses	12
+deployed-lib-probe	12
+deployed-lib-mcp-list	12
+deployed-lib-redact	12
+deployed-lib-verdicts	12
+deployed-url	12	deployed
+deployed-401-challenge	12	deployed
+deployed-metadata	12	deployed
+deployed-origin-403	12	deployed
+deployed-foreign-host	12	deployed
+deployed-second-hostname	12	deployed
+deployed-setup-410	12	deployed
+deployed-setup-secret-deleted	12	deployed
+deployed-egress-probe	12	deployed
+deployed-owner-approval	12	deployed
+deployed-github-call	12	deployed
+deployed-latency-warm	12	deployed
+deployed-cold-start	12	deployed
+deployed-harness-grants	12	deployed
+deployed-harness-tool-calls	12	deployed
+deployed-mcp-list	12	deployed
+deployed-check-grant-revoked	12	deployed
+live-deployed-rehearsal-pass	12
+live-deployed-rehearsal-own-grant	12
+live-deployed-rehearsal-refuses	12
+live-deployed-rehearsal-bad-input	12
+mcp-tool-ok-recorded	6,9,12

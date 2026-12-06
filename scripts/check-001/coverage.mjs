@@ -21,6 +21,12 @@ for (const [id, criteria, mode] of allRows) {
   if (mode === "deployed" && criteria !== "12") errors.push(`${id}: a deployed case names criterion 12 only`);
 }
 
+// The deployed rows and the cases `deployed.mjs` runs are the same set.
+const inScript = new Set([...readFileSync(new URL("./deployed.mjs", import.meta.url), "utf8").matchAll(/check\("(deployed-[a-z0-9-]+)"/g)].map((m) => m[1]));
+const inTable = new Set(allRows.filter(([, , mode]) => mode === "deployed").map(([id]) => id));
+for (const id of inScript) if (!inTable.has(id)) errors.push(`${id}: run by deployed.mjs, not in criteria.tsv`);
+for (const id of inTable) if (!inScript.has(id)) errors.push(`${id}: in criteria.tsv as deployed, not run by deployed.mjs`);
+
 const passed = new Set(readFileSync(livePassed, "utf8").split("\n").filter(Boolean));
 for (const file of JSON.parse(readFileSync(vitestJson, "utf8")).testResults) {
   for (const test of file.assertionResults) {
