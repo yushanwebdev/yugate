@@ -395,6 +395,23 @@ async function run() {
       assert.match(await ok(["connection", "list"]), /conf\s+none\s+ready/);
     });
 
+    await check("live-cli-api-key-header", async () => {
+      // An upstream that wants the bare key in `X-Api-Key`: the preview and the calls must send it there.
+      await control(keyfix, "POST", "/config", { authHeader: "x-api-key" });
+      await refused(add("nohdr", ["--yes"]), /./, { input: `${key}\n` });
+      const out = await ok(add("hdr", ["--api-key-header", "X-Api-Key", "--yes"]), { input: `${key}\n` });
+      assert.match(out, /whoami/);
+      assert.ok(!out.includes(key));
+      assert.match(await ok(["connection", "list"]), /hdr\s+api_key\s+ready/);
+      const seen = (await requests(keyfix)).filter((r) => r.headers["x-api-key"] === key);
+      assert.ok(seen.length > 0, "the key never arrived in X-Api-Key");
+      assert.ok(seen.every((r) => !r.headers.authorization), "the key also went as Authorization");
+      await refused(add("badhdr", ["--api-key-header", "Host", "--yes"]), /plain header name/, { input: `${key}\n` });
+      await refused(add("badhdr", ["--api-key-header", "Content-Type", "--yes"]), /plain header name/, { input: `${key}\n` });
+      await refused(["connection", "add", "badhdr", "https://keyfix.test/mcp", "--no-auth", "--api-key-header", "X-Api-Key", "--yes"], /--api-key-stdin/);
+      await control(keyfix, "POST", "/config", { authHeader: "authorization" });
+    });
+
     await check("live-cli-step-up", async () => {
       database((db) => db.exec("UPDATE admin_sessions SET auth_at = auth_at - 601000"));
       await refused(["profile", "create", "later"], /last 10 minutes[\s\S]*yugate login/);

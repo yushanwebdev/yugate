@@ -8,6 +8,7 @@ import { oauthConnection } from "../connections/oauth";
 import { choose, prepare, type Refusal } from "../connections/setup";
 import { listConnections, saveConnection, type AuthKind } from "../connections/store";
 import { issueTicket } from "../connections/tickets";
+import { parseApiKeyHeader } from "../connections/api-key-header";
 import { discoverTools } from "../connections/upstream";
 import { CURRENT_KEK_ID, hasKek } from "../crypto/envelope";
 import { EgressError } from "../egress/error";
@@ -75,6 +76,12 @@ function connectionRequest({ env, issuer, storage: { sql }, input }: Context) {
     oauth = { clientId: (oauthClientId as string | undefined) ?? null, clientSecret: (clientSecret as string | undefined) ?? null };
   }
   let key: string | null = null;
+  let apiKeyHeader: string | null = null;
+  if (input.apiKeyHeader !== undefined) {
+    const parsed = auth === "api_key" ? parseApiKeyHeader(input.apiKeyHeader) : undefined;
+    if (parsed === undefined) return refuse(400, "invalid_api_key_header");
+    apiKeyHeader = parsed;
+  }
   if (auth === "api_key") {
     if (typeof apiKey !== "string" || !API_KEY.test(apiKey)) return refuse(400, "invalid_api_key");
     if (!hasKek(env, CURRENT_KEK_ID)) return refuse(503, "kek_missing", { kekId: CURRENT_KEK_ID });
@@ -89,7 +96,7 @@ function connectionRequest({ env, issuer, storage: { sql }, input }: Context) {
     if (id === null) return refuse(404, "unknown_profile");
     profileIds.push(id);
   }
-  return { label, url, auth: auth as AuthKind, key, oauth, profileNames: names as string[], profileIds };
+  return { label, url, auth: auth as AuthKind, key, apiKeyHeader, oauth, profileNames: names as string[], profileIds };
 }
 
 const refusal = ({ status, error, extra }: Refusal) => refuse(status, error, extra);
@@ -100,7 +107,7 @@ const connections = admin(async (context) => {
   if (method === "GET") return reply({ connections: listConnections(storage.sql, env) });
   const wanted = connectionRequest(context);
   if (wanted instanceof Response) return wanted;
-  const { label, url, auth, key, oauth, profileNames, profileIds } = wanted;
+  const { label, url, auth, key, apiKeyHeader, oauth, profileNames, profileIds } = wanted;
   const id = crypto.randomUUID().replaceAll("-", "");
   let record;
   if (oauth) {
@@ -110,7 +117,7 @@ const connections = admin(async (context) => {
     if (isRefusal(record)) return refusal(record);
   }
   const apiKey = key === null ? null : await sealCredential(env, id, "api_key", key);
-  if (!saveConnection(storage, { id, label, url, auth, apiKey, oauth: record, profileIds })) return refuse(409, "label_exists");
+  if (!saveConnection(storage, { id, label, url, auth, apiKey, apiKeyHeader, oauth: record, profileIds })) return refuse(409, "label_exists");
   return reply({ label, profiles: profileNames, ...(record && { status: "needs_signin" }) }, 201);
 });
 
@@ -118,7 +125,7 @@ const connections = admin(async (context) => {
 const preview = admin(async (context) => {
   const wanted = connectionRequest(context);
   if (wanted instanceof Response) return wanted;
-  const { url, key, oauth, profileNames } = wanted;
+  const { url, key, apiKeyHeader, oauth, profileNames } = wanted;
   const profiles = profileNames.map((name) => findProfile(context.storage.sql, name));
   if (oauth) {
     // An OAuth upstream shows no tools before sign-in; the owner confirms who yugate would be.
@@ -132,7 +139,7 @@ const preview = admin(async (context) => {
   }
   let tools;
   try {
-    tools = await discoverTools(url, key);
+    tools = await discoverTools(url, key, apiKeyHeader);
   } catch (error) {
     // The upstream's own message may repeat the key: only the class of the failure is passed on.
     logError(error, { route: "/admin/connections/preview" });

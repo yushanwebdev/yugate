@@ -6,6 +6,8 @@ export interface ConnectionInfo {
   kind: "oauth" | "api_key" | "none";
   status: string;
   generation: number;
+  /** Where an API key goes, when not `Authorization: Bearer`. */
+  apiKeyHeader?: string | null;
 }
 
 type Row = {
@@ -15,6 +17,7 @@ type Row = {
   auth_kind: ConnectionInfo["kind"];
   status: string;
   generation: number;
+  api_key_header: string | null;
 };
 
 const info = (row: Row): ConnectionInfo => ({
@@ -24,13 +27,14 @@ const info = (row: Row): ConnectionInfo => ({
   kind: row.auth_kind,
   status: row.status,
   generation: row.generation,
+  apiKeyHeader: row.api_key_header,
 });
 
 /** The connections of a profile, by label. */
 export const profileConnections = (sql: SqlStorage, profileId: string): ConnectionInfo[] =>
   sql
     .exec<Row & Record<string, SqlStorageValue>>(
-      `SELECT c.id, c.label, c.upstream_url, c.auth_kind, c.status, c.generation FROM connections c
+      `SELECT c.id, c.label, c.upstream_url, c.auth_kind, c.status, c.generation, c.api_key_header FROM connections c
         JOIN profile_connections pc ON pc.connection_id = c.id WHERE pc.profile_id = ? ORDER BY c.label`,
       profileId,
     )
@@ -40,7 +44,7 @@ export const profileConnections = (sql: SqlStorage, profileId: string): Connecti
 export const connectionById = (sql: SqlStorage, id: string): ConnectionInfo | null => {
   const [row] = sql
     .exec<Row & Record<string, SqlStorageValue>>(
-      "SELECT id, label, upstream_url, auth_kind, status, generation FROM connections WHERE id = ?",
+      "SELECT id, label, upstream_url, auth_kind, status, generation, api_key_header FROM connections WHERE id = ?",
       id,
     )
     .toArray();

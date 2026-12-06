@@ -402,3 +402,7 @@ live-reconnect-no-secret-stored	9,10
 subkey-deterministic	6
 subkey-distinct	6
 subkey-no-kek	6
+apikey-header-stored	6
+apikey-header-refused	6
+apikey-header-call	6,9
+live-cli-api-key-header	6
