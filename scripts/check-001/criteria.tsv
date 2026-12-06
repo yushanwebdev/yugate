@@ -498,6 +498,8 @@ deploy-config-secrets	12
 deploy-config-rate-limits	12
 deployed-lib-percentile	12
 deployed-lib-server-timing	12
+deployed-lib-added-overheads	12
+deployed-lib-needs-signin	12
 deployed-lib-harnesses	12
 deployed-lib-probe	12
 deployed-lib-mcp-list	12
@@ -523,5 +525,6 @@ deployed-check-grant-revoked	12	deployed
 live-deployed-rehearsal-pass	12
 live-deployed-rehearsal-own-grant	12
 live-deployed-rehearsal-refuses	12
+live-deployed-rehearsal-relogin-timeout	12
 live-deployed-rehearsal-bad-input	12
 mcp-tool-ok-recorded	6,9,12

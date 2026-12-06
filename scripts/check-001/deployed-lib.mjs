@@ -9,6 +9,28 @@ export function percentile(values, p) {
   return sorted[Math.max(0, Math.ceil(sorted.length * p) - 1)];
 }
 
+export function median(values) {
+  return percentile(values, 0.5);
+}
+
+/**
+ * Wall time added by the gateway per call: each call's wall time minus the upstream's own time (Server-Timing
+ * `upstream`) minus the median of the edge-baseline requests around it (`radius` either side), so that drift of the
+ * network between the first call and the last cancels. `calls[i]` was sent right after `baselines[i]`.
+ */
+export function addedOverheads(calls, baselines, radius = 5) {
+  if (calls.length !== baselines.length || calls.length === 0) throw new Error("one baseline for each call is needed");
+  return calls.map((call, i) => {
+    const near = baselines.slice(Math.max(0, i - radius), i + radius + 1);
+    return call.wall - call.upstream - median(near);
+  });
+}
+
+/** Whether a message of the command line says the owner has to sign in again before it can do that. */
+export function needsSignIn(message) {
+  return /admin session has ended|Not signed in|passkey sign-in from the last/i.test(message ?? "");
+}
+
 /** `total;dur=3, upstream;dur=1.5` as numbers, or null when either is missing. */
 export function serverTiming(header) {
   const total = /(?:^|[ ,])total;dur=(\d+(?:\.\d+)?)/.exec(header ?? "")?.[1];

@@ -1,7 +1,7 @@
 // Plan step 11: the parts of `check-001.sh --deployed` that need no network.
 import { describe, expect, it } from "vitest";
 import {
-  harnessPatterns, HARNESSES, judgeHarnesses, judgeProbe, listedAsConnected, percentile, redactor, serverTiming, Verdicts,
+  addedOverheads, harnessPatterns, HARNESSES, judgeHarnesses, judgeProbe, listedAsConnected, median, needsSignIn, percentile, redactor, serverTiming, Verdicts,
 } from "../scripts/check-001/deployed-lib.mjs";
 
 const grant = (clientName: string, profile = "default", extra = {}) => ({
@@ -22,6 +22,34 @@ describe("deployed check", () => {
     expect(serverTiming("total;dur=4")).toBeNull();
     expect(serverTiming("subtotal;dur=4, upstream;dur=1")).toBeNull();
     expect(serverTiming(null)).toBeNull();
+  });
+
+  it("[deployed-lib-added-overheads] a call's overhead is its wall time minus upstream minus the edge baselines around it", () => {
+    expect(median([30, 10, 20])).toBe(20);
+    // A constant 40 ms network and a constant 5 ms of gateway: the network cancels and 5 ms is what is left.
+    const calls = Array.from({ length: 20 }, () => ({ wall: 40 + 5 + 100, upstream: 100 }));
+    const baselines = Array.from({ length: 20 }, () => 40);
+    expect(addedOverheads(calls, baselines)).toEqual(Array(20).fill(5));
+    // The network gets slower by 30 ms half way: the baselines beside each call follow it, so the overhead stays 5 ms
+    // (a single median over the run would report 35 ms for the slow half).
+    const drift = Array.from({ length: 40 }, (_, i) => (i < 20 ? 40 : 70));
+    const drifted = drift.map((network) => ({ wall: network + 5 + 100, upstream: 100 }));
+    const added = addedOverheads(drifted, drift, 2);
+    expect(Math.max(...added.slice(0, 17), ...added.slice(23))).toBe(5);
+    expect(percentile(added, 0.95)).toBeLessThanOrEqual(35);
+    // CPU the baseline never paid for shows: 12 ms on top of the same network.
+    expect(addedOverheads([{ wall: 40 + 12 + 100, upstream: 100 }], [40])).toEqual([12]);
+    expect(() => addedOverheads([{ wall: 1, upstream: 0 }], [])).toThrow(/one baseline for each call/);
+    expect(() => addedOverheads([], [])).toThrow(/one baseline for each call/);
+  });
+
+  it("[deployed-lib-needs-signin] an ended admin session, no session and a stale passkey sign-in are told apart from other failures", () => {
+    expect(needsSignIn("yugate grant revoke x failed: Your admin session has ended. Run: yugate login")).toBe(true);
+    expect(needsSignIn("yugate grant list failed: Not signed in. Run: yugate login --url <gateway>")).toBe(true);
+    expect(needsSignIn("failed: That change needs a passkey sign-in from the last 10 minutes. Run: yugate login")).toBe(true);
+    expect(needsSignIn("yugate grant revoke x failed: There is no such grant. See: yugate grant list")).toBe(false);
+    expect(needsSignIn("fetch failed (ECONNREFUSED)")).toBe(false);
+    expect(needsSignIn(undefined)).toBe(false);
   });
 
   it("[deployed-lib-harnesses] each of the four harnesses needs an active grant for default and a successful call", () => {

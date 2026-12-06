@@ -108,10 +108,18 @@ export DEPLOYED_SECOND_HOSTNAME_URL=https://yugate.yushanwebdev.workers.dev   # 
 scripts/check-001.sh --deployed https://gate.yushanweb.dev --cold-start --waive deployed-foreign-host
 ```
 
-The run needs the owner for one step: it prints an authorize URL for a client called `yugate check-001 (revoke me)`.
-Open it, sign in with the passkey, approve it for `default`. That grant is the `/mcp` token of the latency and GitHub
-cases; the check keeps it in memory only and revokes it at the end (and confirms the next request is refused). It takes
-about 20 minutes with `--cold-start` (15.5 idle minutes). Without the flag the cold start is NOT CHECKED, and
+The run needs the owner for one step, and for a second one with `--cold-start`. First it prints an authorize URL for a
+client called `yugate check-001 (revoke me)`. Open it, sign in with the passkey, approve it for `default`. That grant is
+the `/mcp` token of the latency and GitHub cases; the check keeps it in memory only and revokes it at the end (and
+confirms the next request is refused). It takes about 20 minutes with `--cold-start` (15.5 idle minutes).
+
+The `yugate` cases that need your admin session (`grant list`, `profile list`) run before the idle time. Your admin
+session ends after 15 idle minutes, and the check sends no admin request during the idle time (it would wake the object
+and spoil the cold start), so when the idle time is over the session has ended. The check then prints `Owner action` with
+the command: in another terminal run `node cli/yugate.mjs login --url https://gate.yushanweb.dev` (with the same
+`YUGATE_CONFIG_DIR` if you set one) and sign in with the passkey. The check polls for 5 minutes (`DEPLOYED_RELOGIN_SECONDS`),
+then revokes its own grant. If nobody signs in in time, `deployed-check-grant-revoked` FAILS and names the grant id and the
+exact revoke command: the grant is still active until you run it. Without the flag the cold start is NOT CHECKED, and
 the run fails unless it is waived too (`--waive deployed-cold-start`), which is fine for a first pass.
 
 Each case prints `ok`, `FAIL`, `NOT CHECKED` (with why) or `WAIVED`. Exit 0 means every case passed or was waived by
@@ -127,11 +135,11 @@ cannot be checked:
 | `deployed-setup-410`, `deployed-setup-secret-deleted` | `/setup` answers 410; `wrangler secret list` (the owner's login) shows no `YUGATE_SETUP_SECRET` and shows `YUGATE_KEK_K1` |
 | `deployed-egress-probe` | the saved probe result passed its DoH check |
 | `deployed-owner-approval`, `deployed-github-call` | the owner's step above; `github__get_me` returns a result (content not printed) |
-| `deployed-latency-warm` | p95 of Server-Timing `total` minus `upstream` over 200 warm `tools/call` is at most 15 ms. The Target says "for a client near the Durable Object's location": run it from a place near it |
-| `deployed-cold-start` | after 15.5 idle minutes the first call is at most 300 ms over the warm median (wall clock minus upstream time) |
+| `deployed-latency-warm` | p95 over 200 warm `tools/call` of: wall time at the client, minus Server-Timing `upstream`, minus an edge baseline, is at most 15 ms. The baseline is the wall time of a request the Worker answers itself (`/mcp` with no token, 401, never reaching the object), sent just before each call on the same kept-alive connection, and the median of the baselines around the call is used, so network drift cancels. Server-Timing `total` minus `upstream` is printed as information only: in production the Workers clock advances only on I/O, so it reads 0 and cannot see CPU or the hop to the object. The Target says "for a client near the Durable Object's location": run it from a place near it |
+| `deployed-cold-start` | after 15.5 idle minutes the first call is at most 300 ms over the warm baseline. Both sides open a new connection: the call is wall time minus `upstream`, the baseline is the median of 5 new-connection warm calls (wall minus `upstream`) taken just before the idle time. The line prints wall, upstream and baseline |
 | `deployed-harness-grants`, `deployed-harness-tool-calls` | `yugate grant list --json` shows each harness active for `default`; each has a recorded successful tool call (`lastToolOkAt`). That record does not say which tool, so it counts as a GitHub call only while `default` holds `github` alone; otherwise NOT CHECKED |
 | `deployed-mcp-list` | `claude mcp list` and `codex mcp list` name the gateway as connected (a line-level match; NOT CHECKED if a CLI is not installed) |
-| `deployed-check-grant-revoked` | the check's own grant is revoked and its token refused at once |
+| `deployed-check-grant-revoked` | the check's own grant is revoked and its token refused at once. After the cold start it needs your admin session: see the second owner step above |
 
 Not covered by any script, for the owner to record in Evidence from Workers observability and the request log: the
 p50 and p99 CPU time per MCP request over the observation, and per harness the protocol revision it spoke, how it

@@ -169,12 +169,23 @@ async function callTool(token, name) {
   assert.ok(body.result && !body.result.isError, JSON.stringify(body));
 }
 
-/** Runs the check as its own process and does the owner's step in the browser when it prints its URL. */
-async function runCheck(args, env = {}) {
+/** The stored admin session made one the gateway does not know: what 15 idle minutes do to it. */
+function endAdminSession() {
+  const file = join(config, "session.json");
+  const stored = JSON.parse(readFileSync(file, "utf8"));
+  writeFileSync(file, JSON.stringify({ ...stored, session: randomBytes(32).toString("base64url") }), { mode: 0o600 });
+}
+
+/**
+ * Runs the check as its own process and does the owner's steps when it prints them: approving in the browser and,
+ * with `endSession`, the admin session ending during the idle time and (with `relogin`) the owner signing in again.
+ */
+async function runCheck(args, env = {}, { endSession = false, relogin = false } = {}) {
   const run = start("scripts/check-001/deployed.mjs", [ISSUER, ...args], {
     env: {
       CHECK_DEPLOYED_LOOPBACK: "1",
-      DEPLOYED_IDLE_SECONDS: "2",
+      DEPLOYED_IDLE_SECONDS: "3",
+      DEPLOYED_RELOGIN_POLL_SECONDS: "1",
       DEPLOYED_GITHUB_TOOL: "github__whoami",
       DEPLOYED_SECOND_HOSTNAME_URL: "http://127.0.0.1:1",
       CHECK_DEPLOYED_SECRET_NAMES: '["YUGATE_KEK_K1"]',
@@ -185,6 +196,14 @@ async function runCheck(args, env = {}) {
   });
   const url = await until(() => /(http:\/\/localhost:\d+\/authorize\?\S+)/.exec(run.out)?.[1], "the approval URL");
   await approveAt(url, /^http:\/\/127\.0\.0\.1:\d+\/callback/);
+  if (endSession) {
+    await until(() => /idle for \d+ s/.test(run.out), "the idle time");
+    endAdminSession();
+  }
+  if (relogin) {
+    await until(() => /Owner action: your admin session ended/.test(run.out), "the request to sign in again");
+    await login();
+  }
   return run.done;
 }
 
@@ -239,7 +258,7 @@ async function run() {
     for (const name of ["Claude Code", "Codex CLI", "Claude Desktop", "Antigravity"]) await callTool(await harness(name), "github__whoami");
 
     await check("live-deployed-rehearsal-pass", async () => {
-      const result = await runCheck(["--cold-start", ...WAIVE]);
+      const result = await runCheck(["--cold-start", ...WAIVE], {}, { endSession: true, relogin: true });
       assert.equal(result.code, 0, result.out + result.err);
       for (const id of [
         "deployed-url", "deployed-401-challenge", "deployed-metadata", "deployed-origin-403", "deployed-second-hostname",
@@ -249,7 +268,15 @@ async function run() {
       assert.match(result.out, /WAIVED deployed-foreign-host/);
       assert.match(result.out, /WAIVED deployed-mcp-list/);
       assert.match(result.out, /passed with 2 waived case/);
-      assert.match(result.out, /gateway-added over 200 warm calls/);
+      assert.match(result.out, /added over 200 warm calls \(wall minus upstream minus edge baseline\): p50 \S+ ms, p95 \S+ ms, max \S+ ms; edge baseline median/);
+      assert.match(result.out, /Server-Timing total minus upstream, informational/);
+      assert.match(result.out, /first call after 3 s, on a new connection: -?\d+ ms over the warm baseline \(wall \d+ ms - upstream \d+ ms - baseline \d+ ms; baseline is the median of 5 new-connection warm calls/);
+      // The harness cases come before the idle time (no admin request wakes the object during it), the revoke after.
+      const at = (text) => result.out.indexOf(text);
+      assert.ok(at("ok deployed-harness-tool-calls") < at("idle for 3 s"), "the harness cases must run before the idle time");
+      assert.ok(at("idle for 3 s") < at("ok deployed-cold-start") && at("ok deployed-cold-start") < at("Owner action: your admin session ended"));
+      assert.ok(at("Owner action: your admin session ended") < at("ok deployed-check-grant-revoked"));
+      assert.match(result.out, /node cli\/yugate\.mjs login --url http:\/\/localhost:\d+/);
       // No token, code or authorization header is ever printed.
       assert.ok(!TOKEN_SHAPE.test(result.out + result.err), "the output holds a token");
       assert.ok(!/code_verifier|refresh_token|Bearer owner/.test(result.out + result.err));
@@ -282,6 +309,23 @@ async function run() {
       // Its own grant is revoked even so.
       const grants = JSON.parse(await ok(["grant", "list", "--json"]));
       assert.equal(grants.filter((g) => g.clientName.startsWith("yugate check-001") && g.status === "revoked").length, 2);
+    });
+
+    await check("live-deployed-rehearsal-relogin-timeout", async () => {
+      // The admin session ends during the idle time and nobody signs in again: the check fails loudly, names its
+      // grant and the revoke command, and the grant is still active (the check cannot revoke without the owner).
+      const result = await runCheck(["--cold-start", ...WAIVE], { DEPLOYED_RELOGIN_SECONDS: "3" }, { endSession: true });
+      assert.equal(result.code, 1, result.out);
+      assert.match(result.out, /ok deployed-cold-start/);
+      assert.match(result.out, /Owner action: your admin session ended/);
+      const id = /FAIL deployed-check-grant-revoked: no admin sign-in within 3 s, so grant (\S{16}) \("yugate check-001 \(revoke me\)"\) is STILL ACTIVE\. Revoke it now: .*node cli\/yugate\.mjs grant revoke \1/.exec(result.out)?.[1];
+      assert.ok(id, `the failure does not name the grant and the revoke command:\n${result.out}`);
+      assert.match(result.out, /THE CHECK'S GRANT \S+ IS STILL ACTIVE/);
+      await login();
+      const left = JSON.parse(await ok(["grant", "list", "--json"])).find((g) => g.id === id);
+      assert.equal(left?.status, "active", "the grant should be left active for the owner to revoke");
+      await ok(["grant", "revoke", id]);
+      assert.equal(JSON.parse(await ok(["grant", "list", "--json"])).find((g) => g.id === id)?.status, "revoked");
     });
 
     await check("live-deployed-rehearsal-bad-input", async () => {

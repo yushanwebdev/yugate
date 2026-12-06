@@ -6,23 +6,27 @@
 // Usage: node scripts/check-001/deployed.mjs <https-url> [--cold-start] [--waive <case-id>]...
 // Environment (see docs/deploy.md): EGRESS_PROBE_RESULT, YUGATE_CONFIG_DIR (the CLI's session), DEPLOYED_GITHUB_TOOL,
 // DEPLOYED_GITHUB_ARGS, DEPLOYED_GITHUB_LABEL, DEPLOYED_HARNESS_NAMES, DEPLOYED_SECOND_HOSTNAME_URL,
-// DEPLOYED_WORKER_NAME, DEPLOYED_APPROVAL_SECONDS.
+// DEPLOYED_WORKER_NAME, DEPLOYED_APPROVAL_SECONDS, DEPLOYED_RELOGIN_SECONDS.
 // `CHECK_DEPLOYED_LOOPBACK=1` (the rehearsal in test/e2e/deployed/run.mjs only) allows an http loopback URL, a
-// shorter idle time for the cold start (DEPLOYED_IDLE_SECONDS) and the secret names given in
+// shorter idle time for the cold start (DEPLOYED_IDLE_SECONDS), a shorter poll of the sign-in wait
+// (DEPLOYED_RELOGIN_POLL_SECONDS) and the secret names given in
 // CHECK_DEPLOYED_SECRET_NAMES instead of a `wrangler secret list`.
 //
 // Secrets: the check's own access and refresh tokens, its code and PKCE verifier live in memory. Nothing is written
 // to disk, and every line printed passes through a redactor that knows them.
 /* global fetch, AbortSignal, URLSearchParams, setTimeout */
 import { spawnSync } from "node:child_process";
+import { Buffer } from "node:buffer";
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { createServer } from "node:http";
+import { Agent as HttpAgent, createServer, request as httpRequest } from "node:http";
+import { Agent as HttpsAgent, request as httpsRequest } from "node:https";
 import { performance } from "node:perf_hooks";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import {
-  harnessPatterns, judgeHarnesses, judgeProbe, listedAsConnected, modernRequest, NotChecked, percentile, redactor, serverTiming, Verdicts,
+  addedOverheads, harnessPatterns, judgeHarnesses, judgeProbe, listedAsConnected, median, modernRequest, needsSignIn, NotChecked, percentile,
+  redactor, serverTiming, Verdicts,
 } from "./deployed-lib.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -30,6 +34,8 @@ const LATENCY_P95_MS = 15;
 const COLD_START_MS = 300;
 const WARM_CALLS = 200;
 const IDLE_SECONDS = 15 * 60 + 30;
+const COLD_BASELINE_CALLS = 5;
+const EDGE_BASELINE_RADIUS = 5;
 const CHECK_CLIENT = "yugate check-001 (revoke me)";
 const env = process.env;
 
@@ -110,6 +116,17 @@ function yugate(...argv) {
   return run.stdout;
 }
 
+/** True when the command succeeded, false when it needs the owner to sign in again; anything else throws. */
+function yugateOrSignIn(...argv) {
+  try {
+    yugate(...argv);
+    return true;
+  } catch (error) {
+    if (needsSignIn(error.message)) return false;
+    throw error;
+  }
+}
+
 // ---- the check's own approval --------------------------------------------------------------------------------------
 const session = { token: null, refresh: null, expiresAt: 0, grantId: null, clientId: null };
 
@@ -188,24 +205,62 @@ async function ensureToken(minimumSeconds = 120) {
 }
 
 // ---- /mcp, by hand: one stateless 2026-07-28 client -----------------------------------------------------------------
-let rpcId = 0;
-async function rpc(method, params) {
-  const id = ++rpcId;
-  const started = performance.now();
-  const request = modernRequest(method, params, id);
-  const response = await http("/mcp", {
-    method: "POST",
-    headers: { ...request.headers, Authorization: `Bearer ${session.token}` },
-    body: request.body,
+const newAgent = (keepAlive) => new (parsed.protocol === "https:" ? HttpsAgent : HttpAgent)({ keepAlive, maxSockets: 1 });
+const keptAlive = newAgent(true);
+
+/**
+ * One timed request: from sending to the last byte of the answer. `fresh` opens a new TCP (and TLS) connection for it
+ * and closes it after; otherwise every request shares one kept-alive connection, so a run's requests pay for the
+ * connection once. Never follows a redirect.
+ */
+function timedRequest(path, { method = "POST", headers = {}, body = "", fresh = false }) {
+  const agent = fresh ? newAgent(false) : keptAlive;
+  return new Promise((resolve, reject) => {
+    const started = performance.now();
+    const fail = (error) => reject(new Error(`${method} ${BASE}${path}: ${error.message}${error.code ? ` (${error.code})` : ""}`, { cause: error }));
+    const send = parsed.protocol === "https:" ? httpsRequest : httpRequest;
+    const outgoing = send(`${BASE}${path}`, { method, agent, timeout: 20_000, headers: { ...headers, "Content-Length": Buffer.byteLength(body) } }, (response) => {
+      const chunks = [];
+      response.on("data", (chunk) => chunks.push(chunk));
+      response.on("error", fail);
+      response.on("end", () => {
+        if (fresh) agent.destroy();
+        resolve({ status: response.statusCode, headers: response.headers, text: Buffer.concat(chunks).toString("utf8"), wall: performance.now() - started });
+      });
+    });
+    outgoing.on("timeout", () => outgoing.destroy(new Error("no answer within 20 s")));
+    outgoing.on("error", (error) => {
+      if (fresh) agent.destroy();
+      fail(error);
+    });
+    outgoing.end(body);
   });
-  const wall = performance.now() - started;
+}
+
+let rpcId = 0;
+async function rpc(method, params, { fresh = false } = {}) {
+  const request = modernRequest(method, params, ++rpcId);
+  const response = await timedRequest("/mcp", { headers: { ...request.headers, Authorization: `Bearer ${session.token}` }, body: request.body, fresh });
   const frame = response.text.trim().startsWith("{") ? JSON.parse(response.text) : null;
-  return { status: response.status, wall, timing: serverTiming(response.headers.get("server-timing")), result: frame?.result, error: frame?.error };
+  return {
+    status: response.status, wall: response.wall, timing: serverTiming(response.headers["server-timing"] ?? null), result: frame?.result, error: frame?.error,
+  };
+}
+
+/**
+ * What the Worker answers by itself, without waking the Durable Object: `/mcp` with no token is a 401 at the edge
+ * (src/worker.ts). Same body and connection as a call, so a call minus this is what the object, and the hop to it, added.
+ */
+async function edgeBaseline() {
+  const request = modernRequest("tools/call", { name: githubTool(), arguments: githubArguments() }, ++rpcId);
+  const response = await timedRequest("/mcp", { headers: request.headers, body: request.body });
+  expect(response.status === 401, `the edge baseline (/mcp without a token) answered ${response.status}, not 401`);
+  return response.wall;
 }
 
 const githubTool = () => env.DEPLOYED_GITHUB_TOOL || `${env.DEPLOYED_GITHUB_LABEL || "github"}__get_me`;
 const githubArguments = () => (env.DEPLOYED_GITHUB_ARGS ? JSON.parse(env.DEPLOYED_GITHUB_ARGS) : {});
-const callGithub = () => rpc("tools/call", { name: githubTool(), arguments: githubArguments() });
+const callGithub = (options) => rpc("tools/call", { name: githubTool(), arguments: githubArguments() }, options);
 
 function toolWorked(answer) {
   expect(answer.status === 200, `/mcp answered ${answer.status}`);
@@ -331,44 +386,36 @@ async function main() {
     return `${githubTool()} returned a result (${answer.result.content?.length ?? 0} content block(s), not printed)`;
   });
 
-  let warmOverheads = [];
   await check("deployed-latency-warm", async () => {
     await ensureToken();
     for (let i = 0; i < 5; i++) toolWorked(await callGithub());
-    const added = [];
-    const overheads = [];
+    // The Workers clock advances only on I/O, so Server-Timing `total` minus `upstream` is 0 by construction in
+    // production: it cannot see CPU or the hop from the Worker to the object. The figure is measured at the client:
+    // wall time of each call, minus the upstream's time, minus an edge request sent just before it on the same
+    // connection (the 401 the Worker answers itself).
+    const calls = [];
+    const baselines = [];
     for (let i = 0; i < WARM_CALLS; i++) {
+      baselines.push(await edgeBaseline());
       const answer = await callGithub();
       toolWorked(answer);
       expect(answer.timing, "a response has no Server-Timing total and upstream");
-      added.push(answer.timing.total - answer.timing.upstream);
-      overheads.push(answer.wall - answer.timing.upstream);
+      calls.push(answer);
     }
-    warmOverheads = overheads;
+    const added = addedOverheads(calls.map((c) => ({ wall: c.wall, upstream: c.timing.upstream })), baselines, EDGE_BASELINE_RADIUS);
+    const round = (n) => Math.round(n * 10) / 10;
     const p95 = percentile(added, 0.95);
-    const line = `gateway-added over ${added.length} warm calls: p50 ${percentile(added, 0.5)} ms, p95 ${p95} ms, max ${Math.max(...added)} ms`;
+    const line =
+      `added over ${added.length} warm calls (wall minus upstream minus edge baseline): p50 ${round(percentile(added, 0.5))} ms, ` +
+      `p95 ${round(p95)} ms, max ${round(Math.max(...added))} ms; edge baseline median ${round(median(baselines))} ms, ` +
+      `wall median ${round(median(calls.map((c) => c.wall)))} ms, upstream median ${round(median(calls.map((c) => c.timing.upstream)))} ms; ` +
+      `Server-Timing total minus upstream, informational: p95 ${round(percentile(calls.map((c) => c.timing.total - c.timing.upstream), 0.95))} ms`;
     expect(p95 <= LATENCY_P95_MS, `${line}; p95 is over ${LATENCY_P95_MS} ms`);
     return line;
   });
 
-  await check("deployed-cold-start", async () => {
-    if (!coldStart) throw new NotChecked("opt-in: run with --cold-start (it waits 15 idle minutes)");
-    if (warmOverheads.length === 0) throw new NotChecked("it needs the warm baseline of deployed-latency-warm");
-    // Before the idle time, so that no request touches the gateway during it.
-    await ensureToken(25 * 60);
-    const idle = loopbackAllowed ? Number(env.DEPLOYED_IDLE_SECONDS ?? IDLE_SECONDS) : IDLE_SECONDS;
-    say(`    idle for ${idle} s, no requests`);
-    for (let left = idle; left > 0; left -= 300) await new Promise((resolve) => setTimeout(resolve, Math.min(left, 300) * 1000));
-    const answer = await callGithub();
-    toolWorked(answer);
-    expect(answer.timing, "the response has no Server-Timing");
-    const baseline = percentile(warmOverheads, 0.5);
-    const cold = answer.wall - answer.timing.upstream - baseline;
-    const line = `first call after ${idle} s: ${Math.round(cold)} ms over the warm median (Server-Timing added ${answer.timing.total - answer.timing.upstream} ms)`;
-    expect(cold <= COLD_START_MS, `${line}; over ${COLD_START_MS} ms`);
-    return line;
-  });
-
+  // The cases that need the admin session come before the idle time: it ends after 15 idle minutes, and any admin
+  // request during the idle time would wake the object and spoil the cold start.
   let grants = [];
   await check("deployed-harness-grants", async () => {
     grants = json(yugate("grant", "list", "--json"), "`yugate grant list --json`");
@@ -409,9 +456,76 @@ async function main() {
     return outputs.join(" | ");
   });
 
+  await check("deployed-cold-start", async () => {
+    if (!coldStart) throw new NotChecked("opt-in: run with --cold-start (it waits 15 idle minutes)");
+    // Before the idle time, so that no request touches the gateway during it.
+    await ensureToken(25 * 60);
+    // The idle time closes the client's sockets, so the first call opens a new connection. Its baseline does too:
+    // the median of a few warm calls, each on a connection of its own, taken just before the idle time.
+    const warm = [];
+    for (let i = 0; i < COLD_BASELINE_CALLS; i++) {
+      const answer = await callGithub({ fresh: true });
+      toolWorked(answer);
+      expect(answer.timing, "a response has no Server-Timing");
+      warm.push(answer.wall - answer.timing.upstream);
+    }
+    const baseline = median(warm);
+    const idle = loopbackAllowed ? Number(env.DEPLOYED_IDLE_SECONDS ?? IDLE_SECONDS) : IDLE_SECONDS;
+    say(`    idle for ${idle} s, no requests`);
+    for (let left = idle; left > 0; left -= 300) await new Promise((resolve) => setTimeout(resolve, Math.min(left, 300) * 1000));
+    const answer = await callGithub({ fresh: true });
+    toolWorked(answer);
+    expect(answer.timing, "the response has no Server-Timing");
+    const cold = answer.wall - answer.timing.upstream - baseline;
+    const round = (n) => Math.round(n);
+    const line =
+      `first call after ${idle} s, on a new connection: ${round(cold)} ms over the warm baseline ` +
+      `(wall ${round(answer.wall)} ms - upstream ${round(answer.timing.upstream)} ms - baseline ${round(baseline)} ms; ` +
+      `baseline is the median of ${warm.length} new-connection warm calls, ${round(Math.min(...warm))} to ${round(Math.max(...warm))} ms; ` +
+      `Server-Timing added ${round(answer.timing.total - answer.timing.upstream)} ms, informational)`;
+    expect(cold <= COLD_START_MS, `${line}; over ${COLD_START_MS} ms`);
+    return line;
+  });
+
   await check("deployed-check-grant-revoked", async () => {
     if (!session.grantId) throw new NotChecked("the check has no grant of its own to revoke");
-    yugate("grant", "revoke", session.grantId);
+    const revoke = ["grant", "revoke", session.grantId];
+    const stillActive = (reason) =>
+      new Error(`${reason}. Grant ${session.grantId} ("${CHECK_CLIENT}") may be STILL ACTIVE. Revoke it: YUGATE_URL=${BASE} node cli/yugate.mjs grant revoke ${session.grantId}`);
+    let first;
+    try {
+      first = yugateOrSignIn(...revoke);
+    } catch (error) {
+      throw stillActive(error.message);
+    }
+    if (!first) {
+      // The 15 idle minutes ended the owner's admin session. Wait for a new sign-in, polling with a cheap admin call.
+      const seconds = Number(env.DEPLOYED_RELOGIN_SECONDS ?? 300);
+      const poll = Number(env.DEPLOYED_RELOGIN_POLL_SECONDS ?? 5);
+      const login = `node cli/yugate.mjs login --url ${BASE}`;
+      say("");
+      say("    Owner action: your admin session ended while the gateway idled. Sign in again now, in another terminal");
+      say(`    (from the yugate directory, with the same YUGATE_CONFIG_DIR if you set one): ${login}`);
+      say(`    The check then revokes its own grant ${session.grantId}. ${seconds} s.`);
+      say("");
+      const deadline = Date.now() + seconds * 1000;
+      let revoked = false;
+      while (!revoked && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, poll * 1000));
+        try {
+          revoked = yugateOrSignIn("grant", "list", "--json") && yugateOrSignIn(...revoke);
+        } catch (error) {
+          throw stillActive(error.message);
+        }
+      }
+      if (!revoked) {
+        say(`    THE CHECK'S GRANT ${session.grantId} IS STILL ACTIVE.`);
+        throw new Error(
+          `no admin sign-in within ${seconds} s, so grant ${session.grantId} ("${CHECK_CLIENT}") is STILL ACTIVE. ` +
+            `Revoke it now: ${login} && YUGATE_URL=${BASE} node cli/yugate.mjs grant revoke ${session.grantId}`,
+        );
+      }
+    }
     const answer = await rpc("tools/list", {});
     expect(answer.status === 401, `the very next request with the revoked token answered ${answer.status}, not 401`);
     return `grant ${session.grantId} revoked; its token is refused`;

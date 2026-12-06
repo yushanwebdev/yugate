@@ -1,5 +1,8 @@
 // Types for test/deployed-check.test.ts; the library is plain JavaScript.
 export function percentile(values: number[], p: number): number;
+export function median(values: number[]): number;
+export function addedOverheads(calls: { wall: number; upstream: number }[], baselines: number[], radius?: number): number[];
+export function needsSignIn(message: string | undefined): boolean;
 export function serverTiming(header: string | null | undefined): { total: number; upstream: number } | null;
 export interface Harness { key: string; label: string; pattern: RegExp }
 export const HARNESSES: Harness[];
