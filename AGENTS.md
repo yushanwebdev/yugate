@@ -110,6 +110,10 @@ Delete a row once the mistake is impossible.
 - In a sandbox that cannot write `~/Library`, point `WRANGLER_LOG_PATH`, `WRANGLER_REGISTRY_PATH`
   and `MINIFLARE_REGISTRY_PATH` at a temp directory (`scripts/check-001.sh` already does).
 
+- `wrangler.jsonc` is the production config: the one custom domain, `workers_dev` and preview URLs off, `YUGATE_KEK_K1` in
+  `secrets.required` (a deploy refuses without it; local runs and vitest only warn), and `YUGATE_ISSUER` in `vars`. Local
+  runs override the issuer with `--var` or a test binding; one that forgets gets 403 from the Host check, not production
+  behaviour. `test/deploy-config.test.ts` keeps the issuer equal to the route.
 - `globalThis.fetch` is the egress guard (`src/egress/`): an anonymous GET only. Anything with a
   credential or a body goes through `credentialedFetch`.
 - The MCP SDK client wraps whatever its custom `fetch` throws: to report an egress refusal, keep the

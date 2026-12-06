@@ -491,3 +491,7 @@ scan-selftest-redirect-cli	9
 scan-selftest-redirect-script	9
 mcp-catalog-stale-no-kek	8,9
 connect-oauth-profiles-malformed	6
+deploy-config-issuer-is-route	12
+deploy-config-one-hostname	12
+deploy-config-secrets	12
+deploy-config-rate-limits	12

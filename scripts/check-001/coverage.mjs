@@ -1,19 +1,24 @@
 // Every case names its criteria in criteria.tsv (`-` for a case that tests a fixture, not yugate), every
 // listed case ran and passed, and every criterion except 12 (the deployed check) has a passing case.
+// A row with `deployed` in its third column belongs to `check-001.sh --deployed`: it is not run here, and it
+// may name only criterion 12. Other cases may name 12 too (the deploy configuration), but no local run
+// satisfies it: the deployed check does.
 // Usage: node coverage.mjs <vitest-json> <file of passed live case ids>
 import { readFileSync } from "node:fs";
 
 const [vitestJson, livePassed] = process.argv.slice(2);
-const rows = readFileSync(new URL("./criteria.tsv", import.meta.url), "utf8")
+const allRows = readFileSync(new URL("./criteria.tsv", import.meta.url), "utf8")
   .split("\n")
   .filter((line) => line && !line.startsWith("#"))
   .map((line) => line.split("\t"));
+const rows = allRows.filter(([, , mode]) => mode !== "deployed");
 const listed = new Map(rows.map(([id, criteria]) => [id, criteria === "-" ? [] : (criteria ?? "").split(",").map(Number)]));
 const errors = [];
-if (listed.size !== rows.length) errors.push("criteria.tsv lists a case twice");
-for (const [id, criteria] of listed) {
-  if (!criteria.every((c) => Number.isInteger(c) && c >= 1 && c <= 13)) errors.push(`${id}: no valid criterion`);
-  if (criteria.includes(12)) errors.push(`${id}: criterion 12 is checked by --deployed only`);
+if (new Set(allRows.map(([id]) => id)).size !== allRows.length) errors.push("criteria.tsv lists a case twice");
+for (const [id, criteria] of listed) if (!criteria.every((c) => Number.isInteger(c) && c >= 1 && c <= 13)) errors.push(`${id}: no valid criterion`);
+for (const [id, criteria, mode] of allRows) {
+  if (mode !== undefined && mode !== "deployed") errors.push(`${id}: unknown mode ${mode}`);
+  if (mode === "deployed" && criteria !== "12") errors.push(`${id}: a deployed case names criterion 12 only`);
 }
 
 const passed = new Set(readFileSync(livePassed, "utf8").split("\n").filter(Boolean));
