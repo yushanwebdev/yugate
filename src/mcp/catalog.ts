@@ -1,8 +1,9 @@
 /**
  * A connection's tool catalog (criterion 8, ADR-0007): fetched from the upstream, served from memory
  * for the upstream's `ttlMs` (60 s when it gives none), kept in `tool_catalog` with sticky exposed
- * names, and served from there for up to 24 hours when the upstream fails; after that the
- * connection is left out and the failure is logged.
+ * names, and served from there for up to 24 hours when the upstream fails (redacted again with the
+ * connection's current credentials: stored rows are not trusted); after that the connection is left
+ * out and the failure is logged.
  */
 import type { KekSource } from "../crypto/envelope";
 import { readCredential } from "../connections/credentials";

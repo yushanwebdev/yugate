@@ -300,6 +300,21 @@ async function run() {
       assert.ok(after.includes("oauth-work__whoami") && after.includes("oauth-home__whoami"), after.join(", "));
     });
 
+    await check("live-oauth-intended-profiles", async () => {
+      // Added for `team`: the sign-in step and the bare confirmation both stay with `team`, never `default`.
+      await ok(["profile", "create", "team"]);
+      const added = await ok(["connection", "add", "oauth-team", UPSTREAM, "--oauth", "--profile", "team", "--yes"]);
+      assert.match(added, /Then: yugate connection confirm oauth-team --profile team\b/);
+      const link = await ok(["connection", "signin", "oauth-team", "--no-browser"]);
+      assert.match(link, /run: yugate connection confirm oauth-team --profile team\b/);
+      await signIn("oauth-team", "work");
+      assert.match(await ok(["connection", "list"]), /oauth-team\s+oauth\s+ready\s+\S+\s+\(none\)/);
+      assert.match(await ok(["connection", "confirm", "oauth-team", "--yes"]), /Added oauth-team to team\./);
+      const list = await ok(["connection", "list"]);
+      assert.match(list, /oauth-team\s+oauth\s+ready\s+\S+\s+team$/m);
+      assert.doesNotMatch(await ok(["profile", "list"]), /default\s.*oauth-team/);
+    });
+
     await check("live-oauth-two-accounts", async () => {
       await signIn("oauth-work", "work");
       await signIn("oauth-home", "personal");

@@ -461,3 +461,4 @@ connect-oauth-confirm-profiles-changed	6,7
 mcp-catalog-stale-resanitised	8,9
 mcp-catalog-label-secret	9
 reconnect-barrier-ticket-insert	10,11
+live-oauth-intended-profiles	6,7

@@ -20,7 +20,8 @@ const USAGE = `usage:
       the connection is saved in no profile: sign in, then confirm its tools
   yugate connection signin <label> [--no-browser]
   yugate connection confirm <label> [--profile <name>]... [--yes]
-      after signing in: shows the tools and adds the connection to the profiles (default if none)
+      after signing in: shows the tools and adds the connection to the profiles it was added for
+      (--profile, if given, must name exactly those)
   yugate connection list
   yugate grant list [--json]
   yugate grant revoke <grant-id>
@@ -79,19 +80,24 @@ async function grantRevoke(id) {
   say(status === "already_revoked" ? `Grant ${printable(id)} was already revoked.` : `Revoked grant ${printable(id)}.`);
 }
 
+/** The command that confirms a pending connection for the profiles it was added for. */
+const confirmCommand = (label, profiles) =>
+  `yugate connection confirm ${printable(label)}${profiles.map((name) => ` --profile ${printable(name)}`).join("")}`;
+
 /** The sign-in link for an OAuth connection: shown, and opened unless `--no-browser`. */
 async function connectionSignin(label, options) {
-  const { url } = await admin("/admin/connections/signin", { label });
+  const { url, pendingProfiles } = await admin("/admin/connections/signin", { label });
   say(`Sign in to ${printable(label)} with your passkey, then at the upstream server. The link works once, for 5 minutes:`);
   say(url);
   if (!options["no-browser"]) openBrowser(url);
-  say(`\nWhen you have signed in, run: yugate connection confirm ${printable(label)}`);
+  // Only a connection that was never confirmed has a confirmation to run; it is for the profiles it was added for.
+  if (pendingProfiles) say(`\nWhen you have signed in, run: ${confirmCommand(label, pendingProfiles)}`);
 }
 
 /** After sign-in: shows the tools the connection would pass on, and adds it to profiles only on a yes. */
 async function connectionConfirm(label, options) {
   const request = { label, profiles: options.profile ?? [] };
-  const { tools, profiles } = await admin("/admin/connections/tools", request);
+  const { tools, profiles, previewToken } = await admin("/admin/connections/tools", request);
   say(`${printable(label)}\n\nTools (${tools.length}):`);
   for (const tool of tools) say(`  ${printable(tool.name, 80)}  ${printable(tool.description, 100)}`.trimEnd());
   say("\nIt would join these profiles, next to their connections:");
@@ -105,7 +111,8 @@ async function connectionConfirm(label, options) {
   } finally {
     from.close();
   }
-  const saved = await admin("/admin/connections/confirm", request);
+  // The token ties the yes to what was shown: if the tools or the profiles change meanwhile, it is refused.
+  const saved = await admin("/admin/connections/confirm", { label, previewToken });
   say(`Added ${printable(saved.label)} to ${names(saved.profiles)}.`);
 }
 
@@ -158,10 +165,9 @@ async function connectionAdd(label, url, options) {
     const saved = await admin("/admin/connections", request);
     if (oauth) {
       // Saved in no profile: no harness sees it before the owner has seen its tools.
-      const named = (options.profile ?? []).map((name) => ` --profile ${printable(name)}`).join("");
       say(`Registered ${printable(saved.label)}. It is in no profile yet.`);
       say(`Next: yugate connection signin ${printable(saved.label)}`);
-      say(`Then: yugate connection confirm ${printable(saved.label)}${named}`);
+      say(`Then: ${confirmCommand(saved.label, saved.pendingProfiles ?? profiles.map((p) => p.name))}`);
     } else {
       say(`Added ${printable(saved.label)} to ${names(saved.profiles)}.`);
     }
