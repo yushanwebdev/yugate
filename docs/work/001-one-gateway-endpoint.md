@@ -1520,7 +1520,7 @@ an upgrade), `grant-alarm-platform`, and the `live-*` cases, below.
 
 | Removed | Failed |
 |---|---|
-| the `/token` wrapper (route bypassed) | 20 cases, among them `token-refresh-lost-response`, `-older`, `-thief-*`, `-concurrent`, `-reach`, `token-lifetime-absolute`, `-idle`, `token-code-reuse`, `grant-revoke-failure`; live: `FAIL [live-token-anonymous]` (`{"status":401,"body":{"error":"invalid_client"…}}`: the library looked the client up) |
+| the `/token` wrapper (route bypassed) | 21 cases, among them `token-refresh-lost-response`, `-older`, `-thief-*`, `-concurrent`, `-reach`, `token-lifetime-absolute`, `-idle`, `token-code-reuse`, `grant-revoke-failure`; live: `FAIL [live-token-anonymous]` (`{"status":401,"body":{"error":"invalid_client"…}}`: the library looked the client up) |
 | post-check for a revoke during a refresh | `token-post-check` |
 | predecessor always accepted | `token-refresh-late`, `-thief-repeat`, `-concurrent` |
 | the 10-minute window | `token-refresh-late` |
@@ -1612,8 +1612,8 @@ failed still passes the library's token check at `/mcp` (the seam answers 501).
   again with nothing left).
 - Revocation cleanup retry: `grant-revoke-failure` (the marker is honoured, the alarm is armed about a
   minute out, a second failure backs off to two minutes, then a run without the fault finishes the
-  cleanup), `grant-revoke-pages` (1,001 tokens and then 2,345 on one grant: none left, a neighbour's
-  untouched), `grant-revoke-pages-failure` (the list of the second page fails, the alarm finishes).
+  cleanup), `grant-revoke-pages` (2,345 tokens on one grant, three pages of the adapter's 1,000: none left, a
+  neighbour's untouched), `grant-revoke-pages-failure` (the list of the second page fails, the alarm finishes).
 
 **Chosen here (not given by the Plan).**
 
