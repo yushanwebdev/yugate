@@ -279,6 +279,7 @@ async function run() {
     assert.match(await page.textContent("main"), /oauthfix\.test/);
     await page.click("#continue");
     await until(() => target, "the redirect to the upstream");
+    await page.waitForURL("https://oauthfix.test/**");
     await context.unroute("https://oauthfix.test/**");
     return target;
   }
