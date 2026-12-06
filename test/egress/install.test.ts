@@ -74,4 +74,15 @@ describe("dev mapping", () => {
     expect(await codeOf(guard.fetch("http://127.0.0.1:9101/"))).toBe("scheme");
     expect(net.sent).toHaveLength(1);
   });
+
+  it.each(["//elsewhere.test/x", "/\\elsewhere.test/x", "//elsewhere.test:9999/x?y=1", "/\\/elsewhere.test"])(
+    "[egress-dev-map-authority] the path %s stays on the mapped fixture origin",
+    async (path) => {
+      const net = fakeNet({ "keyfix.test": { a: [PUBLIC] } });
+      const guard = net.guard({ devOrigins: new Map([["https://keyfix.test", "http://127.0.0.1:9101"]]) });
+      await guard.fetch(`https://keyfix.test${path}`);
+      expect(net.sent).toHaveLength(1);
+      expect(new URL(net.sent[0]!.url).origin).toBe("http://127.0.0.1:9101");
+    },
+  );
 });

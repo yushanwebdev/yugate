@@ -10,7 +10,12 @@ import { Semaphore } from "./limits";
 import type { ExposedTool } from "./definition";
 
 /** How a request to an upstream server is sent; tests replace it. */
-export type UpstreamTransport = (destination: Destination, kind: "tools_list" | "tool_call" | "token") => typeof fetch;
+export type UpstreamTransport = (
+  destination: Destination,
+  kind: "tools_list" | "tool_call" | "token",
+  /** The authorization point, run synchronously at the last moment before the bytes go out. */
+  beforeSend?: () => boolean,
+) => typeof fetch;
 
 /** A connection's tools as last fetched (or last stored, when the upstream failed). */
 export interface CatalogEntry {

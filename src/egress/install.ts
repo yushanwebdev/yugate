@@ -30,8 +30,8 @@ export const guardedFetch = (async (input: RequestInfo | URL, init?: RequestInit
 
 /** Pass this to anything that sends a credential, e.g. the MCP client transport's `fetch`. */
 export const credentialedFetch =
-  (destination: Destination, kind: Exclude<RequestClass, "metadata">) =>
+  (destination: Destination, kind: Exclude<RequestClass, "metadata">, beforeSend?: () => boolean) =>
   async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> =>
-    current().credentialed(destination, kind)(input, init);
+    current().credentialed(destination, kind, beforeSend)(input, init);
 
 globalThis.fetch = guardedFetch;

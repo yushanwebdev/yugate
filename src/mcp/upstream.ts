@@ -50,21 +50,26 @@ function upstreamFetch({ state, sql, keks }: UpstreamDeps, connection: Connectio
     // The SDK opens a GET stream and ends sessions with DELETE; neither is wanted (no sessions).
     if (init?.method === "GET" || init?.method === "DELETE") return new Response(null, { status: 405 });
     if (!scope) throw new Refused("no scope");
-    const send = state.transport({ origin }, scope.kind === "call" ? "tool_call" : "tools_list");
+    const kind = scope.kind === "call" ? "tool_call" : "tools_list";
     /** One request with the scope's current credential, after the authorization point. */
     const attempt = async (): Promise<Response> => {
       const headers = new Headers(init?.headers);
       for (const name of ["Authorization", "Cookie", "Proxy-Authorization"]) headers.delete(name);
       for (const [name, value] of Object.entries(scope.acquired.headers)) headers.set(name, value);
-      // The authorization point: no await between this check and handing the request on.
-      if (scope.principal && !stillAllowed(sql, scope.principal, { id: scope.connection.id, generation: scope.acquired.generation })) {
+      const allowed = () => {
+        if (!scope.principal || stillAllowed(sql, scope.principal, { id: scope.connection.id, generation: scope.acquired.generation })) return true;
         scope.refused = true;
-        throw new Refused("not allowed");
-      }
+        return false;
+      };
+      // The authorization point, early: no point resolving a name for a request that is already refused.
+      if (!allowed()) throw new Refused("not allowed");
+      // And again at the final transport boundary, after DNS and body preparation, with nothing awaited between it and the send.
+      const send = state.transport({ origin }, kind, allowed);
       const started = Date.now();
       try {
         return await send(input, { ...init, headers });
       } catch (error) {
+        if (scope.refused) throw new Refused("not allowed");
         if (error instanceof EgressError) scope.egress = error;
         throw error;
       } finally {

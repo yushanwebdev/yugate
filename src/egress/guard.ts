@@ -54,7 +54,13 @@ export function createGuard(options: GuardOptions) {
       if (!isPublic) throw new EgressError("private_address");
     }
     const mapped = devOrigins?.get(checked.origin);
-    return mapped ? new URL(checked.pathname + checked.search, mapped) : checked;
+    if (!mapped) return checked;
+    // Only the path and query move over: resolving them as a reference could change the authority.
+    const target = new URL(mapped);
+    target.pathname = checked.pathname;
+    target.search = checked.search;
+    if (target.origin !== mapped) throw new EgressError("destination");
+    return target;
   }
 
   async function anonymous(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
@@ -90,7 +96,11 @@ export function createGuard(options: GuardOptions) {
     }
   }
 
-  function credentialed(destination: Destination, kind: Exclude<RequestClass, "metadata">) {
+  /**
+   * `beforeSend` is the caller's authorization point: it runs synchronously at the last moment, after
+   * the name check, the address check and the body are ready, and a false answer sends nothing.
+   */
+  function credentialed(destination: Destination, kind: Exclude<RequestClass, "metadata">, beforeSend?: () => boolean) {
     return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
       const request = new Request(input, init);
       const url = new URL(request.url);
@@ -103,11 +113,10 @@ export function createGuard(options: GuardOptions) {
       try {
         const target = await exchange.bounded(admit(url));
         const body = request.body ? await exchange.bounded(request.arrayBuffer()) : null;
-        const response = await exchange.bounded(
-          transport(
-            new Request(target, { method: request.method, headers, body, redirect: "manual", signal: exchange.signal }),
-          ),
-        );
+        const outgoing = new Request(target, { method: request.method, headers, body, redirect: "manual", signal: exchange.signal });
+        // No await between this check and the hand-over to the transport.
+        if (beforeSend && !beforeSend()) throw new EgressError("not_allowed");
+        const response = await exchange.bounded(transport(outgoing));
         if (response.status >= 300 && response.status < 400) {
           discard(response);
           throw new EgressError("redirect");
